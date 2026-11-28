@@ -15,6 +15,7 @@ from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
 from tespy.components import Source
 from tespy.components import Splitter
+from tespy.components import Valve
 from tespy.connections import Connection
 from tespy.connections import Ref
 from tespy.networks import Network
@@ -345,3 +346,35 @@ def test_inlet_order_beyond_nine_ports():
     nw.assert_convergence()
 
     assert [c.target_id for c in me.inl] == [f"in{i}" for i in range(1, num_in + 1)]
+
+
+def test_starting_enthalpy_of_unlike_inlets():
+    """A liquid line into a merge keeps a liquid starting enthalpy when the
+    other inlet is vapor."""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="degC", pressure="bar", enthalpy="kJ/kg")
+    vapor = Source("vapor")
+    liquid = Source("liquid")
+    cooler = SimpleHeatExchanger("cooler")
+    valve = Valve("valve")
+    merge = Merge("merge", num_in=2)
+    sink = Sink("sink")
+
+    c1 = Connection(vapor, "out1", merge, "in1")
+    c2 = Connection(liquid, "out1", cooler, "in1")
+    c3 = Connection(cooler, "out1", valve, "in1")
+    c4 = Connection(valve, "out1", merge, "in2")
+    c5 = Connection(merge, "out1", sink, "in1")
+    nw.add_conns(c1, c2, c3, c4, c5)
+
+    # 2 K of superheat at the merge pressure: the temperature alone does
+    # not determine the phase of the second inlet
+    c1.set_attr(fluid={"NH3": 1}, td_dew=2, m=1)
+    c2.set_attr(fluid={"NH3": 1}, p=30, x=0, m=1)
+    cooler.set_attr(pr=1)
+    valve.set_attr(pr=0.5)
+    c5.set_attr(x=0.6)
+    nw.solve("design", init_only=True)
+
+    h_vapor, h_liquid = c1.h.val_SI, c2.h.val_SI
+    assert abs(c3.h.val_SI - h_liquid) < 0.1 * (h_vapor - h_liquid)

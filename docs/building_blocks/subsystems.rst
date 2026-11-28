@@ -443,16 +443,18 @@ Saving and loading
 into the section :code:`Subsystem`, and
 :py:meth:`~tespy.networks.network.Network.from_json` rebuilds it as
 :code:`Subsystem` objects. :code:`create_network` is not run again, the class
-name is kept for information only. Every entry maps the local labels of the
-members to their labels in the network and lists the ports.
+name is kept for information only. Every entry lists the components, the
+ports and the nested subsystems, a group is marked with :code:`"group": true`.
+The connections are not listed, they belong to the deepest subsystem that
+contains the components at both of their ends.
 
 .. code-block:: python
 
     >>> data = nw.export()
     >>> data["Subsystem"]["station"]["class"]
     'Station'
-    >>> data["Subsystem"]["station"]["subsystems"]["stage"]["components"]["pump"]
-    'station_stage_pump'
+    >>> "station_stage_pump" in data["Subsystem"]["station"]["subsystems"]["stage"]["components"]
+    True
     >>> loaded = Network.from_dict(data)
     >>> loaded.get_subsystem("station/stage").get_comp("pump").label
     'station_stage_pump'

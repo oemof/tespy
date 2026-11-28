@@ -351,11 +351,8 @@ def test_del_subsystems():
     nw.del_subsystems(sub)
 
     assert "my subsystem" not in nw.subsystems
-    # the three internal connections are gone; the three external ones remain
-    assert len(nw.conns) == 3
-    assert "c_in" in nw.conns.index
-    assert "c_out1" in nw.conns.index
-    assert "c_out2" in nw.conns.index
+    # the three internal connections and the three attached ones are gone
+    assert len(nw.conns) == 0
 
 
 def _embed_and_solve_compressor_subsystem(sub, fluid=None):

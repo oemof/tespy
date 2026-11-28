@@ -63,7 +63,7 @@ def test_del_subsystems_with_boundary_leaves_valid_network():
     sink = Sink("other sink")
     nw.add_conns(Connection(source, "out1", sink, "in1", label="other"))
 
-    nw.del_subsystems(sub, with_boundary=True)
+    nw.del_subsystems(sub)
 
     assert list(nw.conns.index) == ["other"]
     assert list(nw.comps.index) == ["other sink", "other source"]
@@ -262,7 +262,7 @@ def test_single_component_subsystem():
     assert sub.get_comp("source").label == "single_source"
 
 
-def test_label_collision_names_both_paths():
+def test_label_collision_is_rejected_by_network():
     class Colliding(Subsystem):
         def __init__(self, label):
             self.num_in = 1
@@ -272,15 +272,16 @@ def test_label_collision_names_both_paths():
 
         def create_network(self):
             drive = Drive("drive")
-            self.add_comps(Pump("drive_pump"))
+            valve = Valve("drive_pump")
             self.add_conns(
                 Connection(self.inlet, "out1", drive, "in1", label="feed"),
                 PowerConnection(self.inlet, "power_out1", drive, "power_in1", label="power"),
-                Connection(drive, "out1", self.outlet, "in1", label="product"),
+                Connection(drive, "out1", valve, "in1", label="product"),
+                Connection(valve, "out1", self.outlet, "in1", label="out"),
             )
 
-    with raises(TESPyComponentError, match="'pump' of the subsystem a/drive"):
-        Colliding("a")
+    with raises(TESPyNetworkError, match="a_drive_pump"):
+        Network().add_subsystems(Colliding("a"))
 
 
 def test_connecting_to_inner_component_raises():
@@ -303,18 +304,16 @@ def test_connecting_to_inner_component_raises():
 def test_rename_and_reparent_rules():
     station = Station("station")
     drive = station.get_subsystem("drive")
-    with raises(TESPyComponentError, match="cannot be renamed"):
+    with raises(AttributeError):
         drive.label = "other"
     with raises(TESPyComponentError, match="already part of the subsystem station"):
         Station("other").add_subsystems(drive)
     with raises(TESPyComponentError, match="contains it"):
         drive.add_subsystems(station)
+    with raises(TESPyComponentError, match="station cannot be added to itself"):
+        station.add_subsystems(station)
     with raises(ValueError, match="top level subsystem"):
         Network().add_subsystems(drive)
-
-    drive = Drive("drive")
-    drive.label = "renamed"
-    assert drive.get_comp("pump").label == "renamed_pump"
 
     nw = _network_with(station)
     assert station._network() is nw
@@ -327,7 +326,7 @@ def test_rename_and_reparent_rules():
 def test_del_nested_subsystem():
     station = Station("station")
     nw = _network_with(station)
-    nw.del_subsystems(station, with_boundary=True)
+    nw.del_subsystems(station)
     assert len(nw.conns) == 0
     assert len(nw.comps) == 0
     assert station._network() is None
@@ -498,15 +497,16 @@ def test_export_contains_tree():
     data = nw.export()["Subsystem"]
     assert list(data) == ["station"]
     assert data["station"]["class"] == "Station"
-    assert data["station"]["components"] == {
-        "inlet": "station_inlet", "valve": "station_valve", "outlet": "station_outlet"
-    }
+    assert "group" not in data["station"]
+    assert data["station"]["components"] == [
+        "station_inlet", "station_valve", "station_outlet"
+    ]
     assert data["station"]["ports"]["power_in1"] == {
         "component": "station_inlet", "port": "power_in1"
     }
     drive = data["station"]["subsystems"]["drive"]
-    assert drive["components"]["pump"] == "station_drive_pump"
-    assert drive["connections"]["shaft"] == "station_drive_shaft"
+    assert "station_drive_pump" in drive["components"]
+    assert "connections" not in drive
     assert "subsystems" not in drive
 
 
@@ -574,26 +574,14 @@ def _tampered(change):
 
 def test_reading_checks():
     def missing_member(sub):
-        sub["components"]["other"] = "station_other"
-
-    def two_subsystems(sub):
-        sub["subsystems"]["drive"]["components"]["valve"] = "station_drive_valve"
-        sub["components"]["drive_valve"] = "station_drive_valve"
-
-    def wrong_level(sub):
-        sub["connections"]["shaft"] = "station_drive_shaft"
+        sub["components"].append("station_other")
 
     def port_outside(sub):
         sub["ports"]["other"] = {"component": "feed", "port": "out1"}
 
-    def inconsistent_labels(sub):
-        sub["components"]["valve"] = "valve"
-
     cases = [
         (missing_member, "component station_other of the subsystem station does not exist"),
-        (wrong_level, "connection station_drive_shaft is listed in the subsystem station"),
         (port_outside, "port other of the subsystem station points to the component feed"),
-        (inconsistent_labels, "do not follow from their local labels"),
     ]
     for change, message in cases:
         with raises(TESPyNetworkError, match=message):
@@ -605,7 +593,7 @@ def test_reading_check_member_of_two_subsystems():
     nw.group("a", nw.get_comp("pipe 1"))
     nw.group("b", nw.get_comp("pipe 2"))
     data = json.loads(json.dumps(nw.export()))
-    data["Subsystem"]["b"]["components"]["pipe 1"] = "pipe 1"
+    data["Subsystem"]["b"]["components"].append("pipe 1")
     with raises(TESPyNetworkError, match="member of the subsystems a and b"):
         Network.from_dict(data)
 
@@ -736,14 +724,16 @@ def test_export_after_deleting_group_connection_and_component():
     group.add_port("entry", pipe1, "in1")
     nw.del_conns(nw.get_conn("2"))
     assert list(group.conns) == []
-    assert json.loads(json.dumps(nw.export()))["Subsystem"]["line"]["connections"] == {}
+    assert "connections" not in nw.export()["Subsystem"]["line"]
 
     nw.del_conns(nw.get_conn("1"))
     assert pipe1 not in group.get_components()
     assert group.ports == {}
     assert nw.subsystem_of(pipe1) is None
     data = json.loads(json.dumps(nw.export()))
-    assert data["Subsystem"]["line"]["components"] == {"pipe 2": "pipe 2"}
+    assert data["Subsystem"]["line"] == {
+        "class": "Subsystem", "group": True, "components": ["pipe 2"], "ports": {}
+    }
 
 
 def test_group_inside_prefixing_subsystem():

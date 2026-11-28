@@ -33,26 +33,17 @@ def _owner(component):
     return reference() if reference is not None else None
 
 
-def _drop_members(data, components, connections):
-    for kind, labels in [
-            ("components", components), ("connections", connections)]:
-        data[kind] = {
-            local: name for local, name in data.get(kind, {}).items()
-            if name not in labels
-        }
-    data["ports"] = {
-        key: port for key, port in data.get("ports", {}).items()
-        if port["component"] not in components
-    }
+def _walk_data(data):
+    yield data
     for child in data.get("subsystems", {}).values():
-        _drop_members(child, components, connections)
+        yield from _walk_data(child)
 
 
 def _innermost_common(first, second):
     if first is None or second is None:
         return None
     common = None
-    for a, b in zip(first._lineage(), second._lineage()):
+    for a, b in zip(first._get_subsystems_path(), second._get_subsystems_path()):
         if a is not b:
             break
         common = a
@@ -241,6 +232,19 @@ class Subsystem:
         self.create_network()
 
     def _init_structure(self, label):
+        if not isinstance(label, str):
+            msg = "Subsystem label must be of type str!"
+            logger.error(msg)
+            raise ValueError(msg)
+        if PATH_SEPARATOR in label:
+            msg = (
+                f"The label {label!r} of the subsystem must not contain "
+                f"'{PATH_SEPARATOR}', it separates the levels of a subsystem "
+                "path."
+            )
+            logger.error(msg)
+            raise ValueError(msg)
+        self._label = label
         self.parent = None
         self.subsystems = {}
         self.comps = {}
@@ -248,7 +252,6 @@ class Subsystem:
         self.ports = {}
         self.interface_map = {}
         self._class_name = type(self).__name__
-        self.label = label
 
     @classmethod
     def _create_group(cls, label):
@@ -332,40 +335,16 @@ class Subsystem:
         """Label of the subsystem, unique among its siblings."""
         return self._label
 
-    @label.setter
-    def label(self, label):
-        if not isinstance(label, str):
-            msg = "Subsystem label must be of type str!"
-            logger.error(msg)
-            raise ValueError(msg)
-        if PATH_SEPARATOR in label:
-            msg = (
-                f"The label {label!r} of the subsystem must not contain "
-                f"'{PATH_SEPARATOR}', it separates the levels of a subsystem "
-                "path."
-            )
-            logger.error(msg)
-            raise ValueError(msg)
-        if self.parent is not None or self._network() is not None:
-            msg = (
-                f"The subsystem {self.path} cannot be renamed after it has "
-                "been added to another subsystem or to a network."
-            )
-            logger.error(msg)
-            raise TESPyComponentError(msg)
-        self._label = label
-        self._relabel()
-
     @property
     def path(self):
         """Labels of the subsystem and of its parents, separated by '/'."""
-        return PATH_SEPARATOR.join(sub.label for sub in self._lineage())
+        return PATH_SEPARATOR.join(sub.label for sub in self._get_subsystems_path())
 
-    def _lineage(self):
-        lineage = [self]
-        while lineage[0].parent is not None:
-            lineage.insert(0, lineage[0].parent)
-        return lineage
+    def _get_subsystems_path(self):
+        subsystems = [self]
+        while subsystems[0].parent is not None:
+            subsystems.insert(0, subsystems[0].parent)
+        return subsystems
 
     def _walk(self):
         yield self
@@ -378,7 +357,7 @@ class Subsystem:
     def _network(self):
         from tespy.networks.network import _network_ownership
 
-        reference = _network_ownership.get(self._lineage()[0])
+        reference = _network_ownership.get(self._get_subsystems_path()[0])
         return reference() if reference is not None else None
 
     def _interfaces(self):
@@ -389,39 +368,19 @@ class Subsystem:
 
     def _global_label(self, local):
         prefix = "".join(
-            f"{sub.label}_" for sub in self._lineage() if sub._prefix_members
+            f"{sub.label}_" for sub in self._get_subsystems_path() if sub._prefix_members
         )
         return f"{prefix}{local}"
 
     def _relabel(self):
-        # the global labels are derived from the local labels, never from the
-        # current labels, so the prefix is applied once per path
+        # the only place that writes the labels of the members: they follow
+        # from the local labels and the path, so the prefix is applied once
         for local, comp in self.comps.items():
             comp.label = self._global_label(local)
         for local, conn in self.conns.items():
             conn.label = self._global_label(local)
         for child in self.subsystems.values():
             child._relabel()
-
-    def _check_unique_labels(self):
-        for kind, members in [
-                ("component", lambda sub: sub.comps),
-                ("connection", lambda sub: sub.conns)]:
-            seen = {}
-            for sub in self._walk():
-                for local in members(sub):
-                    label = sub._global_label(local)
-                    if label in seen:
-                        other_path, other_local = seen[label]
-                        msg = (
-                            f"The {kind} {local!r} of the subsystem {sub.path} "
-                            f"and the {kind} {other_local!r} of the subsystem "
-                            f"{other_path} both get the label {label!r}. "
-                            "Rename one of them."
-                        )
-                        logger.error(msg)
-                        raise TESPyComponentError(msg)
-                    seen[label] = (sub.path, local)
 
     def add_conns(self, *args):
         r"""
@@ -448,9 +407,7 @@ class Subsystem:
             self.conns[conn.label] = conn
 
         self._add_comps(*args)
-
-        for conn in args:
-            conn.label = self._global_label(conn.label)
+        self._relabel()
 
     def _add_comps(self, *args):
         comps = dict.fromkeys(cp for c in args for cp in [c.source, c.target])
@@ -483,7 +440,6 @@ class Subsystem:
             raise TESPyComponentError(msg)
         self.comps[local] = comp
         _subsystem_membership[comp] = weakref.ref(self)
-        comp.label = self._global_label(local)
 
     def add_comps(self, *args):
         r"""
@@ -511,6 +467,7 @@ class Subsystem:
                 logger.error(msg)
                 raise TESPyComponentError(msg)
             self._add_member(comp)
+        self._relabel()
 
     def add_subsystems(self, *args):
         r"""
@@ -533,7 +490,11 @@ class Subsystem:
             logger.error(msg)
             raise TESPyComponentError(msg)
         for child in args:
-            if child._contains(self):
+            if child is self:
+                msg = (
+                    f"The subsystem {self.path} cannot be added to itself."
+                )
+            elif child._contains(self):
                 msg = (
                     f"The subsystem {child.label} cannot be added to "
                     f"{self.path}, because it contains it."
@@ -562,12 +523,6 @@ class Subsystem:
 
             self.subsystems[child.label] = child
             child.parent = self
-            try:
-                self._lineage()[0]._check_unique_labels()
-            except TESPyComponentError:
-                del self.subsystems[child.label]
-                child.parent = None
-                raise
             child._relabel()
 
     def get_subsystem(self, label):
@@ -662,131 +617,23 @@ class Subsystem:
             if (conn.source in members) != (conn.target in members)
         ]
 
-    def _serialize_structure(self):
-        data = {
-            "class": self._class_name,
-            "components": {
-                local: comp.label for local, comp in self.comps.items()
-            },
-            "connections": {
-                local: conn.label for local, conn in self.conns.items()
-            },
-            "ports": {
-                key: {"component": comp.label, "port": port}
-                for key, (comp, port) in self.ports.items()
-            },
+    def _serialize(self):
+        data = {"class": self._class_name}
+        if self.is_group:
+            data["group"] = True
+        data["components"] = [comp.label for comp in self.comps.values()]
+        data["ports"] = {
+            key: {"component": comp.label, "port": port}
+            for key, (comp, port) in self.ports.items()
         }
         if self.interface_map:
             data["interface_map"] = self.interface_map
         if self.subsystems:
             data["subsystems"] = {
-                label: child._serialize_structure()
+                label: child._serialize()
                 for label, child in self.subsystems.items()
             }
         return data
-
-    @classmethod
-    def _from_structure(cls, label, data, components, connections, parent=None,
-                        level_prefix=""):
-        """Rebuild a subsystem tree on objects that exist already.
-
-        :code:`components` and :code:`connections` map the labels used in
-        the data to the objects. :code:`level_prefix` is the prefix the
-        labels of the members of a group on this level carry in the data.
-        """
-        def lookup(objects, name, kind):
-            try:
-                return objects[name]
-            except KeyError:
-                msg = (
-                    f"The {kind} {name} of the subsystem {path} does not "
-                    "exist."
-                )
-                logger.error(msg)
-                raise TESPyNetworkError(msg)
-
-        path = PATH_SEPARATOR.join(
-            [parent.path, label] if parent is not None else [label]
-        )
-        members = data.get("components", {})
-        prefixed = f"{level_prefix}{label}_"
-        if all(name == f"{level_prefix}{local}" for local, name in members.items()):
-            prefix_members = False
-        elif all(name == f"{prefixed}{local}" for local, name in members.items()):
-            prefix_members = True
-        else:
-            msg = (
-                f"The labels of the components of the subsystem {path} do "
-                "not follow from their local labels and the subsystem path."
-            )
-            logger.error(msg)
-            raise TESPyNetworkError(msg)
-
-        sub = cls.__new__(cls)
-        sub._prefix_members = prefix_members
-        sub._init_structure(label)
-        sub._class_name = data.get("class", cls.__name__)
-        sub.interface_map = data.get("interface_map", {})
-        if parent is not None:
-            if label in parent.subsystems:
-                msg = (
-                    f"The subsystem {parent.path} contains two subsystems "
-                    f"with the label {label}."
-                )
-                logger.error(msg)
-                raise TESPyNetworkError(msg)
-            parent.subsystems[label] = sub
-            sub.parent = parent
-
-        for local, name in members.items():
-            comp = lookup(components, name, "component")
-            owner = _owner(comp)
-            if owner is not None:
-                msg = (
-                    f"The component {name} is a member of the subsystems "
-                    f"{owner.path} and {path}."
-                )
-                logger.error(msg)
-                raise TESPyNetworkError(msg)
-            sub.comps[local] = comp
-            _subsystem_membership[comp] = weakref.ref(sub)
-        for local, name in data.get("connections", {}).items():
-            sub.conns[local] = lookup(connections, name, "connection")
-        for local in ["inlet", "outlet"]:
-            if isinstance(sub.comps.get(local), SubsystemInterface):
-                setattr(sub, local, sub.comps[local])
-
-        child_prefix = prefixed if prefix_members else level_prefix
-        for child_label, child_data in data.get("subsystems", {}).items():
-            cls._from_structure(
-                child_label, child_data, components, connections, sub,
-                child_prefix
-            )
-
-        inside = set(sub.get_components(recursive=True))
-        for key, port in data.get("ports", {}).items():
-            comp = lookup(components, port["component"], "component")
-            if comp not in inside:
-                msg = (
-                    f"The port {key} of the subsystem {path} points to the "
-                    f"component {port['component']}, which is not part of "
-                    "the subsystem."
-                )
-                logger.error(msg)
-                raise TESPyNetworkError(msg)
-            sub.ports[key] = (comp, port["port"])
-
-        for local, conn in sub.conns.items():
-            owner = _innermost_common(_owner(conn.source), _owner(conn.target))
-            if owner is not sub:
-                level = f"in {owner.path}" if owner else "on the network level"
-                msg = (
-                    f"The connection {conn.label} is listed in the subsystem "
-                    f"{path}, but the components at its ends place it {level}."
-                )
-                logger.error(msg)
-                raise TESPyNetworkError(msg)
-        return sub
 
     def get_conn(self, label):
 
@@ -849,6 +696,7 @@ class Subsystem:
         from tespy.networks.network import _check_meta
         from tespy.networks.network import _construct_components
         from tespy.networks.network import _construct_connections
+        from tespy.networks.network import _construct_subsystems
 
         _check_meta(subsystem_data, "subsystem")
         subsystem_data = copy.deepcopy(subsystem_data)
@@ -863,16 +711,6 @@ class Subsystem:
             )
             logger.error(msg)
             raise ValueError(msg)
-
-        sub = cls.__new__(cls)
-        sub._init_structure(label)
-        for attr in [
-                "num_in", "num_out", "num_heat_in", "num_heat_out",
-                "num_power_in", "num_power_out"]:
-            setattr(sub, attr, subsystem_data["Subsystem"][attr])
-        sub.interface_map = subsystem_data["Subsystem"].get(
-            "interface_map", {}
-        )
 
         comps = {}
         for component, data in subsystem_data["Component"].items():
@@ -892,18 +730,6 @@ class Subsystem:
             # becomes part of
             comps.update(_construct_components(target_class, data))
 
-        try:
-            sub.inlet = comps["inlet"]
-            sub.outlet = comps["outlet"]
-            sub._add_interface_ports()
-        except KeyError:
-            msg = (
-                "The data must contain SubsystemInterface components with "
-                "the labels 'inlet' and 'outlet'."
-            )
-            logger.error(msg)
-            raise TESPyNetworkError(msg)
-
         conns = {}
         for connection, data in subsystem_data["Connection"].items():
             if connection not in connection_registry.items:
@@ -919,16 +745,27 @@ class Subsystem:
             target_class = connection_registry.items[connection]
             conns.update(_construct_connections(target_class, data, comps))
 
-        for child_label, child_data in subsystem_data["Subsystem"].get(
-                "subsystems", {}).items():
-            Subsystem._from_structure(child_label, child_data, comps, conns, sub)
+        # the labels in the data are local to the subsystem, which owns all
+        # components its nested subsystems do not list
+        structure = subsystem_data["Subsystem"]
         nested = {
-            conn for child in sub._walk() if child is not sub
-            for conn in child.conns.values()
+            name for data in _walk_data(structure) if data is not structure
+            for name in data["components"]
         }
-        for c in conns.values():
-            if c not in nested:
-                sub.add_conns(c)
+        structure["components"] = [name for name in comps if name not in nested]
+        sub = _construct_subsystems(label, structure, comps, conns, cls=cls)
+        for attr in [
+                "num_in", "num_out", "num_heat_in", "num_heat_out",
+                "num_power_in", "num_power_out"]:
+            setattr(sub, attr, structure[attr])
+        if not hasattr(sub, "inlet") or not hasattr(sub, "outlet"):
+            msg = (
+                "The data must contain SubsystemInterface components with "
+                "the labels 'inlet' and 'outlet'."
+            )
+            logger.error(msg)
+            raise TESPyNetworkError(msg)
+        sub._add_interface_ports()
         sub._relabel()
 
         msg = f"Created subsystem {label} from data."
@@ -1096,7 +933,6 @@ class Subsystem:
 
         interface_map = {}
         removed_components = set()
-        rewired_connections = set()
 
         for conn_keys, comp_name, prefix in _BOUNDARY_REWIRING:
             for conn_key in conn_keys:
@@ -1112,7 +948,6 @@ class Subsystem:
                             continue
                         del nw_dict["Component"][comp_class][comp]
                         removed_components.add(comp)
-                        rewired_connections.add(con_label)
                         nw_dict["Subsystem"][count_key] += 1
                         num = nw_dict["Subsystem"][count_key]
                         con[end] = interface
@@ -1138,8 +973,16 @@ class Subsystem:
 
         nw_dict["Subsystem"]["interface_map"] = interface_map
         if subsystems:
-            for data in subsystems.values():
-                _drop_members(data, removed_components, rewired_connections)
+            for top in subsystems.values():
+                for data in _walk_data(top):
+                    data["components"] = [
+                        name for name in data["components"]
+                        if name not in removed_components
+                    ]
+                    data["ports"] = {
+                        key: port for key, port in data["ports"].items()
+                        if port["component"] not in removed_components
+                    }
             nw_dict["Subsystem"]["subsystems"] = subsystems
 
         return cls.from_dict(nw_dict)

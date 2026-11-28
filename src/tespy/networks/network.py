@@ -26,8 +26,10 @@ import numpy as np
 import pandas as pd
 from tabulate import tabulate
 
+from tespy.components.basics.subsystem_interface import SubsystemInterface
 from tespy.components.component import component_registry
 from tespy.components.subsystem import PATH_SEPARATOR
+from tespy.components.subsystem import Subsystem
 from tespy.components.subsystem import _innermost_common
 from tespy.components.subsystem import _owner
 from tespy.components.subsystem import _subsystem_membership
@@ -375,14 +377,12 @@ class Network:
                 for c in sub.conns.values():
                     self.add_conns(c)
 
-    def del_subsystems(self, *args, with_boundary=False):
+    def del_subsystems(self, *args, with_boundary=True):
         r"""
         Delete one or more subsystems from the network.
 
-        The connections inside of the subsystems are removed. The connections
-        attached to a subsystem from outside stay in the network by default
-        and have to be removed separately, as they are attached to a
-        component, which is not part of the network anymore.
+        The connections inside of the subsystems and the connections attached
+        to them from outside are removed.
 
         Parameters
         ----------
@@ -391,7 +391,8 @@ class Network:
 
         with_boundary : boolean
             Also remove the connections attached to the subsystems from
-            outside, default: :code:`False`.
+            outside, default: :code:`True`. Without them the network is not
+            valid until they are removed or the subsystem is added again.
         """
         for subsystem in args:
             if self.subsystems.get(subsystem.label) is subsystem:
@@ -487,8 +488,6 @@ class Network:
         >>> pipe1.label
         'pipe 1'
         """
-        from tespy.components.subsystem import Subsystem
-
         if parent is not None and (
                 parent._network() is not self or not parent.is_group):
             msg = (
@@ -850,7 +849,7 @@ class Network:
                 if owner is not None:
                     del owner.comps[_local_key(owner.comps, comp)]
                     _subsystem_membership.pop(comp, None)
-                    for sub in owner._lineage():
+                    for sub in owner._get_subsystems_path():
                         sub.ports = {
                             key: port for key, port in sub.ports.items()
                             if port[0] is not comp
@@ -3476,10 +3475,9 @@ class Network:
         msg = 'Created connections.'
         logger.info(msg)
 
-        from tespy.components.subsystem import Subsystem
-
         for label, data in network_data.get("Subsystem", {}).items():
-            sub = Subsystem._from_structure(label, data, comps, conns)
+            prefix = "" if data.get("group") else f"{label}_"
+            sub = _construct_subsystems(label, data, comps, conns, prefix)
             for s in sub._walk():
                 _claim_ownership(s, nw)
             nw.subsystems[label] = sub
@@ -3666,7 +3664,7 @@ class Network:
         export["Component"] = self._export_components()
         if self.subsystems:
             export["Subsystem"] = {
-                label: sub._serialize_structure()
+                label: sub._serialize()
                 for label, sub in self.subsystems.items()
             }
 
@@ -4142,6 +4140,95 @@ def _construct_components(target_class, data):
                 instances[cp].set_attr(**{param: param_data})
 
     return instances
+
+
+def _construct_subsystems(label, data, comps, conns, prefix="", parent=None, cls=Subsystem):
+    r"""
+    Create a subsystem and its nested subsystems on existing objects.
+
+    Parameters
+    ----------
+    label : str
+        Label of the subsystem.
+
+    data : dict
+        Structure of the subsystem.
+
+    comps : dict
+        Dictionary of all components by the label used in the data.
+
+    conns : dict
+        Dictionary of all connections by the label used in the data.
+
+    prefix : str
+        Prefix the labels of the members of the subsystem carry in the data.
+
+    parent : tespy.components.subsystem.Subsystem
+        Subsystem to add the subsystem to.
+
+    cls : class
+        Class to create the subsystem of.
+
+    Returns
+    -------
+    tespy.components.subsystem.Subsystem
+        The subsystem.
+    """
+    sub = cls.__new__(cls)
+    sub._prefix_members = not data.get("group", False)
+    sub._init_structure(label)
+    sub._class_name = data.get("class", cls.__name__)
+    sub.interface_map = data.get("interface_map", {})
+    if parent is not None:
+        parent.subsystems[label] = sub
+        sub.parent = parent
+
+    def get_component(name):
+        if name not in comps:
+            msg = f"The component {name} of the subsystem {sub.path} does not exist."
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        return comps[name]
+
+    for name in data["components"]:
+        comp = get_component(name)
+        owner = _owner(comp)
+        if owner is not None:
+            msg = (
+                f"The component {name} is a member of the subsystems "
+                f"{owner.path} and {sub.path}."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        local = name.removeprefix(prefix)
+        sub.comps[local] = comp
+        _subsystem_membership[comp] = weakref.ref(sub)
+        if local in ["inlet", "outlet"] and isinstance(comp, SubsystemInterface):
+            setattr(sub, local, comp)
+
+    for child_label, child_data in data.get("subsystems", {}).items():
+        child_prefix = prefix if child_data.get("group") else f"{prefix}{child_label}_"
+        _construct_subsystems(child_label, child_data, comps, conns, child_prefix, sub)
+
+    # a connection belongs to the deepest subsystem containing both ends
+    for name, conn in conns.items():
+        if _innermost_common(_owner(conn.source), _owner(conn.target)) is sub:
+            sub.conns[name.removeprefix(prefix)] = conn
+
+    inside = set(sub.get_components(recursive=True))
+    for key, port in data.get("ports", {}).items():
+        comp = get_component(port["component"])
+        if comp not in inside:
+            msg = (
+                f"The port {key} of the subsystem {sub.path} points to the "
+                f"component {port['component']}, which is not part of the "
+                "subsystem."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        sub.ports[key] = (comp, port["port"])
+
+    return sub
 
 
 def _construct_connections(target_class, data, comps, units=None):

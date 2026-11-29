@@ -626,10 +626,147 @@ def _plotly_trace(series, label, style, description):
     )
 
 
-def _set_axes_plotly(figure, description):
+def draw_matplotlib_grid(descriptions, axes=None, columns=2, style=None, logo=None,
+                         logo_location=None):
+    """Draw several plot descriptions as panels of one matplotlib figure.
+
+    Parameters
+    ----------
+    descriptions : list
+        The plots, one per panel.
+
+    axes : list, optional
+        Axes to draw into, one per plot. A new figure with :code:`columns`
+        panels per row if not given.
+
+    columns : int
+        Panels per row of a new figure.
+
+    style : str, Style, optional
+        Style of the plots.
+
+    logo : bool, optional
+        Show the logo and the information block, in the last panel.
+
+    logo_location : str, optional
+        Corner of the logo in the last panel.
+
+    Returns
+    -------
+    list
+        The axes of the panels.
+    """
     import math
 
-    for name, axis in (("xaxis", description.x_axis), ("yaxis", description.y_axis)):
+    from matplotlib import pyplot as plt
+
+    descriptions = list(descriptions)
+    style = get_style(style)
+    if axes is None:
+        rows = math.ceil(len(descriptions) / columns)
+        with plt.rc_context(style.rc_params()):
+            figure, grid = plt.subplots(
+                rows, columns, figsize=(6.5 * columns, 4.5 * rows),
+                layout="constrained", facecolor=style.surface, squeeze=False
+            )
+        axes = list(grid.flat)
+        for ax in axes[len(descriptions):]:
+            ax.set_axis_off()
+    else:
+        axes = list(axes)
+    if len(axes) < len(descriptions):
+        msg = f"Give one axes per plot, {len(descriptions)} in total."
+        raise ValueError(msg)
+    for number, (ax, description) in enumerate(zip(axes, descriptions)):
+        last = number == len(descriptions) - 1
+        draw_matplotlib(
+            description, ax=ax, style=style, logo=logo if last else False,
+            logo_location=logo_location
+        )
+    return axes[:len(descriptions)]
+
+
+def draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_location=None,
+                     width=None, height=None):
+    """Draw several plot descriptions as panels of one Plotly figure.
+
+    Series of the same name in several panels share one legend entry.
+    Annotations of the plots are not drawn.
+
+    Parameters
+    ----------
+    descriptions : list
+        The plots, one per panel.
+
+    columns : int
+        Panels per row.
+
+    style : str, Style, optional
+        Style of the plots.
+
+    logo : bool, optional
+        Show the logo and the information block.
+
+    logo_location : str, optional
+        Corner of the logo, the default places it beside the legend.
+
+    width, height : int, optional
+        Size of the figure in pixels.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+    """
+    import math
+
+    subplots = require("plotly.subplots", "interactive")
+
+    descriptions = list(descriptions)
+    style = get_style(style)
+    logo, location = resolve(logo, logo_location)
+    rows = math.ceil(len(descriptions) / columns)
+    figure = subplots.make_subplots(
+        rows=rows, cols=columns,
+        subplot_titles=[d.title for d in descriptions],
+        horizontal_spacing=0.1, vertical_spacing=0.12 if rows > 1 else 0.2
+    )
+    layout = plotly_layout(style, width, height or 360 * rows)
+    for key in ("xaxis", "yaxis"):
+        axis = layout.pop(key)
+        figure.update_xaxes(axis) if key == "xaxis" else figure.update_yaxes(axis)
+    figure.update_layout(layout)
+    figure.update_annotations(font={"color": style.ink, "size": style.font_size * PX_PER_PT})
+
+    shown = set()
+    entries = []
+    for number, description in enumerate(descriptions, start=1):
+        row, column = (number - 1) // columns + 1, (number - 1) % columns + 1
+        for series, label in zip(description.series, _legend_labels(description)):
+            if label is not None and label in shown:
+                label = None
+            if label is not None:
+                shown.add(label)
+                entries.append(label)
+            trace = _plotly_trace(series, label, style, description)
+            figure.add_trace(trace, row=row, col=column)
+        _set_axes_plotly(figure, description, number)
+    figure.update_layout(
+        showlegend=bool(entries),
+        meta={"tespy": [d.to_dict() for d in descriptions]}
+    )
+    if logo and location == "auto":
+        add_plotly_logo_beside_legend(figure, style, info_lines(descriptions[-1].info), entries)
+    elif logo:
+        add_plotly_logo(figure, style, location, info_lines(descriptions[-1].info))
+    return figure
+
+
+def _set_axes_plotly(figure, description, number=1):
+    import math
+
+    suffix = "" if number == 1 else str(number)
+    for name, axis in ((f"xaxis{suffix}", description.x_axis),
+                       (f"yaxis{suffix}", description.y_axis)):
         settings = {"title": {"text": axis.title}, "type": axis.scale}
         if axis.range is not None:
             settings["range"] = (

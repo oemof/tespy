@@ -5,8 +5,9 @@ New Features
 ############
 - The new :ref:`plotting module <plotting_label>` draws property diagrams
   (with CoolPlot), Q-T diagrams, characteristics, parameter sweeps,
-  operating maps and the incidence matrix with its block lower triangular
-  form, each with matplotlib and with Plotly.
+  operating maps, the incidence matrix with its block lower triangular
+  form and the fitting report of fluids fitted to data, each with matplotlib
+  and with Plotly.
   Plotly plots show the values behind every point when hovered. All plots
   share the styles :code:`"tespy"`,
   :code:`"tespy-dark"` and :code:`"tespy-paper"`, users can register their
@@ -36,6 +37,9 @@ Deprecations
         - :code:`diagram_hook` of :code:`plot_property_diagram`
       * - :code:`CharLine.plot`, :code:`CharMap.plot`
         - :code:`tespy.plotting.plot_characteristic`
+      * - :code:`IncompressibleFluidWrapper.get_fitting_report`
+        - :code:`tespy.plotting.plot_fitting_report`
+
 API Changes
 ###########
 - :code:`h_range` of the :code:`Network` is not set by default anymore, its

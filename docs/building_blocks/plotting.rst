@@ -208,6 +208,36 @@ lists, one row per solve.
 
     Figure: Parameter sweep
 
+Fitting reports of fluids
+-------------------------
+
+A fluid whose properties are fitted to data, e.g. with the
+:py:class:`IncompressibleFluidWrapper
+<tespy.tools.fluid_properties.wrappers.incompressible.IncompressibleFluidWrapper>`,
+gets a fitting report: every fitted property over temperature with the data
+and the fit, and a panel with the deviation of the fit from the data in
+percent. Hovering a data point in the Plotly version shows the data, the fit
+and their deviation. The values are shown in SI units unless :code:`units`
+says otherwise.
+
+.. code-block:: python
+
+    >>> import numpy as np
+    >>> from tespy.plotting import plot_fitting_report
+    >>> from tespy.tools.fluid_properties.wrappers import IncompressibleFluidWrapper
+    >>> oil = IncompressibleFluidWrapper(
+    ...     "oil",
+    ...     temperature_data=np.array([280.0, 300.0, 320.0, 340.0, 360.0]),
+    ...     heat_capacity_data=np.array([1900.0, 1950.0, 2010.0, 2050.0, 2110.0]),
+    ...     density_data=np.array([880.0, 867.0, 853.0, 841.0, 827.0]),
+    ...     viscosity_data=np.array([0.05, 0.02, 0.009, 0.0048, 0.0029]),
+    ... )
+    >>> axes = plot_fitting_report(
+    ...     oil, units={"temperature": "degC", "viscosity": "mPa*s"}
+    ... )
+    >>> len(axes)
+    4
+
 Structure of the system of equations
 ------------------------------------
 
@@ -389,6 +419,8 @@ deprecated and will be removed in version 0.14.
       - :code:`diagram_hook` argument of :code:`plot_property_diagram`
     * - :code:`CharLine.plot(path, ...)`, :code:`CharMap.plot(path, ...)`
       - :py:func:`tespy.plotting.plot_characteristic`
+    * - :code:`IncompressibleFluidWrapper.get_fitting_report()`
+      - :py:func:`tespy.plotting.plot_fitting_report`
 
 .. code-block:: python
 

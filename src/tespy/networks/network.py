@@ -29,6 +29,7 @@ from tabulate import tabulate
 from tespy.components.component import component_registry
 from tespy.connections.connection import ConnectionBase
 from tespy.connections.connection import connection_registry
+from tespy.networks.stages import StageReport
 from tespy.solver import Problem
 from tespy.solver.incidence_check import check_dependents
 from tespy.tools import helpers as hlp
@@ -43,6 +44,18 @@ from tespy.tools.global_vars import ERR
 from tespy.tools.global_vars import INCREMENT_FILTER_RTOL
 from tespy.tools.units import SI_UNITS
 from tespy.tools.units import Units
+
+# exceptions of the presolve stages, which report them instead of raising
+_STAGE_ERRORS = (
+    hlp.TESPyNetworkError, hlp.TESPyConnectionError, hlp.TESPyComponentError,
+    ValueError, KeyError
+)
+
+
+def _raise_first_error(reports):
+    for report in reports:
+        if report.errors:
+            raise report.errors[0].exception
 
 # Only require cupy if Cuda shall be used
 try:
@@ -745,64 +758,66 @@ class Network:
 
     def check_topology(self):
         r"""Check if components are connected properly within the network."""
+        _raise_first_error([self._stage_topology()])
+
+    def _stage_topology(self):
+        """Check the ports and build the fluid branches.
+
+        Returns
+        -------
+        tespy.networks.stages.StageReport
+            Report of all duplicate and missing ports.
+        """
+        report = StageReport("topology")
         if len(self.conns) == 0:
             msg = (
                 'No connections have been added to the network, please make '
                 'sure to add your connections with the .add_conns() method.'
             )
             logger.error(msg)
-            raise hlp.TESPyNetworkError(msg)
+            report.error(hlp.TESPyNetworkError(msg))
+            return report
 
-        self._check_connections()
+        self._check_connections(report)
+        if not report.ok:
+            return report
+
         self._init_components()
-        self._check_components()
+        self._check_components(report)
+        if not report.ok:
+            return report
+
         self._create_fluid_wrapper_branches()
 
         # network checked
         self.checked = True
         msg = 'Networkcheck successful.'
         logger.info(msg)
+        return report
 
-    def _check_connections(self):
+    def _check_connections(self, report):
         r"""Check connections for multiple usage of inlets or outlets."""
-        dub = self.conns.loc[self.conns.duplicated(["source", "source_id"])]
-        for c in dub['object']:
-            targets = []
-            mask = (
-                (self.conns["source"].values == c.source)
-                & (self.conns["source_id"].values == c.source_id)
-            )
-            for conns in self.conns.loc[mask, "object"]:
-                targets += [f"\"{conns.target.label}\" ({conns.target_id})"]
-            targets = ", ".join(targets)
-
-            msg = (
-                f"The source \"{c.source.label}\" ({c.source_id}) is attached "
-                f"to more than one component on the target side: {targets}. "
-                "Please check your network configuration."
-            )
-            logger.error(msg)
-            raise hlp.TESPyNetworkError(msg)
-
-        dub = self.conns.loc[
-            self.conns.duplicated(['target', 'target_id'])
-        ]
-        for c in dub['object']:
-            sources = []
-            mask = (
-                (self.conns["target"].values == c.target)
-                & (self.conns["target_id"].values == c.target_id)
-            )
-            for conns in self.conns.loc[mask, "object"]:
-                sources += [f"\"{conns.source.label}\" ({conns.source_id})"]
-            sources = ", ".join(sources)
-            msg = (
-                f"The target \"{c.target.label}\" ({c.target_id}) is attached "
-                f"to more than one component on the source side: {sources}. "
-                "Please check your network configuration."
-            )
-            logger.error(msg)
-            raise hlp.TESPyNetworkError(msg)
+        for side, other in (("source", "target"), ("target", "source")):
+            duplicates = self.conns.loc[
+                self.conns.duplicated([side, f"{side}_id"]), [side, f"{side}_id"]
+            ].drop_duplicates()
+            for comp, port in duplicates.itertuples(index=False):
+                mask = (
+                    (self.conns[side].values == comp)
+                    & (self.conns[f"{side}_id"].values == port)
+                )
+                conns = self.conns.loc[mask, "object"].tolist()
+                attached = ", ".join([
+                    f"\"{c.get_attr(other).label}\" ({c.get_attr(f'{other}_id')})"
+                    for c in conns
+                ])
+                msg = (
+                    f"The {side} \"{comp.label}\" ({port}) is attached "
+                    f"to more than one component on the {other} side: "
+                    f"{attached}. Please check your network configuration."
+                )
+                logger.error(msg)
+                report.error(hlp.TESPyNetworkError(msg), conns)
 
     def _init_components(self):
         r"""Set up necessary component information."""
@@ -876,25 +891,23 @@ class Network:
                     columns=cols, dtype="float64"
                 )
 
-    def _check_components(self):
+    def _check_components(self, report):
         for comp in self.comps['object']:
-            comp._validate_connections()
+            try:
+                comp._validate_connections()
+            except hlp.TESPyNetworkError as e:
+                report.error(e, [comp])
 
-    def _prepare_problem(self):
-        r"""
-        Initialise the network depending on calculation mode.
+    def _stage_fluid(self):
+        """Propagate the fluid information and create the fluid wrappers.
 
-        Design
-
-        - Generic fluid composition and fluid property initialisation.
-        - Starting values from initialisation path if provided.
-
-        Offdesign
-
-        - Check offdesign path specification.
-        - Set component and connection design point properties.
-        - Switch from design/offdesign parameter specification.
+        Returns
+        -------
+        tespy.networks.stages.StageReport
+            Report of all fluid branches with missing or conflicting fluid
+            information.
         """
+        report = StageReport("fluid")
         self._problem = Problem(self)
 
         # in multiprocessing copies are made of all connections
@@ -914,26 +927,58 @@ class Network:
                 self._create_fluid_wrapper_branches()
                 break
 
-        self._propagate_fluid_wrappers()
+        self._propagate_fluid_wrappers(report)
         # the fluid composition may have changed, the frames are rebuilt
         # lazily on access of the results
         for conn_type in self.conns["conn_type"].unique():
             self._results.pop(conn_type, None)
+        return report
 
-        self._prepare_solve_mode()
-        # this method will distribute units and set SI values from given values
-        # and units
-        self._transform_user_input_to_SI()
+    def _stage_mode(self):
+        """Prepare design or offdesign mode and convert the inputs to SI."""
+        report = StageReport("mode")
+        try:
+            self._prepare_solve_mode()
+            # this method will distribute units and set SI values from given
+            # values and units
+            self._transform_user_input_to_SI()
+        except _STAGE_ERRORS as e:
+            report.error(e)
+        return report
 
-        self._problem.build()
+    def _stage_problem(self):
+        """Build the problem: variable linking and fluid property presolve."""
+        report = StageReport("problem")
+        try:
+            self._problem.build()
+        except _STAGE_ERRORS as e:
+            report.error(e)
+        return report
 
-        # generic fluid property initialisation
-        self._set_starting_values()
+    def _stage_starting_values(self):
+        """Assign the starting values of the variables."""
+        report = StageReport("starting_values")
+        try:
+            self._set_starting_values()
+        except _STAGE_ERRORS as e:
+            report.error(e)
+            return report
 
         msg = 'Network initialised.'
         logger.info(msg)
+        return report
 
-    def _propagate_fluid_wrappers(self):
+    def _stage_determination(self):
+        """Compare the number of equations and variables."""
+        report = StageReport("determination")
+        try:
+            self._problem.check_determination()
+        except hlp.TESPyNetworkError as e:
+            self.status = self._problem.status
+            report.error(e)
+        return report
+
+    def _propagate_fluid_wrappers(self, report):
 
         connections_in_wrapper_branches = []
         self.all_fluids = []
@@ -951,13 +996,18 @@ class Network:
                 if c.mixing_rule is not None
             ]
             mixing_rule = list(set(mixing_rules))
+            # connections of a failed branch are reported once, not again as
+            # missing a wrapper
+            connections_in_wrapper_branches += all_connections
             if len(mixing_rule) > 1:
                 msg = (
                     "You have provided more than one mixing rule in the "
                     "branches including the following connections: "
                     f"{', '.join([c.label for c in all_connections])}"
                 )
-                raise hlp.TESPyNetworkError(msg)
+                logger.error(msg)
+                report.error(hlp.TESPyNetworkError(msg), all_connections)
+                continue
             elif len(mixing_rule) == 0:
                 mixing_rule = "ideal-cond"
             else:
@@ -978,22 +1028,30 @@ class Network:
                 any_fluids += list(c.fluid.val.keys())
                 any_fluids0 += list(c.fluid.val0.keys())
 
+            conflicts = []
             for c in all_connections:
                 for f in set(any_fluids):
-                    if f in c.fluid.engine:
-                        if f in engines and engines[f] != c.fluid.engine[f]:
-                            raise ValueError("")
-                        engines[f] = c.fluid.engine[f]
+                    for name, values, given in (
+                        ("engine", engines, c.fluid.engine),
+                        ("back end", back_ends, c.fluid.back_end),
+                        ("wrapper arguments", wrapper_kwargs, c.fluid.wrapper_kwargs),
+                    ):
+                        if f not in given:
+                            continue
+                        if f in values and values[f] != given[f]:
+                            conflicts += [f"{name} of {f}"]
+                        values[f] = given[f]
 
-                    if f in c.fluid.back_end:
-                        if f in back_ends and back_ends[f] != c.fluid.back_end[f]:
-                            raise ValueError("")
-                        back_ends[f] = c.fluid.back_end[f]
-
-                    if f in c.fluid.wrapper_kwargs:
-                        if f in wrapper_kwargs and wrapper_kwargs[f] != c.fluid.wrapper_kwargs[f]:
-                            raise ValueError("")
-                        wrapper_kwargs[f] = c.fluid.wrapper_kwargs[f]
+            if conflicts:
+                msg = (
+                    "The connections of a fluid branch must use the same "
+                    f"{', '.join(sorted(set(conflicts)))}. Make them equal on "
+                    "the connections "
+                    f"{', '.join([c.label for c in all_connections])}."
+                )
+                logger.error(msg)
+                report.error(ValueError(msg), all_connections)
+                continue
 
             if not any_fluids_set:
                 msg = "You are missing fluid specifications."
@@ -1007,7 +1065,9 @@ class Network:
                     "kind of fluid composition information:"
                     f"{', '.join([c.label for c in all_connections])}."
                 )
-                raise hlp.TESPyNetworkError(msg)
+                logger.error(msg)
+                report.error(hlp.TESPyNetworkError(msg), all_connections)
+                continue
 
             for c in all_connections:
                 c._potential_fluids = potential_fluids
@@ -1039,8 +1099,6 @@ class Network:
             )
             logger.debug(msg)
 
-            connections_in_wrapper_branches += all_connections
-
         missing_wrappers = (
             {c for c in self.conns["object"] if c._has_fluid_vector}
             - set(connections_in_wrapper_branches)
@@ -1053,7 +1111,7 @@ class Network:
                 "have any Sources or a CycleCloser attached to them."
             )
             logger.error(msg)
-            raise hlp.TESPyNetworkError(msg)
+            report.error(hlp.TESPyNetworkError(msg), list(missing_wrappers))
 
         self.all_fluids = set(self.all_fluids)
 
@@ -2664,6 +2722,26 @@ class Network:
             preparing with :code:`solve(mode, init_only=True)`, so ill
             determined problems can be inspected.
         """
+        _raise_first_error(self._presolve_report(
+            mode, init_path=init_path, design_path=design_path,
+            init_previous=init_previous, check=check
+        ))
+
+    def _presolve_report(self, mode, init_path=None, design_path=None,
+                         init_previous=True, check=True):
+        """Run the presolve stages and return their reports without raising.
+
+        The stages run in order and stop after the first stage with an
+        error, because each stage builds on the result of the previous one.
+        The arguments are the ones of
+        :py:meth:`~tespy.networks.network.Network.presolve`.
+
+        Returns
+        -------
+        list
+            :py:class:`~tespy.networks.stages.StageReport` of each stage
+            that ran.
+        """
         self.status = 99
         if self._problem is not None and self._problem.paused:
             self._problem._release_pause()
@@ -2694,8 +2772,12 @@ class Network:
         else:
             self.mode = mode
 
-        if not self.checked:
-            self.check_topology()
+        if self.checked:
+            reports = [StageReport("topology")]
+        else:
+            reports = [self._stage_topology()]
+        if not reports[-1].ok:
+            return reports
 
         msg = (
             "Network information:\n"
@@ -2704,17 +2786,18 @@ class Network:
         )
         logger.debug(msg)
 
-        self._prepare_problem()
+        for stage in (
+                self._stage_fluid, self._stage_mode, self._stage_problem,
+                self._stage_starting_values
+            ):
+            reports.append(stage())
+            if not reports[-1].ok:
+                return reports
+
         self._presolve_pending = True
-
-        if not check:
-            return
-
-        try:
-            self._problem.check_determination()
-        except hlp.TESPyNetworkError:
-            self.status = self._problem.status
-            raise
+        if check:
+            reports.append(self._stage_determination())
+        return reports
 
     def solve_continue(self, max_iter=50, min_iter=2, use_cuda=False,
                        print_results=True, robust_relax=False,

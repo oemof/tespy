@@ -62,7 +62,12 @@ def test_deviation_panel_has_one_series_per_property(oil):
     description = fitting_report_data(oil)["deviation"]
     named = [s for s in description.series if s.show_legend]
     assert [s.name for s in named] == PROPERTIES
-    assert [s.slot for s in named] == [0, 1, 2, 3]
+    # deviations are points of the data: the color of the data, a marker
+    # per property
+    data = _series(fitting_report_data(oil)["density"], "data")
+    assert {s.slot for s in named} == {data.slot}
+    assert all(s.kind == "markers" for s in named)
+    assert len({s.marker for s in named}) == len(named)
     viscosity = _series(description, "viscosity")
     fitted = oil.viscosity_pT(None, T)
     expected = (fitted - DATA["viscosity_data"]) / DATA["viscosity_data"] * 100
@@ -98,7 +103,7 @@ def test_units_are_converted(oil):
 
 
 def test_unknown_unit_key_raises(oil):
-    with pytest.raises(KeyError, match="heat_capacity"):
+    with pytest.raises(KeyError, match="heatcapacity"):
         fitting_report_data(oil, units={"heatcapacity": "kJ/kg/K"})
 
 
@@ -140,3 +145,26 @@ def test_plotly_report(oil):
 def test_old_report_method_is_deprecated(oil):
     with pytest.warns(FutureWarning, match="0.14"):
         oil.get_fitting_report()
+
+
+def test_matplotlib_deviation_markers(oil):
+    from matplotlib.colors import to_hex
+
+    from tespy.plotting.style import MARKERS
+    from tespy.plotting.style import get_style
+
+    style = get_style("tespy")
+    deviation = plot_fitting_report(oil)[-1]
+    points = [line for line in deviation.lines if line.get_label() in PROPERTIES]
+    assert {to_hex(line.get_color()) for line in points} == {style.color(1)}
+    assert {line.get_linestyle() for line in points} == {"None"}
+    assert [line.get_marker() for line in points] == [MARKERS[m] for m in list(MARKERS)[:4]]
+
+
+def test_plotly_deviation_markers(oil):
+    style_color = __import__("tespy.plotting.style", fromlist=["get_style"]).get_style("tespy").color(1)
+    figure = plot_fitting_report_plotly(oil)
+    points = [t for t in figure.data if t.name in PROPERTIES]
+    assert {t.mode for t in points} == {"markers"}
+    assert {t.marker.color for t in points} == {style_color}
+    assert len({t.marker.symbol for t in points}) == 4

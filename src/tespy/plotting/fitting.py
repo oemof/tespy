@@ -16,6 +16,7 @@ from tespy.plotting.description import Series
 from tespy.plotting.description import display_unit
 from tespy.plotting.render import draw_matplotlib_grid
 from tespy.plotting.render import draw_plotly_grid
+from tespy.plotting.style import MARKERS
 
 #: Fitted properties: name in the plots, key of the data and of the units,
 #: SI unit, evaluation of the fit at temperatures in K and scale of the axis.
@@ -28,6 +29,9 @@ PROPERTIES = (
      lambda w, T: w.conductivity_pT(None, T), "linear"),
 )
 _TEMPERATURE = ("temperature", "K")
+# categorical colors of the fitted curves and of the data points
+_FIT_SLOT = 0
+_DATA_SLOT = 1
 
 
 def fitting_report_data(wrapper, units=None, points=100, info=None):
@@ -108,7 +112,7 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
             series=[
                 Series(
                     "data", x=to_temperature(T), y=to_value(measured),
-                    kind="markers", slot=1, show_legend=first,
+                    kind="markers", slot=_DATA_SLOT, show_legend=first,
                     fields={
                         "T": to_temperature(T), name: to_value(measured),
                         "fit": to_value(evaluate(wrapper, T)),
@@ -122,16 +126,18 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
                 ),
                 Series(
                     "fit", x=to_temperature(T_fit),
-                    y=to_value(evaluate(wrapper, T_fit)), slot=0,
+                    y=to_value(evaluate(wrapper, T_fit)), slot=_FIT_SLOT,
                     show_legend=first,
                     reference={"fluid": wrapper.fluid, "property": key},
                 ),
             ],
             title=name, info=list(info or []),
         )
+        # deviations are points of the data: its color, a marker per property
         deviations.append(Series(
-            name, x=to_temperature(T), y=deviation, kind="line+markers",
-            slot=slot, fields={"T": to_temperature(T), "deviation": deviation},
+            name, x=to_temperature(T), y=deviation, kind="markers",
+            slot=_DATA_SLOT, marker=list(MARKERS)[slot],
+            fields={"T": to_temperature(T), "deviation": deviation},
             units={"T": temperature_unit, "deviation": "%"},
             reference={"fluid": wrapper.fluid, "property": key},
         ))
@@ -152,13 +158,35 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
 
 def plot_fitting_report(wrapper, units=None, axes=None, style=None, logo=None,
                         logo_location=None, info=None, points=100):
-    """Plot the fitting report of a fluid fitted to data with matplotlib, see
-    :py:func:`fitting_report_data`.
+    """Plot the fitting report of a fluid fitted to data with matplotlib.
 
     Parameters
     ----------
+    wrapper : tespy.tools.fluid_properties.wrappers.FluidPropertyWrapper
+        Fluid property wrapper fitted to data, see
+        :py:func:`fitting_report_data`.
+
+    units : dict, optional
+        Units to show the values in, see :py:func:`fitting_report_data`.
+
     axes : list, optional
-        Axes to draw into, one per panel. A new figure if not given.
+        Axes to draw into, one per panel. A new figure with three panels per
+        row if not given.
+
+    style : str, Style, optional
+        Style of the plots, the default style if not given.
+
+    logo : bool, optional
+        Show the logo and the information block, in the deviation panel.
+
+    logo_location : str, optional
+        Corner of the logo in the deviation panel.
+
+    info : list, optional
+        Further lines of the information block.
+
+    points : int
+        Number of points of the fitted curves.
 
     Returns
     -------
@@ -175,9 +203,36 @@ def plot_fitting_report(wrapper, units=None, axes=None, style=None, logo=None,
 def plot_fitting_report_plotly(wrapper, units=None, style=None, logo=None,
                                logo_location=None, info=None, points=100,
                                width=None, height=None):
-    """Plot the fitting report of a fluid fitted to data with Plotly, see
-    :py:func:`fitting_report_data`. Hovering a data point shows the data,
-    the fit and their deviation.
+    """Plot the fitting report of a fluid fitted to data with Plotly.
+
+    Hovering a data point shows the data, the fit and their deviation.
+
+    Parameters
+    ----------
+    wrapper : tespy.tools.fluid_properties.wrappers.FluidPropertyWrapper
+        Fluid property wrapper fitted to data, see
+        :py:func:`fitting_report_data`.
+
+    units : dict, optional
+        Units to show the values in, see :py:func:`fitting_report_data`.
+
+    style : str, Style, optional
+        Style of the plots, the default style if not given.
+
+    logo : bool, optional
+        Show the logo and the information block.
+
+    logo_location : str, optional
+        Corner of the logo, by default beside the legend.
+
+    info : list, optional
+        Further lines of the information block.
+
+    points : int
+        Number of points of the fitted curves.
+
+    width, height : int, optional
+        Size of the figure in pixels.
 
     Returns
     -------

@@ -168,6 +168,10 @@ class Series:
     dash : str, optional
         Dash of the line, the dash of the slot if not given.
 
+    marker : str, optional
+        Marker of the points, the marker of the slot if not given, see
+        :py:data:`tespy.plotting.style.MARKERS`.
+
     group : str, optional
         Series of a group share one legend entry.
 
@@ -191,6 +195,7 @@ class Series:
     references: list = None
     reference: dict = None
     dash: str = None
+    marker: str = None
     group: str = None
     color_value: float = None
     show_legend: bool = True

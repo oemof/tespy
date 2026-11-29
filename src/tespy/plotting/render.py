@@ -310,7 +310,7 @@ def _legend_handle(series, style):
     kwargs = {"color": color, "linestyle": DASHES[series.dash or style.dash(series.slot)]}
     if series.kind in ("markers", "line+markers"):
         kwargs.update({
-            "marker": MARKERS[style.marker(series.slot)],
+            "marker": MARKERS[series.marker or style.marker(series.slot)],
             "markeredgecolor": style.surface, "markeredgewidth": 0.8
         })
     if series.kind == "markers":
@@ -619,7 +619,8 @@ def _plotly_trace(series, label, style, description):
         x=series.x, y=series.y, mode=mode[series.kind],
         line={"color": color, "width": 2.5, "dash": series.dash or style.dash(series.slot)},
         marker={
-            "color": color, "size": 9, "symbol": style.marker(series.slot),
+            "color": color, "size": 9,
+            "symbol": series.marker or style.marker(series.slot),
             "line": {"color": style.surface, "width": 1.5}
         },
         customdata=_customdata(series), **common

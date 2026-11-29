@@ -80,8 +80,13 @@ def corner_loads(description):
     import math
 
     points = []
+    secondary = []
     for series in description.series:
         x, y = list(series.x), list(series.y)
+        if series.secondary:
+            # against its own axis, see below
+            secondary += list(zip(x, y))
+            continue
         if series.kind in ("heatmap", "contour"):
             return {corner: 1.0 for corner in CORNERS}
         if series.kind == "cells":
@@ -107,8 +112,28 @@ def corner_loads(description):
                      y[i - 1] + (y[i] - y[i - 1]) * k / steps)
                     for k in range(1, steps)
                 ]
+    groups = [(points, description.y_axis)]
+    if secondary and description.y2_axis is not None:
+        groups.append((secondary, description.y2_axis))
+    loads = dict.fromkeys(CORNERS, 0.0)
+    total = sum(len(group) for group, _ in groups)
+    for group, y_axis in groups:
+        for fx, fy in zip(*_fractions(group, description.x_axis, y_axis)):
+            if math.isnan(fx) or math.isnan(fy):
+                continue
+            vertical = "upper" if fy > 0.7 else "lower" if fy < 0.3 else None
+            horizontal = "right" if fx > 0.6 else "left" if fx < 0.4 else None
+            if vertical and horizontal:
+                loads[f"{vertical} {horizontal}"] += 1 / max(total, 1)
+    return loads
+
+
+def _fractions(points, x_axis, y_axis):
+    """Positions of points as fractions of the ranges of their axes."""
+    import math
+
     fractions = []
-    for index, axis in ((0, description.x_axis), (1, description.y_axis)):
+    for index, axis in ((0, x_axis), (1, y_axis)):
         values = [p[index] for p in points]
         if axis.scale == "log":
             values = [math.log10(v) if v and v > 0 else float("nan") for v in values]
@@ -123,15 +148,7 @@ def corner_loads(description):
             (v - low) / span if v is not None and math.isfinite(v) else float("nan")
             for v in values
         ])
-    loads = dict.fromkeys(CORNERS, 0.0)
-    for fx, fy in zip(*fractions):
-        if math.isnan(fx) or math.isnan(fy):
-            continue
-        vertical = "upper" if fy > 0.7 else "lower" if fy < 0.3 else None
-        horizontal = "right" if fx > 0.6 else "left" if fx < 0.4 else None
-        if vertical and horizontal:
-            loads[f"{vertical} {horizontal}"] += 1 / max(len(points), 1)
-    return loads
+    return fractions
 
 
 def choose_corner(description, location):
@@ -204,8 +221,13 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
             _, ax = plt.subplots(figsize=(7.5, 5), layout="constrained")
         style_matplotlib_axes(ax, style)
         labels = _legend_labels(description)
+        ax2 = None
+        if description.y2_axis is not None:
+            ax2 = ax.twinx()
+            _style_secondary_axes(ax2, description.y2_axis, style)
         for series, label in zip(description.series, labels):
-            _draw_series_matplotlib(ax, series, label, style, description)
+            target = ax2 if series.secondary and ax2 is not None else ax
+            _draw_series_matplotlib(target, series, label, style, description)
         _set_axes_matplotlib(ax, description, style.font_size)
         for annotation in description.annotations:
             _draw_annotation_matplotlib(ax, annotation, style)
@@ -225,6 +247,20 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
                 background=any(s.z is not None for s in description.series)
             )
     return ax
+
+
+def _style_secondary_axes(ax2, axis, style):
+    """A twin axes for series against the secondary y-axis: its frame on
+    the right, no grid of its own."""
+    ax2.set_ylabel(axis.title, color=style.ink)
+    ax2.set_yscale(axis.scale)
+    if axis.range is not None:
+        ax2.set_ylim(*axis.range)
+    ax2.grid(False)
+    ax2.tick_params(colors=style.frame, labelcolor=style.ink_secondary)
+    for name, spine in ax2.spines.items():
+        spine.set_color(style.frame)
+        spine.set_visible(name == "right")
 
 
 def style_matplotlib_axes(ax, style):
@@ -506,7 +542,8 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         add_plotly_logo_beside_legend(
             figure, style, info_lines(description.info),
             [label for label in labels if label is not None],
-            colorbar=any(s.kind in ("heatmap", "contour") for s in description.series),
+            colorbar=any(s.kind in ("heatmap", "contour") for s in description.series)
+            or description.y2_axis is not None,
             square=cells[0] if cells else None
         )
     elif logo:
@@ -582,6 +619,7 @@ def _plotly_trace(series, label, style, description):
     import plotly.graph_objects as go
 
     common = {
+        "yaxis": "y2" if series.secondary and description.y2_axis is not None else "y",
         "name": label or series.name, "showlegend": label is not None,
         "legendgroup": series.group or series.name,
         "meta": {"reference": series.reference, "role": series.role},
@@ -726,10 +764,13 @@ def draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locati
     style = get_style(style)
     logo, location = resolve(logo, logo_location)
     rows = math.ceil(len(descriptions) / columns)
+    secondary = any(d.y2_axis is not None for d in descriptions)
     figure = subplots.make_subplots(
         rows=rows, cols=columns,
         subplot_titles=[d.title for d in descriptions],
-        horizontal_spacing=0.1, vertical_spacing=0.12 if rows > 1 else 0.2
+        horizontal_spacing=0.16 if secondary else 0.1,
+        vertical_spacing=0.12 if rows > 1 else 0.2,
+        specs=[[{"secondary_y": secondary}] * columns for _ in range(rows)],
     )
     layout = plotly_layout(style, width, height or 360 * rows)
     for key in ("xaxis", "yaxis"):
@@ -749,49 +790,74 @@ def draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locati
                 shown.add(label)
                 entries.append(label)
             trace = _plotly_trace(series, label, style, description)
-            figure.add_trace(trace, row=row, col=column)
-        _set_axes_plotly(figure, description, number)
+            figure.add_trace(
+                trace, row=row, col=column,
+                secondary_y=secondary and series.secondary
+            )
+        x_settings, y_settings = _axis_settings(description.x_axis), _axis_settings(description.y_axis)
+        figure.update_xaxes(x_settings, row=row, col=column)
+        figure.update_yaxes(y_settings, row=row, col=column, **(
+            {"secondary_y": False} if secondary else {}
+        ))
+        if secondary and description.y2_axis is not None:
+            y2_settings = _axis_settings(description.y2_axis)
+            y2_settings.update({"showgrid": False, "zeroline": False})
+            figure.update_yaxes(y2_settings, row=row, col=column, secondary_y=True)
     figure.update_layout(
         showlegend=bool(entries),
         meta={"tespy": [d.to_dict() for d in descriptions]}
     )
     if logo and location == "auto":
-        add_plotly_logo_beside_legend(figure, style, info_lines(descriptions[-1].info), entries)
+        # the secondary axes of the right column take room like a color bar
+        add_plotly_logo_beside_legend(
+            figure, style, info_lines(descriptions[-1].info), entries,
+            colorbar=secondary
+        )
     elif logo:
         add_plotly_logo(figure, style, location, info_lines(descriptions[-1].info))
     return figure
 
 
-def _set_axes_plotly(figure, description, number=1):
+def _set_axes_plotly(figure, description):
+    for name, axis in (("xaxis", description.x_axis), ("yaxis", description.y_axis)):
+        figure.update_layout({name: _axis_settings(axis)})
+    if description.y2_axis is not None:
+        settings = _axis_settings(description.y2_axis)
+        settings.update({
+            "overlaying": "y", "side": "right", "showgrid": False,
+            "zeroline": False
+        })
+        figure.update_layout(yaxis2=settings)
+
+
+def _axis_settings(axis):
+    """Plotly settings of an axis of a plot description."""
     import math
 
-    suffix = "" if number == 1 else str(number)
-    for name, axis in ((f"xaxis{suffix}", description.x_axis),
-                       (f"yaxis{suffix}", description.y_axis)):
-        settings = {"title": {"text": axis.title}, "type": axis.scale}
-        if axis.range is not None:
-            settings["range"] = (
-                [math.log10(v) for v in axis.range] if axis.scale == "log"
-                else list(axis.range)
-            )
-        if axis.tick_labels:
-            # numbered positions with labels; a reversed axis keeps its
-            # direction when the view is autoscaled
-            reverse = axis.range is not None and axis.range[0] > axis.range[1]
-            settings = {
-                "title": {"text": axis.title}, "type": "linear",
-                "autorange": "reversed" if reverse else True,
-                "tickvals": list(range(len(axis.tick_labels))),
-                "ticktext": list(axis.tick_labels),
-                "showticklabels": len(axis.tick_labels) <= MAX_TICK_LABELS,
-                "tickfont": {"size": 9},
-            }
-        if axis.categories:
-            settings.update({
-                "type": "category", "categoryorder": "array",
-                "categoryarray": list(axis.categories), "autorange": "reversed"
-            })
-        figure.update_layout({name: settings})
+    settings = {"title": {"text": axis.title}, "type": axis.scale}
+    if axis.range is not None:
+        settings["range"] = (
+            [math.log10(v) for v in axis.range] if axis.scale == "log"
+            else list(axis.range)
+        )
+    if axis.tick_labels:
+        # numbered positions with labels; a reversed axis keeps its
+        # direction when the view is autoscaled
+        reverse = axis.range is not None and axis.range[0] > axis.range[1]
+        settings = {
+            "title": {"text": axis.title}, "type": "linear",
+            "autorange": "reversed" if reverse else True,
+            "tickvals": list(range(len(axis.tick_labels))),
+            "ticktext": list(axis.tick_labels),
+            "showticklabels": len(axis.tick_labels) <= MAX_TICK_LABELS,
+            "tickfont": {"size": 9},
+        }
+    if axis.categories:
+        settings.update({
+            "type": "category", "categoryorder": "array",
+            "categoryarray": list(axis.categories), "autorange": "reversed"
+        })
+    return settings
 
 
 def _draw_annotation_plotly(figure, annotation, style):

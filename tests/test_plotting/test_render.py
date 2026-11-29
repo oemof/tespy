@@ -318,3 +318,35 @@ def test_matplotlib_block_has_a_background_on_filled_plots():
     assert block.patch.get_visible()
     assert to_hex(block.patch.get_facecolor()) == style.surface
     assert not _logo_box(draw_matplotlib(_lines())).patch.get_visible()
+
+
+def _two_axes():
+    return PlotDescription(
+        kind="fitting_report", x_axis=Axis("T", "K"), y_axis=Axis("rho", "kg/m3"),
+        y2_axis=Axis("deviation", "%"),
+        series=[
+            Series("data", x=[1.0, 2.0], y=[900.0, 880.0], kind="markers", slot=1),
+            Series("deviation", x=[1.0, 2.0], y=[0.5, -0.4], kind="markers",
+                   slot=2, secondary=True),
+        ],
+    )
+
+
+def test_matplotlib_secondary_axis():
+    ax = draw_matplotlib(_two_axes())
+    twins = [a for a in ax.figure.axes if a is not ax]
+    assert len(twins) == 1
+    assert twins[0].get_ylabel() == "deviation in %"
+    assert [line.get_label() for line in twins[0].lines] == ["deviation"]
+    assert [line.get_label() for line in ax.lines] == ["data"]
+    # one legend block with the entries of both axes
+    assert {"data", "deviation"} <= _key_texts(ax)
+
+
+def test_plotly_secondary_axis():
+    figure = draw_plotly(_two_axes())
+    deviation = next(t for t in figure.data if t.name == "deviation")
+    assert deviation.yaxis == "y2"
+    assert figure.layout.yaxis2.overlaying == "y"
+    assert figure.layout.yaxis2.side == "right"
+    assert figure.layout.yaxis2.title.text == "deviation in %"

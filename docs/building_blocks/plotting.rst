@@ -214,9 +214,9 @@ Fitting reports of fluids
 A fluid whose properties are fitted to data, e.g. with the
 :py:class:`IncompressibleFluidWrapper
 <tespy.tools.fluid_properties.wrappers.incompressible.IncompressibleFluidWrapper>`,
-gets a fitting report: every fitted property over temperature with the data
-and the fit, and a panel with the deviation of the fit from the data in
-percent. Hovering a data point in the Plotly version shows the data, the fit
+gets a fitting report: every fitted property over temperature with the data,
+the fit and the deviation of the fit from the data in percent on a second
+axis. Hovering a data point in the Plotly version shows the data, the fit
 and their deviation. The values are shown in SI units unless :code:`units`
 says otherwise.
 
@@ -236,7 +236,7 @@ says otherwise.
     ...     oil, units={"temperature": "degC", "viscosity": "mPa*s"}
     ... )
     >>> len(axes)
-    4
+    3
 
 Structure of the system of equations
 ------------------------------------

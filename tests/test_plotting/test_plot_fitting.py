@@ -27,9 +27,9 @@ def _series(description, name):
     return next(s for s in description.series if s.name == name)
 
 
-def test_one_panel_per_property_and_one_for_the_deviation(oil):
+def test_one_panel_per_property(oil):
     report = fitting_report_data(oil)
-    assert list(report) == PROPERTIES + ["deviation"]
+    assert list(report) == PROPERTIES
     assert all(d.kind == "fitting_report" for d in report.values())
 
 
@@ -46,6 +46,20 @@ def test_property_panel_shows_data_and_fit(oil):
     assert description.y_axis.unit == "kg/m3"
 
 
+def test_deviation_is_in_the_same_panel_on_a_second_axis(oil):
+    description = fitting_report_data(oil)["viscosity"]
+    deviation = _series(description, "deviation")
+    assert deviation.secondary and deviation.kind == "markers"
+    # a third color next to the fit and the data
+    slots = {s.name: s.slot for s in description.series}
+    assert len({slots["fit"], slots["data"], slots["deviation"]}) == 3
+    fitted = oil.viscosity_pT(None, T)
+    expected = (fitted - DATA["viscosity_data"]) / DATA["viscosity_data"] * 100
+    np.testing.assert_allclose(deviation.y, expected)
+    assert description.y2_axis.unit == "%"
+    assert not _series(description, "data").secondary
+
+
 def test_viscosity_is_on_a_log_axis(oil):
     assert fitting_report_data(oil)["viscosity"].y_axis.scale == "log"
 
@@ -58,31 +72,10 @@ def test_data_points_hover_with_the_deviation(oil):
     np.testing.assert_allclose(data.fields["deviation"], expected)
 
 
-def test_deviation_panel_has_one_series_per_property(oil):
-    description = fitting_report_data(oil)["deviation"]
-    named = [s for s in description.series if s.show_legend]
-    assert [s.name for s in named] == PROPERTIES
-    # deviations are points of the data: the color of the data, a marker
-    # per property
-    data = _series(fitting_report_data(oil)["density"], "data")
-    assert {s.slot for s in named} == {data.slot}
-    assert all(s.kind == "markers" for s in named)
-    assert len({s.marker for s in named}) == len(named)
-    viscosity = _series(description, "viscosity")
-    fitted = oil.viscosity_pT(None, T)
-    expected = (fitted - DATA["viscosity_data"]) / DATA["viscosity_data"] * 100
-    np.testing.assert_allclose(viscosity.y, expected)
-    assert description.y_axis.unit == "%"
-    zero = next(s for s in description.series if not s.show_legend)
-    assert set(zero.y) == {0.0}
-
-
 def test_property_without_data_is_left_out():
     data = {k: v for k, v in DATA.items() if k != "conductivity_data"}
     oil = IncompressibleFluidWrapper("oil", temperature_data=T, **data)
-    report = fitting_report_data(oil)
-    assert "thermal conductivity" not in report
-    assert [s.name for s in report["deviation"].series if s.show_legend] == PROPERTIES[:3]
+    assert list(fitting_report_data(oil)) == PROPERTIES[:3]
 
 
 def test_units_are_converted(oil):
@@ -97,8 +90,8 @@ def test_units_are_converted(oil):
     np.testing.assert_allclose(_series(report["viscosity"], "data").y, DATA["viscosity_data"] * 1e3)
     # the deviation does not depend on the units
     np.testing.assert_allclose(
-        _series(report["deviation"], "density").y,
-        _series(fitting_report_data(oil)["deviation"], "density").y
+        _series(report["density"], "deviation").y,
+        _series(fitting_report_data(oil)["density"], "deviation").y
     )
 
 
@@ -113,58 +106,55 @@ def test_wrapper_without_data_raises():
 
 
 def test_matplotlib_report(oil):
+    from matplotlib.colors import to_hex
+
+    from tespy.plotting.style import get_style
+
     axes = plot_fitting_report(oil)
-    assert len(axes) == 5
+    assert len(axes) == 4
     figure = axes[0].figure
     assert len(figure.findobj(OffsetImage)) == 1
     assert axes[2].get_yscale() == "log"
     assert all(ax.get_title(loc="left") for ax in axes)
+    # every panel has its deviation on a twin axis on the right
+    twins = [a for a in figure.axes if a not in axes and a.get_visible()]
+    assert len(twins) == 4
+    for twin in twins:
+        assert twin.get_ylabel() == "deviation in %"
+        colors = {to_hex(line.get_color()) for line in twin.lines}
+        assert colors == {get_style("tespy").color(2)}
 
 
 def test_matplotlib_report_into_given_axes(oil):
     from matplotlib import pyplot as plt
-    _, given = plt.subplots(1, 5)
+    _, given = plt.subplots(1, 4)
     assert list(plot_fitting_report(oil, axes=given)) == list(given)
-    with pytest.raises(ValueError, match="5"):
+    with pytest.raises(ValueError, match="4"):
         plot_fitting_report(oil, axes=given[:3])
 
 
 def test_plotly_report(oil):
+    from tespy.plotting.style import get_style
+
     figure = plot_fitting_report_plotly(oil)
     assert len(figure.layout.images) == 1
     titles = [a.text for a in figure.layout.annotations]
-    assert all(title in titles for title in PROPERTIES + ["deviation"])
-    # the viscosity panel is the third subplot
-    assert figure.layout.yaxis3.type == "log"
+    assert all(title in titles for title in PROPERTIES)
     data = [t for t in figure.data if t.name == "data"]
-    assert len(data) == 4
+    deviation = [t for t in figure.data if t.name == "deviation"]
+    assert len(data) == 4 and len(deviation) == 4
     assert sum(bool(t.showlegend) for t in data) == 1
+    assert sum(bool(t.showlegend) for t in deviation) == 1
     assert "deviation = " in data[0].hovertemplate
+    assert {t.marker.color for t in deviation} == {get_style("tespy").color(2)}
+    # the deviation of a panel is on its own axis, the viscosity on a log axis
+    assert all(d.yaxis != p.yaxis for d, p in zip(deviation, data))
+    viscosity_axis = "yaxis" + data[2].yaxis[1:]
+    assert figure.layout[viscosity_axis].type == "log"
+    deviation_axis = "yaxis" + deviation[0].yaxis[1:]
+    assert figure.layout[deviation_axis].title.text == "deviation in %"
 
 
 def test_old_report_method_is_deprecated(oil):
     with pytest.warns(FutureWarning, match="0.14"):
         oil.get_fitting_report()
-
-
-def test_matplotlib_deviation_markers(oil):
-    from matplotlib.colors import to_hex
-
-    from tespy.plotting.style import MARKERS
-    from tespy.plotting.style import get_style
-
-    style = get_style("tespy")
-    deviation = plot_fitting_report(oil)[-1]
-    points = [line for line in deviation.lines if line.get_label() in PROPERTIES]
-    assert {to_hex(line.get_color()) for line in points} == {style.color(1)}
-    assert {line.get_linestyle() for line in points} == {"None"}
-    assert [line.get_marker() for line in points] == [MARKERS[m] for m in list(MARKERS)[:4]]
-
-
-def test_plotly_deviation_markers(oil):
-    style_color = __import__("tespy.plotting.style", fromlist=["get_style"]).get_style("tespy").color(1)
-    figure = plot_fitting_report_plotly(oil)
-    points = [t for t in figure.data if t.name in PROPERTIES]
-    assert {t.mode for t in points} == {"markers"}
-    assert {t.marker.color for t in points} == {style_color}
-    assert len({t.marker.symbol for t in points}) == 4

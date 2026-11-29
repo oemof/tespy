@@ -181,6 +181,10 @@ class Series:
 
     show_legend : bool
         List the series in the legend.
+
+    secondary : bool
+        Draw the series against the secondary y-axis of the plot, see
+        :code:`y2_axis` of :py:class:`PlotDescription`.
     """
 
     name: str
@@ -199,6 +203,7 @@ class Series:
     group: str = None
     color_value: float = None
     show_legend: bool = True
+    secondary: bool = False
 
     def __post_init__(self):
         if self.kind not in SERIES_KINDS:
@@ -274,6 +279,10 @@ class PlotDescription:
     z_axis : Axis, optional
         Color axis of heat maps and contour plots.
 
+    y2_axis : Axis, optional
+        Secondary y-axis on the right, for series with :code:`secondary`
+        set, e.g. a deviation in percent next to the values.
+
     info : list
         Further lines of the information block.
 
@@ -289,6 +298,7 @@ class PlotDescription:
     annotations: list = field(default_factory=list)
     title: str = ""
     z_axis: Axis = None
+    y2_axis: Axis = None
     info: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
@@ -315,7 +325,7 @@ class PlotDescription:
                 f"version of TESPy reads up to version {FORMAT_VERSION}."
             )
             raise ValueError(msg)
-        for key in ("x_axis", "y_axis", "z_axis"):
+        for key in ("x_axis", "y_axis", "z_axis", "y2_axis"):
             if data.get(key) is not None:
                 data[key] = Axis(**data[key])
         data["series"] = [Series(**s) for s in data["series"]]

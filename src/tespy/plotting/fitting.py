@@ -16,7 +16,6 @@ from tespy.plotting.description import Series
 from tespy.plotting.description import display_unit
 from tespy.plotting.render import draw_matplotlib_grid
 from tespy.plotting.render import draw_plotly_grid
-from tespy.plotting.style import MARKERS
 
 #: Fitted properties: name in the plots, key of the data and of the units,
 #: SI unit, evaluation of the fit at temperatures in K and scale of the axis.
@@ -29,15 +28,16 @@ PROPERTIES = (
      lambda w, T: w.conductivity_pT(None, T), "linear"),
 )
 _TEMPERATURE = ("temperature", "K")
-# categorical colors of the fitted curves and of the data points
+# categorical colors of the fitted curves, the data and the deviation
 _FIT_SLOT = 0
 _DATA_SLOT = 1
+_DEVIATION_SLOT = 2
 
 
 def fitting_report_data(wrapper, units=None, points=100, info=None):
     """Collect the fitting report of a fluid fitted to data: every fitted
-    property over temperature with its data and the fit, and the deviation of
-    the fit from the data in percent.
+    property over temperature with its data, the fit and the deviation of the
+    fit from the data in percent on a second axis.
 
     Parameters
     ----------
@@ -60,8 +60,7 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
     Returns
     -------
     dict
-        Plot description by panel: one per property with data and
-        :code:`"deviation"`.
+        Plot description by property with data.
     """
     from tespy.tools.units import Units
 
@@ -96,19 +95,22 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
     x_axis = Axis("temperature", temperature_unit, quantity="T")
 
     report = {}
-    deviations = []
-    for slot, (name, key, si_unit, evaluate, scale) in enumerate(PROPERTIES):
+    deviation_axis = Axis("deviation", "%", quantity="deviation")
+    for name, key, si_unit, evaluate, scale in PROPERTIES:
         measured = getattr(wrapper, f"{key}_data", None)
         if measured is None:
             continue
         measured = np.asarray(measured, dtype=float)
         to_value, value_unit = converter(key, si_unit)
         deviation = (evaluate(wrapper, T) - measured) / measured * 100
+        reference = {"fluid": wrapper.fluid, "property": key}
+        # the legend lists data, fit and deviation once, in the first panel
         first = not report
         report[name] = PlotDescription(
             kind="fitting_report",
             x_axis=x_axis,
             y_axis=Axis(name, value_unit, scale=scale, quantity=key),
+            y2_axis=deviation_axis,
             series=[
                 Series(
                     "data", x=to_temperature(T), y=to_value(measured),
@@ -122,37 +124,24 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
                         "T": temperature_unit, name: value_unit,
                         "fit": value_unit, "deviation": "%",
                     },
-                    reference={"fluid": wrapper.fluid, "property": key},
+                    reference=reference,
                 ),
                 Series(
                     "fit", x=to_temperature(T_fit),
                     y=to_value(evaluate(wrapper, T_fit)), slot=_FIT_SLOT,
+                    show_legend=first, reference=reference,
+                ),
+                Series(
+                    "deviation", x=to_temperature(T), y=deviation,
+                    kind="markers", slot=_DEVIATION_SLOT, secondary=True,
                     show_legend=first,
-                    reference={"fluid": wrapper.fluid, "property": key},
+                    fields={"T": to_temperature(T), "deviation": deviation},
+                    units={"T": temperature_unit, "deviation": "%"},
+                    reference=reference,
                 ),
             ],
             title=name, info=list(info or []),
         )
-        # deviations are points of the data: its color, a marker per property
-        deviations.append(Series(
-            name, x=to_temperature(T), y=deviation, kind="markers",
-            slot=_DATA_SLOT, marker=list(MARKERS)[slot],
-            fields={"T": to_temperature(T), "deviation": deviation},
-            units={"T": temperature_unit, "deviation": "%"},
-            reference={"fluid": wrapper.fluid, "property": key},
-        ))
-
-    zero = Series(
-        "zero", x=to_temperature([T.min(), T.max()]), y=[0.0, 0.0],
-        role="reference", show_legend=False,
-    )
-    report["deviation"] = PlotDescription(
-        kind="fitting_report",
-        x_axis=x_axis,
-        y_axis=Axis("deviation of the fit", "%", quantity="deviation"),
-        series=[zero] + deviations,
-        title="deviation", info=list(info or []),
-    )
     return report
 
 
@@ -170,17 +159,17 @@ def plot_fitting_report(wrapper, units=None, axes=None, style=None, logo=None,
         Units to show the values in, see :py:func:`fitting_report_data`.
 
     axes : list, optional
-        Axes to draw into, one per panel. A new figure with three panels per
-        row if not given.
+        Axes to draw into, one per property. A new figure with two panels
+        per row if not given. The deviation is drawn on twin axes.
 
     style : str, Style, optional
         Style of the plots, the default style if not given.
 
     logo : bool, optional
-        Show the logo and the information block, in the deviation panel.
+        Show the logo and the information block, in the last panel.
 
     logo_location : str, optional
-        Corner of the logo in the deviation panel.
+        Corner of the logo in the last panel.
 
     info : list, optional
         Further lines of the information block.
@@ -191,11 +180,11 @@ def plot_fitting_report(wrapper, units=None, axes=None, style=None, logo=None,
     Returns
     -------
     list
-        The axes of the panels, the deviation last.
+        The axes of the panels.
     """
     report = fitting_report_data(wrapper, units, points, info)
     return draw_matplotlib_grid(
-        report.values(), axes=axes, columns=3, style=style, logo=logo,
+        report.values(), axes=axes, columns=2, style=style, logo=logo,
         logo_location=logo_location
     )
 
@@ -240,6 +229,6 @@ def plot_fitting_report_plotly(wrapper, units=None, style=None, logo=None,
     """
     report = fitting_report_data(wrapper, units, points, info)
     return draw_plotly_grid(
-        report.values(), columns=3, style=style, logo=logo,
-        logo_location=logo_location, width=width or 1100, height=height
+        report.values(), columns=2, style=style, logo=logo,
+        logo_location=logo_location, width=width or 1000, height=height
     )

@@ -236,6 +236,17 @@ class Merge(NodeBase):
     def outlets():
         return ['out1']
 
+    def _initial_affine_edges(self):
+        # enthalpy weak and to the outlet only: the inlets can differ in phase
+        outlet = self.outl[0]
+        edges = []
+        for c in self.inl:
+            edges += [
+                (c.p, outlet.p, 1.0, 0.0),
+                (c.h, outlet.h, 1.0, 0.0, 0.04),
+            ]
+        return edges
+
     def _initial_composition(self, outlet):
         # the mass flows are not available yet, the inlets weigh equally
         return {

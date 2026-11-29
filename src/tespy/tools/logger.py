@@ -79,6 +79,82 @@ def get_logger():
     return logger
 
 
+#: Name of the attribute of a log record that lists the TESPy objects the
+#: message is about.
+OBJECTS_ATTRIBUTE = "tespy_objects"
+
+
+def describe_object(obj):
+    """Plain data that identifies a TESPy object in a log record.
+
+    Parameters
+    ----------
+    obj : Component, Connection, Subsystem, Network, UserDefinedEquation or UserDefinedVariable
+        The object.
+
+    Returns
+    -------
+    dict
+        Kind (:code:`"component"`, :code:`"connection"`,
+        :code:`"subsystem"`, :code:`"network"`,
+        :code:`"user_defined_equation"`, :code:`"user_defined_variable"` or
+        :code:`"other"` for any other object), class name and label of the
+        object. Kind and label identify an object within a network.
+
+    Example
+    -------
+    >>> from tespy.components import Compressor
+    >>> from tespy.tools.logger import describe_object
+    >>> describe_object(Compressor("compressor"))
+    {'kind': 'component', 'class': 'Compressor', 'label': 'compressor'}
+    """
+    # imported here, the logger is imported by all of these modules
+    from tespy.components.component import Component
+    from tespy.components.subsystem import Subsystem
+    from tespy.connections.connection import ConnectionBase
+    from tespy.networks.network import Network
+    from tespy.tools.helpers import UserDefinedEquation
+    from tespy.tools.helpers import UserDefinedVariable
+
+    for kind, base in (
+            ("component", Component), ("connection", ConnectionBase),
+            ("subsystem", Subsystem), ("network", Network),
+            ("user_defined_equation", UserDefinedEquation),
+            ("user_defined_variable", UserDefinedVariable)):
+        if isinstance(obj, base):
+            break
+    else:
+        # a log call must never fail because of the objects it names
+        kind = "other"
+    return {
+        "kind": kind, "class": type(obj).__name__,
+        "label": getattr(obj, "label", None),
+    }
+
+
+def log_objects(*objects):
+    """The :code:`extra` of a log call about TESPy objects.
+
+    The record of the message then lists the objects in its attribute
+    :code:`tespy_objects`, as plain data from :py:func:`describe_object`, so
+    that a handler can tell which objects a message is about.
+
+    Parameters
+    ----------
+    *objects : Component, Connection, Subsystem, Network, UserDefinedEquation or UserDefinedVariable
+        The objects the message is about.
+
+    Example
+    -------
+    >>> import logging
+    >>> from tespy.components import Compressor
+    >>> from tespy.tools.logger import get_logger, log_objects
+    >>> compressor = Compressor("compressor")
+    >>> get_logger().debug("Compressor checked.", extra=log_objects(compressor))
+    """
+    return {OBJECTS_ATTRIBUTE: [describe_object(obj) for obj in objects]}
+
+
 def increment_stacklevel(kwargs):
     """"Method to force the logging framework to trace past this file"""
     if "stacklevel" not in kwargs:

@@ -227,7 +227,7 @@ class Component:
                 self._set_path_attr(key, value)
             else:
                 msg = f"Component {self.label} has no attribute {key}."
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise KeyError(msg)
 
     def _set_parameter(self, key, value):
@@ -238,7 +238,7 @@ class Component:
                 f"Bad value for keyword argument '{key}' on "
                 f"component {self.label}: {e}"
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise type(e)(msg) from e
 
     def _set_design_list(self, key, value):
@@ -247,7 +247,7 @@ class Component:
                 f"Please provide the {key} parameters as list for "
                 f"component {self.label}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TypeError(msg)
         for old, (new, version) in self._get_parameter_aliases().items():
             if old in value and new in self.parameters:
@@ -264,7 +264,7 @@ class Component:
                 "Available parameters for (off-)design specification "
                 f"of component {self.label} are: {keys}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise ValueError(msg)
         self.__dict__[key] = value
 
@@ -274,7 +274,7 @@ class Component:
                 f"Please provide the {key} parameter as bool for "
                 f"component {self.label}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TypeError(msg)
         self.__dict__[key] = value
         if key == 'local_offdesign' and not value:
@@ -349,7 +349,7 @@ class Component:
             return self.__dict__[key]
         else:
             msg = f"Component {self.label} has no attribute {key}."
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise KeyError(msg)
 
     def _serialize(self, units=None):
@@ -532,7 +532,7 @@ class Component:
                         "component group uses the following "
                         f"parameters: {', '.join(data.elements)}."
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(self))
                     data.set_attr(is_set=False)
                 else:
                     data.set_attr(is_set=False)
@@ -663,7 +663,7 @@ class Component:
             f"The component {self.label} of type {self.__class__.__name__} "
             "does not have bypassing functionality yet."
         )
-        logger.exception(msg)
+        logger.exception(msg, extra=logger.log_objects(self))
         raise NotImplementedError(msg)
 
     @classmethod
@@ -791,7 +791,7 @@ class Component:
                 "Make sure all outlets are connected and all connections "
                 "have been added to the network."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TESPyNetworkError(msg)
         if len(self.inl) != self.num_i:
             msg = (
@@ -800,7 +800,7 @@ class Component:
                 "Make sure all inlets are connected and all connections "
                 "have been added to the network."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TESPyNetworkError(msg)
 
     def _partial_derivative(self, var, eq_num, value, increment_filter=None, **kwargs):
@@ -860,7 +860,7 @@ class Component:
                     f"The parameter {param} is not available for "
                     "characteristic function evaluation."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise ValueError(msg)
         else:
             if param == 'm':
@@ -1233,7 +1233,7 @@ class Component:
                             "In this case it did not, meaning convergence was "
                             "not actually achieved."
                         )
-                        logger.warning(msg)
+                        logger.warning(msg, extra=logger.log_objects(self))
                 else:
                     value.set_val_from_SI(units)
         return _converged, _specifications_matched
@@ -1271,7 +1271,7 @@ class Component:
                         f"maximum value ({data.max_val}) at component "
                         f"{self.label}."
                     )
-                    logger.warning(msg)
+                    logger.warning(msg, extra=logger.log_objects(self))
                     _no_limit_violated = False
 
                 elif data.val_SI < data.min_val - tolerance:
@@ -1280,7 +1280,7 @@ class Component:
                         f"minimum value ({data.min_val}) at component "
                         f"{self.label}."
                     )
-                    logger.warning(msg)
+                    logger.warning(msg, extra=logger.log_objects(self))
                     _no_limit_violated = False
 
                 elif data.val_SI > data.max_val:
@@ -1302,7 +1302,7 @@ class Component:
                 else:
                     msg += " The characteristic is evaluated at that bound."
                     _no_limit_violated = False
-                logger.warning(msg)
+                logger.warning(msg, extra=logger.log_objects(self))
 
         return _no_limit_violated
 

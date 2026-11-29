@@ -69,7 +69,7 @@ def _claim_ownership(obj, network):
             "by exporting and reloading the topology with Network.export() "
             "and Network.from_json()."
         )
-        logger.error(msg)
+        logger.error(msg, extra=logger.log_objects(obj))
         raise hlp.TESPyNetworkError(msg)
     _network_ownership[obj] = weakref.ref(network)
 
@@ -348,7 +348,7 @@ class Network:
                     'There is already a subsystem with the label '
                     f'{subsystem.label}. The labels must be unique!'
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(subsystem))
                 raise ValueError(msg)
 
             self.subsystems[subsystem.label] = subsystem
@@ -457,7 +457,7 @@ class Network:
                     'There is already a connection with the label '
                     f'{c.label}. The connection labels must be unique!'
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(c))
                 raise ValueError(msg)
 
             _claim_ownership(c, self)
@@ -470,7 +470,7 @@ class Network:
             ]
 
             msg = f'Added connection {c.label} to network.'
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
             # set status "checked" to false, if connection is added to network.
             self.checked = False
 
@@ -496,7 +496,7 @@ class Network:
                     c.__class__.__name__
                 ].drop(c.label, errors="ignore")
             msg = f'Deleted connection {c.label} from network.'
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
 
         self._del_comps(comps)
 
@@ -566,7 +566,7 @@ class Network:
                         comp.label, errors="ignore"
                     )
                 msg = f"Deleted component {comp.label} from network."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(comp))
 
     def add_ude(self, *args):
         r"""
@@ -592,14 +592,14 @@ class Network:
                     f'{c.label} . The UserDefinedEquation labels must be '
                     'unique within a network'
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(c))
                 raise ValueError(msg)
 
             _claim_ownership(c, self)
 
             self.user_defined_eq[c.label] = c
             msg = f"Added UserDefinedEquation {c.label} to network."
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
 
     def del_ude(self, *args):
         """
@@ -614,7 +614,7 @@ class Network:
             del self.user_defined_eq[c.label]
             _network_ownership.pop(c, None)
             msg = f"Deleted UserDefinedEquation {c.label} from network."
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
 
     def get_ude(self, label):
         r"""
@@ -661,14 +661,14 @@ class Network:
                     f'{c.label} . The UserDefinedVariable labels must be '
                     'unique within a network'
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(c))
                 raise ValueError(msg)
 
             _claim_ownership(c, self)
 
             self.user_defined_var[c.label] = c
             msg = f"Added UserDefinedVariable {c.label} to network."
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
 
     def del_udv(self, *args):
         """
@@ -683,7 +683,7 @@ class Network:
             del self.user_defined_var[c.label]
             _network_ownership.pop(c, None)
             msg = f"Deleted UserDefinedVariable {c.label} from network."
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
 
     def get_udv(self, label):
         r"""
@@ -781,7 +781,7 @@ class Network:
                 f"to more than one component on the target side: {targets}. "
                 "Please check your network configuration."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(c.source))
             raise hlp.TESPyNetworkError(msg)
 
         dub = self.conns.loc[
@@ -801,7 +801,7 @@ class Network:
                 f"to more than one component on the source side: {sources}. "
                 "Please check your network configuration."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(c.target))
             raise hlp.TESPyNetworkError(msg)
 
     def _init_components(self):
@@ -1158,7 +1158,7 @@ class Network:
                         f"connection {c.label}, an individual design_path must "
                         "be specified in this case!"
                     )
-                    logger.error(msg)
+                    logger.error(msg, extra=logger.log_objects(c))
                     raise hlp.TESPyNetworkError(msg)
 
                 # unset design parameters
@@ -1191,7 +1191,7 @@ class Network:
                         f"component {cp.label}, an individual design_path must "
                         "be specified in this case!"
                     )
-                    logger.error(msg)
+                    logger.error(msg, extra=logger.log_objects(cp))
                     raise hlp.TESPyNetworkError(msg)
 
                 local_design = self._load_network_state(path)
@@ -1257,7 +1257,7 @@ class Network:
                         f"Switched component {cp.label} to local offdesign: "
                         f"{', '.join(parts)}."
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(cp))
 
                 cp.new_design = True
 
@@ -1316,7 +1316,7 @@ class Network:
                         f"[{', '.join(c.design)}], set "
                         f"[{', '.join(c.offdesign)}] to design point values."
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(c))
 
                 c.new_design = False
 
@@ -1354,7 +1354,7 @@ class Network:
                         f"Switched component {cp.label} to offdesign: "
                         f"{', '.join(parts)}."
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(cp))
 
                 cp.new_design = False
 
@@ -1551,7 +1551,7 @@ class Network:
                 "components have been relabeled for your offdesign "
                 "calculation."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(c))
             raise hlp.TESPyNetworkError(msg)
 
         c._set_design_params(entries[c.label], self.units)
@@ -1571,7 +1571,7 @@ class Network:
         if c.label not in entries:
             # no matches in the connections of the network and the design files
             msg = f"Could not find connection {c.label} in init path file."
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(c))
             return False
 
         c._set_starting_values(entries[c.label], self.units)

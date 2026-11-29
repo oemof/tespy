@@ -157,7 +157,7 @@ class Subsystem:
                 "the number of inlets (interfaces to external parts) before "
                 "calling super.__init__() in the 'self.num_in' attribute."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
             self.num_in = 0
 
         if not hasattr(self, "num_out"):
@@ -166,7 +166,7 @@ class Subsystem:
                 "the number of outlets (interfaces to external parts) before "
                 "calling super.__init__() in the 'self.num_out' attribute."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
             self.num_out = 0
 
         if not hasattr(self, "num_power_in"):
@@ -187,7 +187,7 @@ class Subsystem:
                 "component classes, i.e. by defining the 'inlets' and "
                 "'outlets' methods."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
 
         self.inlet = SubsystemInterface(
             "inlet",
@@ -243,7 +243,7 @@ class Subsystem:
                 "should not include the Subsystem label when retrieving the "
                 "connection from the subsystem."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
             return None
 
     def get_comp(self, label):
@@ -256,7 +256,7 @@ class Subsystem:
                 "should not include the Subsystem label when retrieving the "
                 "component from the subsystem."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
             return None
 
     def create_network(self):

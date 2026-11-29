@@ -297,7 +297,7 @@ class SolutionConnection(Connection):
                     f"{self.label} must be a working pair, available are "
                     f"'{available}', '{value}' was given."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise ValueError(msg)
         current = self.mixing_rule
         if current is not None and current != value:
@@ -306,7 +306,7 @@ class SolutionConnection(Connection):
                 f"{self.label} is '{current}', it cannot be changed to "
                 f"'{value}'."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise ValueError(msg)
         self._mixing_rule = value
         self._apply_pending_composition()
@@ -400,7 +400,7 @@ class SolutionConnection(Connection):
             f"is limited to a mass fraction of {W_LIMIT} of the minor "
             "component, so its properties are evaluated by the working pair."
         )
-        logger.info(msg)
+        logger.info(msg, extra=logger.log_objects(self))
 
     def _key_component(self):
         pair = self.pair

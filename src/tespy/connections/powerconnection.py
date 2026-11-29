@@ -5,6 +5,7 @@ from tespy.connections.connection import connection_registry
 from tespy.tools.data_containers import ConnectionParameter
 from tespy.tools.data_containers import ReferenceEquation
 from tespy.tools.helpers import TESPyConnectionError
+from tespy.tools.logger import log_objects
 from tespy.tools.logger import logger
 
 
@@ -104,7 +105,7 @@ class PowerConnection(ConnectionBase):
         for key, value in kwargs.items():
             if key == 'label':
                 msg = 'Label can only be specified on instance creation.'
-                logger.error(msg)
+                logger.error(msg, extra=log_objects(self))
                 raise TESPyConnectionError(msg)
             elif key in self.property_data or key in self.property_data0:
                 self._parameter_specification(key, value)
@@ -116,7 +117,7 @@ class PowerConnection(ConnectionBase):
                 self._set_bool_attr(key, value)
             else:
                 msg = f"Connection has no attribute {key}."
-                logger.error(msg)
+                logger.error(msg, extra=log_objects(self))
                 raise KeyError(msg)
 
     def _seed_starting_values(self, units):

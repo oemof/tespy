@@ -333,4 +333,4 @@ class DiabaticCombustionChamber(CombustionChamber):
                     f"The pressure at inlet {num + 1} is lower than the "
                     f"pressure at the outlet of component {self.label}."
                 )
-                logger.warning(msg)
+                logger.warning(msg, extra=logger.log_objects(self))

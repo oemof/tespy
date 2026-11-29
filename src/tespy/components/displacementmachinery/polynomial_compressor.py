@@ -356,7 +356,7 @@ class PolynomialCompressor(DisplacementMachine):
                 "dissipation_ratio. If you want to disregard heat dissipation set "
                 "the value to 0.0"
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TESPyComponentError(msg)
 
         return super()._preprocess(row_idx)

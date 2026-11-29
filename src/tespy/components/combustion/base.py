@@ -298,7 +298,7 @@ class CombustionChamber(Component):
                 f"{self.__class__.__name__}. Available fuels are: "
                 f"{', '.join(COMBUSTION_FLUIDS.fluids.keys())}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TESPyComponentError(msg)
 
         else:
@@ -306,7 +306,7 @@ class CombustionChamber(Component):
                 f"The fuels for component {self.label} of type "
                 f"{self.__class__.__name__} are: {', '.join(self.fuel_list)}."
             )
-            logger.debug(msg)
+            logger.debug(msg, extra=logger.log_objects(self))
 
         self.no = None
         other_fluids = ["O2", "CO2", "H2O", "N2"]
@@ -322,7 +322,7 @@ class CombustionChamber(Component):
                     f"{fluid} (aliases: {aliases}) is in list of fluids "
                     "associated with adjacent connections."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TESPyComponentError(msg)
             else:
                 setattr(self, fluid.lower(), fluid)

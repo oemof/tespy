@@ -221,6 +221,32 @@ class TestCombustion:
         assert instance.fuels[used]["LHV"] == 40e6
         assert instance.ti.val_SI == approx(40e6)
 
+    def test_CombustionChamber_long_fluid_names(self):
+        """Oxygen, nitrogen and the products may have any of their names."""
+        results = []
+        for o2, n2, co2, h2o, ch4 in [
+                ("O2", "N2", "CO2", "H2O", "CH4"),
+                ("Oxygen", "Nitrogen", "CarbonDioxide", "Water", "Methane")
+            ]:
+            self.setup_method()
+            instance = CombustionChamber("combustion chamber")
+            self.setup_CombustionChamber_network(instance)
+            air = {n2: 0.7556, o2: 0.2315, "Ar": 0.0129, h2o: 0}
+            self.c1.set_attr(fluid=air, p=1, T=30)
+            self.c2.set_attr(fluid={co2: 0.04, ch4: 0.96}, T=30)
+            self.c3.set_attr(T=1200)
+            instance.set_attr(ti=1e6)
+
+            self.nw.solve("design")
+            self.nw.assert_convergence()
+            assert set(self.c3.fluid.val) == {o2, n2, "Ar", co2, h2o, ch4}
+            results.append((
+                self.c1.m.val_SI, self.c3.fluid.val[o2],
+                self.c3.fluid.val[co2], self.c3.fluid.val[h2o]
+            ))
+
+        assert results[1] == approx(results[0], rel=1e-6)
+
     def test_CombustionChamberNO(self):
         """
         Test component properties of combustion chamber.

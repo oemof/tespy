@@ -1,0 +1,44 @@
+v0.12.3 - Under development
++++++++++++++++++++++++++++
+
+New Features
+############
+- Subsystems can be nested. The network knows the innermost subsystem of every
+  component and connection (:code:`nw.subsystem_of`), nested subsystems are
+  found by their path (:code:`nw.get_subsystem("plant/drive")`) and
+  :code:`boundary_connections`, :code:`get_components` and
+  :code:`get_connections` list the members of a subsystem.
+- :code:`nw.group` groups components and subsystems of a network without
+  interface components and without changing their labels, :code:`add_port`
+  makes a group connectable by port name.
+- The subsystem tree is part of :code:`Network.export` and is rebuilt by
+  :code:`Network.from_json`. :code:`Subsystem.from_network` keeps the
+  subsystems of the network.
+- The results tables have a :code:`subsystem` column with the path of every
+  object, :code:`nw.get_results(subsystem)` returns the results of a subsystem.
+
+API Changes
+###########
+- :code:`Subsystem.get_conn` and :code:`Subsystem.get_comp` raise a
+  :code:`KeyError` for unknown labels instead of returning :code:`None`.
+- Subsystem labels must not contain :code:`/` and cannot be changed after the
+  subsystem is created.
+- :code:`del_subsystems` also removes the connections attached to the
+  subsystem from outside, which otherwise leave a network that fails the
+  topology check. Pass :code:`with_boundary=False` to keep them.
+
+Bug Fixes
+#########
+- :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
+  :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
+  now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.
+  :code:`"Oxygen"` instead of :code:`"O2"`. Before, the combustion components
+  failed, and the products were added a second time under their short names,
+  which made the results of the :code:`FuelCell` wrong
+  (`PR #1148 <https://github.com/oemof/tespy/pull/1148>`__).
+- The starting enthalpy of a :code:`Merge` inlet does not take the value of
+  the other inlets anymore, e.g. liquid and vapor at an open intercooler.
+
+Contributors
+############
+- Francesco Witte (`@fwitte <https://github.com/fwitte>`__)

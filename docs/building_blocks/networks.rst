@@ -205,6 +205,35 @@ The log-file will be saved to :code:`~/.tespy/log_files/` by default. All
 available options are documented in the
 :py:func:`API <tespy.tools.logger.define_logging>`.
 
+Messages about a specific component, connection, subsystem or user defined
+equation name that object in their log record. The attribute
+:code:`tespy_objects` of the record lists kind, class and label of each object
+the message is about, so that a handler can, for example, highlight the
+component in a user interface. Records without object information do not
+have the attribute.
+
+.. code-block:: python
+
+    >>> class ObjectCollector(logging.Handler):
+    ...     def __init__(self):
+    ...         super().__init__()
+    ...         self.objects = []
+    ...
+    ...     def emit(self, record):
+    ...         self.objects += getattr(record, "tespy_objects", [])
+
+    >>> from tespy.components import Sink, Source
+    >>> from tespy.connections import Connection
+    >>> collector = ObjectCollector()
+    >>> logger.get_logger().addHandler(collector)
+    >>> c1 = Connection(Source("source"), "out1", Sink("sink"), "in1", label="c1")
+    >>> logger.get_logger().removeHandler(collector)
+    >>> [(obj["kind"], obj["label"]) for obj in collector.objects]
+    [('connection', 'c1'), ('component', 'source'), ('component', 'sink')]
+
+To add object information to messages of your own, pass
+:py:func:`tespy.tools.logger.log_objects` as :code:`extra` of the log call.
+
 Prior to solving the network there are options regarding the **console**
 **printouts for the calculation progress**. Specify, if you want to enable or
 disable convergence progress printouts:

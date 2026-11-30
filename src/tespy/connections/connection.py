@@ -122,7 +122,7 @@ class ConnectionBase:
                 "Error creating connection. Cannot connect component "
                 f"{source.label} to itself."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(source))
             raise TESPyConnectionError(msg)
 
     def _check_connector_id(self, component, connector_id, connecter_locations):
@@ -133,7 +133,7 @@ class ConnectionBase:
                 f"({connector_id})  is not available. Select one of the "
                 f"following connectors {', '.join(connecter_locations)}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(component))
             raise ValueError(msg)
 
     def _parameter_specification(self, key, value):
@@ -145,7 +145,7 @@ class ConnectionBase:
                     f"The parameter {key[:-1]} of Connection {self.label} is "
                     "result-only and cannot have a starting value."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TypeError(msg)
             if _is_numeric(value) or value is None:
                 container.set_attr(val0=value)
@@ -155,7 +155,7 @@ class ConnectionBase:
                     "You must provide a number of None for the parameter "
                     f"{key} of Connection {self.label}."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TypeError(msg)
 
         container = self.get_attr(key)
@@ -169,7 +169,7 @@ class ConnectionBase:
         elif isinstance(value, Ref):
             if reference is None:
                 msg = f"Referencing {key} is not implemented."
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise NotImplementedError(msg)
             container.is_set = False
             reference.accept(value)
@@ -199,7 +199,7 @@ class ConnectionBase:
         if reference is not None:
             return reference
         msg = f"Connection has no attribute '{key}'."
-        logger.error(msg)
+        logger.error(msg, extra=logger.log_objects(self))
         raise KeyError(msg)
 
     def _deprecated_reference(self, key):
@@ -364,21 +364,22 @@ class ConnectionBase:
         self._mark_consumed_parameters()
         logger.debug(
             f"Created connection from {self.source.label} ({self.source_id}) "
-            f"to {self.target.label} ({self.target_id})."
+            f"to {self.target.label} ({self.target_id}).",
+            extra=logger.log_objects(self, self.source, self.target)
         )
         self.set_attr(**kwargs)
 
     def _set_design_list(self, key, value):
         if not isinstance(value, list):
             msg = f"Please provide the {key} parameters as list!"
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TypeError(msg)
         if not set(value).issubset(self.property_data.keys()):
             params = ', '.join(self.property_data.keys())
             msg = (
                 f"Available parameters for (off-)design specification are: {params}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise ValueError(msg)
         self.__dict__[key] = value
 
@@ -389,7 +390,7 @@ class ConnectionBase:
     def _set_bool_attr(self, key, value):
         if not isinstance(value, bool):
             msg = f"Please provide the {key} parameter as boolean."
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TypeError(msg)
         self.__dict__[key] = value
 
@@ -650,7 +651,7 @@ class ConnectionBase:
                     f"{self.__class__.__name__} {self.label} is not an "
                     "attribute of this class. Skipping it!"
                 )
-                logger.warning(msg)
+                logger.warning(msg, extra=logger.log_objects(self))
                 continue
             container = self.get_attr(arg)
             if isinstance(container, DataContainer):
@@ -1121,7 +1122,7 @@ class Connection(ConnectionBase):
         for key, value in kwargs.items():
             if key == 'label':
                 msg = 'Label can only be specified on instance creation.'
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TESPyConnectionError(msg)
             elif 'fluid' in key:
                 self._fluid_specification(key, value)
@@ -1139,7 +1140,7 @@ class Connection(ConnectionBase):
                 self.mixing_rule = value
             else:
                 msg = f"Connection has no attribute {key}."
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise KeyError(msg)
 
     def _set_state(self, value):
@@ -1147,7 +1148,7 @@ class Connection(ConnectionBase):
             self.state.accept(value)
         except (TypeError, ValueError) as e:
             msg = f"Bad value for state of connection {self.label}: {e}"
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise type(e)(msg) from e
 
     def _fluid_specification(self, key, value):
@@ -1188,19 +1189,19 @@ class Connection(ConnectionBase):
 
         else:
             msg = f"Connections do not have an attribute named {key}"
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise KeyError(msg)
 
     def _check_fluid_datatypes(self, key, value):
         if key == "fluid_balance":
             if not isinstance(value, bool):
                 msg = "Datatype for 'fluid_balance' must be boolean."
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TypeError(msg)
         else:
             if not isinstance(value, dict):
                 msg = "Datatype for fluid vector specification must be dict."
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TypeError(msg)
 
     def _serialize(self, units=None):
@@ -1291,7 +1292,7 @@ class Connection(ConnectionBase):
             f"{source_state['phase']}, {self.target.label}:{self.target_id} "
             f"declares {target_state['phase']}."
         )
-        logger.debug(msg)
+        logger.debug(msg, extra=logger.log_objects(self, self.source, self.target))
         return None
 
     def _h_for_state(self, state):
@@ -1321,7 +1322,7 @@ class Connection(ConnectionBase):
                         f"{self.label} does not match the mixing rule "
                         f"{self.mixing_rule}."
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(self))
                     return None
                 if T_hint is None:
                     return None
@@ -1597,7 +1598,7 @@ class Connection(ConnectionBase):
                 'property functions can not be called. Make sure you '
                 'specified a fluid composition in all parts of the network.'
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
 
         h_sources = []
         for key, variable in self.get_variables().items():
@@ -1865,7 +1866,7 @@ class Connection(ConnectionBase):
                     "mixture are unknown while its composition is a variable. "
                     "Fix the composition or specify the state differently."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 raise TESPyNetworkError(msg)
             return []
 
@@ -1905,7 +1906,7 @@ class Connection(ConnectionBase):
                     {"property": "p", "via": ['T_dew'], "requires": []}
                 )
                 msg = f"Determined p by specified T_dew at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.T_bubble.is_set:
                 self._pressure_from_saturation = True
@@ -1917,7 +1918,7 @@ class Connection(ConnectionBase):
                     {"property": "p", "via": ['T_bubble'], "requires": []}
                 )
                 msg = f"Determined p by specified T_bubble at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
         elif (
                 (self.T_dew.is_set or self.T_bubble.is_set)
@@ -1930,7 +1931,7 @@ class Connection(ConnectionBase):
                 "determined through other specifications, the "
                 f"{saturation} specification overdetermines it."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise TESPyNetworkError(msg)
 
         if self.h.is_var and not self.p.is_var:
@@ -1943,7 +1944,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['T'], "requires": ['p']}
                 )
                 msg = f"Determined h by known p and T at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.td_bubble.is_set:
                 T_bubble = T_bubble_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
@@ -1960,7 +1961,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['td_bubble'], "requires": ['p']}
                 )
                 msg = f"Determined h by known p and td_bubble at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.td_dew.is_set:
                 T_dew = T_dew_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
@@ -1977,7 +1978,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['td_dew'], "requires": ['p']}
                 )
                 msg = f"Determined h by known p and td_dew at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.x.is_set:
                 self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule))
@@ -1988,7 +1989,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['x'], "requires": ['p']}
                 )
                 msg = f"Determined h by known p and x at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
         elif self.h.is_var and self.p.is_var:
             if self.T.is_set and self.x.is_set:
@@ -2007,7 +2008,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['T', 'x'], "requires": []}
                 )
                 msg = f"Determined h and p by known T and x at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.T.is_set and self.td_bubble.is_set:
                 self.p.set_reference_val_SI(p_bubble_T(self.T.val_SI + self.td_bubble.val_SI, self.fluid_data, self.mixing_rule))
@@ -2028,7 +2029,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['T', 'td_bubble'], "requires": []}
                 )
                 msg = f"Determined h and p by known T and td_bubble at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
             elif self.T.is_set and self.td_dew.is_set:
                 self.p.set_reference_val_SI(p_dew_T(self.T.val_SI - self.td_dew.val_SI, self.fluid_data, self.mixing_rule))
@@ -2049,7 +2050,7 @@ class Connection(ConnectionBase):
                     {"property": "h", "via": ['T', 'td_dew'], "requires": []}
                 )
                 msg = f"Determined h and p by known T and td_dew at {self.label}."
-                logger.debug(msg)
+                logger.debug(msg, extra=logger.log_objects(self))
 
         presolved_equations = [
             key for parameter in presolved_equations
@@ -2563,7 +2564,7 @@ class Connection(ConnectionBase):
                     f"at connection {self.label}. The values of temperature, "
                     "specific volume and entropy are set to nan."
                 )
-                logger.error(msg)
+                logger.error(msg, extra=logger.log_objects(self))
                 _converged = False
             else:
                 _, Tmax = get_mixture_temperature_range(self.fluid_data)
@@ -2575,7 +2576,7 @@ class Connection(ConnectionBase):
                         "compared to the tolerance specified in the "
                         "corresponding substance property library."
                     )
-                    logger.warning(msg)
+                    logger.warning(msg, extra=logger.log_objects(self))
 
         # all properties from pressure and enthalpy first, they reuse the
         # state the property back end holds from the temperature calculation
@@ -2635,7 +2636,7 @@ class Connection(ConnectionBase):
                         "progresses. In this case it did not, meaning convergence "
                         "was not actually achieved."
                     )
-                    logger.warning(msg)
+                    logger.warning(msg, extra=logger.log_objects(self))
             else:
                 param.set_val_from_SI(units)
 
@@ -3033,7 +3034,7 @@ class Ref:
             f"Created reference object with factor {self.factor} and delta "
             f"{self.delta} referring to connection {ref_obj.label}"
         )
-        logger.debug(msg)
+        logger.debug(msg, extra=logger.log_objects(ref_obj))
 
     def __repr__(self):
         return _display_repr(self)

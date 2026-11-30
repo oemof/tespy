@@ -168,7 +168,7 @@ class _DesorberMixin:
                 "composition specification of the vapor or set the "
                 "vapor_state to 'free'."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self, vapor))
             raise TESPyComponentError(msg)
         self.constraints["vapor_state_constraints"].num_eq = int(equilibrium)
         self.constraints["vapor_composition_constraints"].num_eq = int(

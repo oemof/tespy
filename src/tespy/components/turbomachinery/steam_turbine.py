@@ -21,6 +21,7 @@ from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import isentropic
 from tespy.tools.fluid_properties.helpers import single_fluid
 from tespy.tools.helpers import fluidalias_in_list
+from tespy.tools.logger import log_objects
 from tespy.tools.logger import logger
 
 
@@ -192,12 +193,12 @@ class SteamTurbine(Turbine):
         fluid = single_fluid(self.inl[0].fluid_data)
         if fluid is None:
             msg = "The SteamTurbine can only be used with pure fluids."
-            logger.error(msg)
+            logger.error(msg, extra=log_objects(self))
             raise ValueError(msg)
 
         if not fluidalias_in_list(fluid, ["water"]):
             msg = "The SteamTurbine is intended to be used with water only."
-            logger.warning(msg)
+            logger.warning(msg, extra=log_objects(self))
 
         return super()._preprocess(num_nw_vars)
 

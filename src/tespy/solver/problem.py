@@ -1544,7 +1544,7 @@ class Problem:
                         f"{obj.label}, their evaluation on the starting "
                         f"values failed: {e}"
                     )
-                    logger.debug(msg)
+                    logger.debug(msg, extra=logger.log_objects(obj))
                     failed.add(key)
 
             # linearized system of the rows evaluated successfully

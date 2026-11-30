@@ -1,6 +1,14 @@
 v0.12.2 - Carnot's Cleanup (November, 19, 2026)
 +++++++++++++++++++++++++++++++++++++++++++++++
 
+New Features
+############
+- Log messages about a specific component, connection, subsystem or user
+  defined equation list kind, class and label of that object in the
+  attribute :code:`tespy_objects` of their log record, so that handlers can
+  tell which object a message is about
+  (`Issue #1144 <https://github.com/oemof/tespy/issues/1144>`__).
+
 API Changes
 ###########
 - :code:`h_range` of the :code:`Network` is not set by default anymore, its

@@ -627,7 +627,7 @@ class Pump(Turbomachine):
                 "Please choose a valid parameter, you want to link the "
                 f"isentropic efficiency to at component {self.label}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise ValueError(msg)
 
         i = self.inl[0]

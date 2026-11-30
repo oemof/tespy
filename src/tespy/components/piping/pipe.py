@@ -18,6 +18,7 @@ from tespy.tools.data_containers import ComponentParameter
 from tespy.tools.data_containers import ConfigParameter
 from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties.wrappers import CoolPropWrapper
+from tespy.tools.logger import log_objects
 from tespy.tools.logger import logger
 
 # thermal conductivity in W/m/K
@@ -314,7 +315,7 @@ class Pipe(SimpleHeatExchanger):
                     "for numerical reasons. The value is changed to the "
                     "specified minimum."
                 )
-                logger.debug(msg)
+                logger.debug(msg, extra=log_objects(self))
                 self.wind_velocity.val = self.wind_velocity.min_val
 
         super()._preprocess(row_idx)

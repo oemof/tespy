@@ -624,7 +624,7 @@ class HeatExchanger(Component):
             logger.debug(
                 f"Cannot calculate {self.label} hot side effectiveness "
                 "because cold side inlet temperature is out of bounds for hot "
-                "side fluid."
+                "side fluid.", extra=logger.log_objects(self)
             )
             return np.nan
 
@@ -638,7 +638,7 @@ class HeatExchanger(Component):
             logger.debug(
                 f"Cannot calculate {self.label} cold side effectiveness "
                 "because hot side inlet temperature is out of bounds for cold "
-                "side fluid."
+                "side fluid.", extra=logger.log_objects(self)
             )
             return np.nan
 

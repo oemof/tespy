@@ -462,7 +462,6 @@ def test_h_mix_pQ_on_mixtures():
 def test_warning_logged_with_correct_category(caplog):
     logger_name = "TESPyLogger"
     logger = logging.getLogger(logger_name)
-    logger.setLevel(logging.WARNING)
 
     with caplog.at_level(logging.WARNING, logger=logger_name):
         warnings.showwarning = FutureWarningHandler(logger)

@@ -373,7 +373,7 @@ class Valve(Component):
                 "Please choose a valid parameter for the usage of the "
                 f"'dp_char_func' of the component {self.label}."
             )
-            logger.error(msg)
+            logger.error(msg, extra=logger.log_objects(self))
             raise ValueError(msg)
 
         return (

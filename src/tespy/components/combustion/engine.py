@@ -490,7 +490,7 @@ class CombustionEngine(CombustionChamber):
                 'it has not been set to a fixed value it will be added to the '
                 'system\'s variables.'
             )
-            logger.info(msg)
+            logger.info(msg, extra=logger.log_objects(self))
 
         if not self.Qloss.is_set:
             self.set_attr(Qloss='var')
@@ -500,7 +500,7 @@ class CombustionEngine(CombustionChamber):
                 'it has not been set to a fixed value it will be added to the '
                 'system\'s variables.'
             )
-            logger.info(msg)
+            logger.info(msg, extra=logger.log_objects(self))
 
         return super().get_variables()
 

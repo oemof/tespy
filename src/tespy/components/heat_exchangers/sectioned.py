@@ -1135,7 +1135,7 @@ class SectionedHeatExchanger(HeatExchanger):
                 "implied by the converged solution (R_cond * UA >= 1). No "
                 "positive heat transfer area exists for this specification."
             )
-            logger.warning(msg)
+            logger.warning(msg, extra=logger.log_objects(self))
             return np.nan
         return float(resistance / denominator)
 

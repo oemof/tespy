@@ -17,6 +17,7 @@ from tespy.tools import logger
 from tespy.tools.data_containers import ComponentParameter
 from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import h_mix_pT
+from tespy.tools.helpers import fluidalias_in_list
 
 
 @component_registry
@@ -323,14 +324,17 @@ class FuelCell(Component):
         return ["power"]
 
     def _add_missing_fluids(self, connections):
-        if self.inl[1] in connections:
-            return ["O2"]
-        elif self.inl[2] in connections:
-            return ["H2"]
-        elif self.outl[1] in connections:
-            return ["H2O"]
-        else:
-            return super()._add_missing_fluids(connections)
+        for c, fluid in [
+            (self.inl[1], "O2"),
+            (self.inl[2], "H2"),
+            (self.outl[1], "H2O"),
+        ]:
+            if c in connections:
+                present = {f for conn in connections for f in conn.fluid.val}
+                if fluidalias_in_list(fluid, present):
+                    return []
+                return [fluid]
+        return super()._add_missing_fluids(connections)
 
     def get_variables(self):
         if not self.P.is_set:
@@ -346,9 +350,9 @@ class FuelCell(Component):
 
 
     def _preprocess(self, num_nw_vars):
-        self.o2 = "O2"
-        self.h2 = "H2"
-        self.h2o = "H2O"
+        self.o2 = next(iter(fluidalias_in_list("O2", self.inl[1].fluid.val)))
+        self.h2 = next(iter(fluidalias_in_list("H2", self.inl[2].fluid.val)))
+        self.h2o = next(iter(fluidalias_in_list("H2O", self.outl[1].fluid.val)))
         self.e0 = self.calc_e0()
 
         # derivatives determined from calc_P function

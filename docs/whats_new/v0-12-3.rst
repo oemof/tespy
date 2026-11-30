@@ -1,0 +1,16 @@
+v0.12.3 - Under development
++++++++++++++++++++++++++++
+
+Bug Fixes
+#########
+- :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
+  :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
+  now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.
+  :code:`"Oxygen"` instead of :code:`"O2"`. Before, the combustion components
+  failed, and the products were added a second time under their short names,
+  which made the results of the :code:`FuelCell` wrong
+  (`PR #1148 <https://github.com/oemof/tespy/pull/1148>`__).
+
+Contributors
+############
+- Francesco Witte (`@fwitte <https://github.com/fwitte>`__)

@@ -36,6 +36,8 @@ Bug Fixes
   failed, and the products were added a second time under their short names,
   which made the results of the :code:`FuelCell` wrong
   (`PR #1148 <https://github.com/oemof/tespy/pull/1148>`__).
+- The starting enthalpy of a :code:`Merge` inlet does not take the value of
+  the other inlets anymore, e.g. liquid and vapor at an open intercooler.
 
 Contributors
 ############

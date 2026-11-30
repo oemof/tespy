@@ -87,7 +87,7 @@ class Problem:
 
         self.status = 99
         self.iter = 0
-        self.line_search = "stagnation"
+        self.line_search = "always"
         self._line_search_active = False
         self._best_residual = np.inf
         self._best_state = None
@@ -1546,7 +1546,6 @@ class Problem:
                     )
                     logger.debug(msg)
                     failed.add(key)
-            self._reset_iteration_counters(objects.values())
 
             # linearized system of the rows evaluated successfully
             rows = [
@@ -1768,9 +1767,9 @@ class Problem:
     def solve_loop(self, max_iter, min_iter, use_cuda, robust_relax,
                    oscillation_damping, iterinfo, print_results=True,
                    block_solve=False, pause_on_block_failure=None,
-                   line_search="stagnation",
+                   line_search="always",
                    increment_filter=INCREMENT_FILTER_RTOL,
-                   block_solve_fluid_composition=False,
+                   block_solve_fluid_composition=True,
                    skip_fallbacks=None):
         r"""Loop of the newton algorithm."""
         if line_search not in ("off", "stagnation", "always"):
@@ -1818,9 +1817,7 @@ class Problem:
             ):
             msg = (
                 "The fluid composition is part of the variable space, "
-                "solving the full system simultaneously. Block-wise solving "
-                "with variable composition is available with "
-                "block_solve_fluid_composition=True."
+                "solving the full system simultaneously."
             )
             logger.info(msg)
             block_solve = False
@@ -1910,12 +1907,6 @@ class Problem:
             for sm_col in self.variables_dict[col]["_represents"]:
                 owners.add(self._variable_lookup[sm_col]["object"])
         return owners
-
-    def _reset_iteration_counters(self, objects=None):
-        # stabilization measures of the equations are staged on the objects'
-        # iteration counters, every solution attempt starts a fresh count
-        for obj in self._all_objects() if objects is None else objects:
-            obj.it = 0
 
     def _reset_attempt_state(self, variables=None):
         """Fresh solver state for a solution attempt of a block or the full
@@ -2448,8 +2439,9 @@ class Problem:
                     data["obj"].val_SI = data["obj"].max_val
 
     def _restore_variables(self, values):
+        # the snapshots are numpy arrays, the containers hold plain floats
         for col, data in self.variables_dict.items():
-            hlp.set_variable_value(data, values[col])
+            hlp.set_variable_value(data, float(values[col]))
 
     def _record_best_state(self, equations=None):
         """Keep the variable values with the lowest scaled residual so far."""
@@ -2496,7 +2488,6 @@ class Problem:
             objects = self._all_objects()
         start = self._variable_values()
         residual = self.residual.copy()
-        counters = [obj.it for obj in objects]
         increment = self.increment.copy()
         merit_start = self._merit(equations)
 
@@ -2533,8 +2524,6 @@ class Problem:
             self._update_variables(variables)
             modified = self._adapt_to_variable_bounds(connections, components)
 
-        for obj, it in zip(objects, counters):
-            obj.it = it
         self.residual = residual
         return modified
 
@@ -2614,7 +2603,9 @@ class Problem:
         # the mass fractions of solved blocks keep their variable status,
         # so the heuristics above do not skip them as they skip the scalars
         for col in self._frozen_columns:
-            hlp.set_variable_value(self.variables_dict[col], values_before[col])
+            hlp.set_variable_value(
+                self.variables_dict[col], float(values_before[col])
+            )
 
         # detect if any heuristic modifications were applied. Changes
         # below the solver's resolution do not count: e.g. the mass
@@ -2777,7 +2768,6 @@ class Problem:
                 if len(obj.residual) > 0:
                     rows = list(obj.residual.keys())
                     self.residual[rows] = list(obj.residual.values())
-                obj.it += 1
             return
 
         for obj in to_solve:
@@ -2794,8 +2784,6 @@ class Problem:
                 columns = [k[1] for k in obj.jacobian]
                 data = list(obj.jacobian.values())
                 self.jacobian[rows, columns] = data
-
-            obj.it += 1
 
     def format_var_label(self, v_idx):
         v_data = self.variables_dict[v_idx]

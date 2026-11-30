@@ -140,6 +140,11 @@ You can do this for the following properties:
 - mass flow :code:`m0`
 - pressure :code:`p0`
 - enthalpy :code:`h0`
+- temperature :code:`T0`
+- vapor mass fraction :code:`x0`
+
+See the :ref:`starting value section <solver_starting_values_label>` for how
+they are used.
 
 These specifications are optional!
 
@@ -251,6 +256,13 @@ mixture of R134a and R1234yf:
 .. code-block:: python
 
     >>> c1.set_attr(fluid={'REFPROP::R134A[0.44]&R1234yf[0.56]|mass': 1})  # REFPROP back end
+
+Mixtures also work with the :code:`HEOS` back end. For more information on
+mixtures see the :ref:`fluid property section <fluid_properties_label>`.
+
+.. code-block:: python
+
+    >>> c1.set_attr(fluid={'HEOS::R134a[0.44]&R1234yf[0.56]|mass': 1})  # HEOS back end
 
 .. note::
 

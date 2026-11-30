@@ -1,0 +1,60 @@
+v0.12.2 - Under development
++++++++++++++++++++++++++++
+
+API Changes
+###########
+- :code:`h_range` of the :code:`Network` is not set by default anymore, its
+  value is :code:`None` instead of 1 to 7000 kJ/kg. If specified, it restricts
+  the enthalpy range of fluid mixtures further. Exported networks only contain
+  the range if it is specified
+  (`PR #1139 <https://github.com/oemof/tespy/pull/1139>`__).
+
+Bug Fixes
+#########
+- :code:`Pipe` evaluated Prandtl number and thermal conductivity of the ambient
+  air at the last state of the CoolProp backend instead of at ambient pressure
+  and temperature. The :code:`CoolPropWrapper` now provides the Prandtl number
+  from pressure and temperature
+  (`PR #1136 <https://github.com/oemof/tespy/pull/1136>`__).
+- A custom fuel registered for use in :code:`CombustionChamber` was not
+  recognized a under different alias of the same fluid.
+- The :code:`SectionedHeatExchanger` raised an :code:`IndexError` in the
+  :code:`area_zones` equation when a fluid side with pressure drop enters
+  exactly at saturated vapor or leaves exactly at saturated liquid.
+- The :code:`UA_char` equation of :code:`HeatExchanger` and
+  :code:`NTUHeatExchanger` raised an :code:`AttributeError` for components with
+  :code:`local_offdesign=True`. It now uses the design state loaded from the
+  :code:`design_path` of the component.
+- With the block-wise solution, the value boundaries and adjustments meant for
+  the first iterations only stayed active on connections that do not own an
+  equation of the block, e.g. the outlet of a turbine
+  (`PR #1139 <https://github.com/oemof/tespy/pull/1139>`__).
+- The enthalpy of fluid mixtures is bounded by the temperature range of the
+  mixture instead of the fixed default range of 1 to 7000 kJ/kg, which did not
+  fit e.g. hydrogen rich mixtures or other reference states
+  (`PR #1139 <https://github.com/oemof/tespy/pull/1139>`__).
+- The enthalpy boundaries of the :code:`HAConnection` consider the humidity of
+  the stream and cover the full temperature range of the humid air property
+  functions (`PR #1139 <https://github.com/oemof/tespy/pull/1139>`__).
+- Entropy, specific volume and viscosity of humid air with water above
+  saturation are evaluated with the vapor content of the saturated air like the
+  enthalpy, instead of the total water content
+  (`PR #1139 <https://github.com/oemof/tespy/pull/1139>`__).
+- Setting a starting value (e.g. :code:`T0`) to :code:`None` unsets it.
+- Starting temperatures pass through :code:`SubsystemInterface` with more than
+  a single interface.
+- The starting enthalpy of a :code:`Merge` inlet does not take the value of
+  the other inlets anymore, e.g. liquid and vapor at an open intercooler.
+
+Documentation
+#############
+- The documentation on mixtures with the CoolProp :code:`HEOS` back end is
+  updated: CoolProp version 8.1 or higher is recommended for these, the
+  remaining limitations are listed and the
+  :ref:`comparison of the back ends <fluid_property_backends_label>` is rerun
+  with that version.
+
+Contributors
+############
+- Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- Hannes Schneider (`@HaSchneider <https://github.com/HaSchneider>`__)

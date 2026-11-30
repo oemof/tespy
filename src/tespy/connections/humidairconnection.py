@@ -80,6 +80,9 @@ class HAConnection(Connection):
     h : float
         Dry air mass specific enthalpy (system variable).
 
+    inlet_id : str
+        The inlet of the target component, e.g. :code:`"in1"`.
+
     label : str
         The label of the connection.
 
@@ -102,6 +105,9 @@ class HAConnection(Connection):
     offdesign : list
         List containing offdesign parameters (stated as String).
 
+    outlet_id : str
+        The outlet of the source component, e.g. :code:`"out1"`.
+
     p : float
         Absolute pressure of the fluid (system variable).
 
@@ -116,9 +122,15 @@ class HAConnection(Connection):
         Specific entropy of the fluid. Result only - calculated after each
         solve.
 
+    source : tespy.components.component.Component
+        The component the connection starts from.
+
     T : float
         Temperature of the fluid.
         Equation: :py:meth:`T_func <tespy.connections.connection.Connection.T_func>`.
+
+    target : tespy.components.component.Component
+        The component the connection ends at.
 
     v : float
         Volumetric flow of the fluid.
@@ -334,20 +346,32 @@ class HAConnection(Connection):
         ]
         return presolved_equations
 
+    def _mixture_enthalpy_bounds(self):
+        r"""
+        Enthalpy of the humid air at the limits of the dry bulb temperature
+        range of the property functions for the current pressure and
+        composition, :code:`None` for a side the enthalpy cannot be
+        evaluated at.
+        """
+        return (
+            self._mixture_enthalpy_at(130.0),
+            self._mixture_enthalpy_at(623.15)
+        )
+
     def _property_bounds(self, prop, nw):
         if prop == "p":
             return 101, 99e5
 
         elif prop == "h":
-            # TODO: check minimum temperature how it matches minimum humidity ratio
-            hmin = HAPropsSI("H", "T", -50 + 273.15, "P", self.p.val_SI, "R", 1)
-            # TODO: where to get reasonable hmax from?!
-            hmax = HAPropsSI("H", "T", 300 + 273.15, "P", self.p.val_SI, "R", 0)
+            hmin, hmax = self._mixture_enthalpy_bounds()
             d = self.h._reference_container._d
-            delta = min(
-                max(abs(self.h.val_SI * d), d) * 5, (hmax - hmin) / 100
+            delta = max(abs(self.h.val_SI * d), d) * 5
+            if hmin is not None and hmax is not None:
+                delta = min(delta, (hmax - hmin) / 100)
+            return (
+                hmin + delta if hmin is not None else None,
+                hmax - delta if hmax is not None else None
             )
-            return hmin + delta, hmax - delta
 
         return None
 

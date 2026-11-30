@@ -314,7 +314,8 @@ class CombustionChamber(Component):
             other_fluids += ["NO"]
 
         for fluid in other_fluids:
-            if not fluidalias_in_list(fluid, all_fluids):
+            found = fluidalias_in_list(fluid, all_fluids)
+            if not found:
                 aliases = ", ".join(FLUID_ALIASES.get_fluid(fluid))
                 msg = (
                     f"The component {self.label} (class "
@@ -325,7 +326,7 @@ class CombustionChamber(Component):
                 logger.error(msg)
                 raise TESPyComponentError(msg)
             else:
-                setattr(self, fluid.lower(), fluid)
+                setattr(self, fluid.lower(), next(iter(found)))
 
         self.fuels = {}
         for f in self.fuel_list:
@@ -420,9 +421,13 @@ class CombustionChamber(Component):
                     outl[0].fluid.back_end["NO"] = "ig"
                     outl[0].fluid.val["NO"] = 0.0001
 
-                return ["H2O", "CO2", "NO"]
+                products = ["H2O", "CO2", "NO"]
             else:
-                return ["H2O", "CO2"]
+                products = ["H2O", "CO2"]
+            present = {f for c in connections for f in c.fluid.val}
+            return [
+                f for f in products if not fluidalias_in_list(f, present)
+            ]
         else:
             return super()._add_missing_fluids(connections)
 

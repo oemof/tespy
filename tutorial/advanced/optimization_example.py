@@ -195,9 +195,13 @@ print(log)
 # plot the results - filter log for feasible individuals before selecting optimum
 import matplotlib.pyplot as plt
 
-plt.rc("font", **{"size": 18})
+from tespy.plotting import get_style
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
+# fonts, colors and colormap of the TESPy style
+style = get_style()
+plt.style.use(style.rc_params())
+
+fig, ax = plt.subplots(1, figsize=(9, 5), layout="constrained")
 
 mask_constraint = log["extraction pressure 1>=extraction pressure 2"] < 0
 mask_objective = ~np.isnan(log["efficiency"].values)
@@ -207,22 +211,21 @@ sc = ax.scatter(
     data["extraction pressure 1"],
     data["extraction pressure 2"],
     c=data["efficiency"] * 100,
-    s=100,
+    cmap=style.colormap(),
 )
 best = data.loc[data["efficiency"].values == data["efficiency"].max()]
 ax.scatter(
     x=best["extraction pressure 1"],
     y=best["extraction pressure 2"],
-    c="red",
+    color=style.hot,
     marker="x",
+    s=80,
 )
 cbar = plt.colorbar(sc)
 cbar.set_label("Thermal efficiency in %")
 
-ax.set_axisbelow(True)
 ax.set_xlabel("Extraction pressure 1 in bar")
 ax.set_ylabel("Extraction pressure 2 in bar")
-plt.tight_layout()
 
 fig.savefig("optimization_result.svg")
 print(best)

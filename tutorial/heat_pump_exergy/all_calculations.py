@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 
 from heat_pump_model import HeatPumpModel
 
+from tespy.plotting import get_style
+
 # %% ambient conditions and design parameters
 
 pamb = 1.013  # bar
@@ -35,9 +37,16 @@ for fluid in ["NH3", "R290"]:
     print("\n##### EXERGY ANALYSIS #####\n")
     ean.exergy_results()
 
-    ean.plot_exergy_waterfall(title=f"{fluid} Heat Pump Exergy Analysis", show_plot=False)
-    plt.tight_layout()
-    plt.savefig(f"{fluid}_waterfall.svg")
+    style = get_style()
+    with plt.rc_context(style.rc_params()):
+        fig, _ = ean.plot_exergy_waterfall(
+            title=f"{fluid} Heat Pump Exergy Analysis", figsize=(9, 6),
+            show_plot=False, colors={
+                "fuel": style.color(0), "destruction": style.hot,
+                "loss": style.color(3), "product": style.color(2),
+            },
+        )
+        fig.savefig(f"{fluid}_waterfall.svg")
     plt.close()
 
     # %%[ed_export] exergy destruction waterfall data export

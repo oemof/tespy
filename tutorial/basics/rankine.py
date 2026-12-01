@@ -59,6 +59,8 @@ from tespy.plotting import plot_property_diagram
 
 # all connections of the water cycle are drawn, any of them can be passed
 ax = plot_property_diagram(my_plant, '1', 'Ts', title='T-s diagram of the Rankine cycle')
+# the result is a matplotlib axes, e.g. to start the temperature axis at 0 °C
+ax.set_ylim(bottom=0)
 ax.figure.savefig('rankine_ts_diagram.svg')
 
 # %%[sec_6]

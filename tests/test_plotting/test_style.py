@@ -52,12 +52,17 @@ def test_dark_style_uses_dark_logo_and_surface():
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
-def test_sequential_colormap_runs_away_from_the_surface(name):
-    """Filled areas start at the color of the surface."""
+def test_sequential_colormap_goes_from_light_to_dark(name):
+    """The same orientation in every style, so a value looks alike in light
+    and in dark mode."""
     style = get_style(name)
-    surface = _luminance(style.surface)
-    distances = [abs(_luminance(c) - surface) for c in style.sequential]
-    assert distances == sorted(distances)
+    lightness = [_luminance(c) for c in style.sequential]
+    assert lightness == sorted(lightness, reverse=True)
+
+
+def test_sequential_colormap_ends_apart_from_a_dark_surface():
+    style = get_style("tespy-dark")
+    assert _luminance(style.sequential[-1]) > 2 * _luminance(style.surface)
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])

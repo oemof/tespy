@@ -96,7 +96,7 @@ class Style:
 
     sequential : tuple, str
         Colors of the colormap of filled areas such as contours and heat
-        maps, from the surface away.
+        maps, from light to dark in every style.
 
     diverging : tuple, str
         Colors of the diverging colormap with a neutral midpoint.
@@ -413,7 +413,7 @@ TESPY_DARK = Style(
     cold="#3f8fd0",
     cycle="#6fb3e8",
     invalid="#e66767",
-    sequential=("#1a2a36", "#1f567d", "#5f94bd", "#a9c6dd", "#eaf1f7"),
+    sequential=("#eaf1f7", "#a9c6dd", "#6fa3cc", "#3f7fb3", "#2a6290"),
     scale=("#2e2a6e", "#2f72b4", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
     diverging=("#3f8fd0", "#2a4d6b", "#3a3c3e", "#6e3b2c", "#e2674a"),
     isolines={

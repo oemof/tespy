@@ -9,6 +9,8 @@ tests/test_components/test_piping.py
 
 SPDX-License-Identifier: MIT
 """
+import math
+
 import numpy as np
 from pytest import approx
 
@@ -153,7 +155,7 @@ class TestPiping:
         )
         self.nw.solve('design')
         self.nw.assert_convergence()
-        Q = -62683.7
+        Q = -62683.0
         msg = (
             f"The Heat loss of surface pipe should be {Q} but is "
             f"{round(instance.Q.val, 1)}."
@@ -165,7 +167,7 @@ class TestPiping:
             )
         self.nw.solve('design')
         self.nw.assert_convergence()
-        Q = -57081.9
+        Q = -58600.8
         msg = (
             f"The Heat loss of sub surface pipe should be {Q} but is "
             f"{round(instance.Q.val, 1)}."
@@ -190,11 +192,11 @@ class TestPiping:
         instance = self._surface_pipe()
         assert instance.Q_ohc_group_surface.is_set
         assert not instance.material.is_set
-        assert round(instance.Q.val, 1) == -62683.7
+        assert round(instance.Q.val, 1) == -62683.0
 
     def test_Pipe_wall_conductivity_overrides_material(self):
         steel = self._surface_pipe(wall_tc=46.5, material="PVC")
-        assert round(steel.Q.val, 1) == -62683.7
+        assert round(steel.Q.val, 1) == -62683.0
         pvc = self._surface_pipe(material="PVC")
         assert pvc.Q.val > steel.Q.val
 
@@ -228,3 +230,70 @@ class TestPiping:
 
         # reverse order: v = speed * area
         assert approx(self.c1.v.val) == 2 * np.pi * (0.25 / 2) ** 2
+
+    def test_Pipe_surface_wall_resistance_matches_homogeneous_layer(self):
+        """Splitting a uniform wall+insulation layer keeps heat loss unchanged."""
+        def solve_surface(pipe_thickness, insulation_thickness):
+            instance = Pipe("pipe")
+            self.setup_piping_network(instance)
+            self.c1.set_attr(fluid={"H2O": 1}, m=10, p=10, T=100)
+            instance.set_attr(
+                pr=0.99, Tamb=20, L=100, D=0.2,
+                pipe_thickness=pipe_thickness,
+                insulation_thickness=insulation_thickness,
+                wall_tc=0.23, insulation_tc=0.23,
+                environment_media="air", wind_velocity=2
+            )
+            self.nw.solve("design")
+            self.nw.assert_convergence()
+            return instance.Q.val
+
+        split_q = solve_surface(pipe_thickness=0.05, insulation_thickness=0.05)
+        single_q = solve_surface(pipe_thickness=0.0, insulation_thickness=0.10)
+        assert approx(split_q, rel=1e-6) == single_q
+
+    def test_Pipe_subsurface_shallow_pipe_uses_outer_radius(self):
+        """Shallow buried pipe (H > r_o) loses heat and matches Wallenten 1991."""
+        instance = Pipe("pipe")
+        self.setup_piping_network(instance)
+        self.c1.set_attr(fluid={"H2O": 1}, m=10, p=10, T=100)
+        instance.set_attr(
+            pr=0.99, Tamb=20, L=100, D=0.2,
+            pipe_thickness=0.0, insulation_thickness=0.001,
+            insulation_tc=2.2, environment_media="moist soil", pipe_depth=0.15
+        )
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert instance.Q.val < 0
+        assert self.c2.T.val < self.c1.T.val
+
+        # With insulation_tc == gc, Wallenten first-order matches exact
+        # arccosh(H / r_o) for a bare cylinder at depth H = 0.15, r_o = 0.101
+        r_o = 0.101
+        u = 2 * 0.15 / r_o
+        beta = math.log(0.202 / 0.2)
+        h_expected = (
+            math.log(u) + beta + (1 - beta) / (1 - beta - u ** 2 * (1 + beta))
+        )
+        r_soil = h_expected / (2 * math.pi * 2.2)
+        q_expected = -instance._calculate_lmtd() * 100 / r_soil
+        assert approx(instance.Q.val_SI, rel=1e-6) == q_expected
+
+    def test_Pipe_subsurface_beta_unity(self):
+        """Subsurface pipe heat loss handles Beta == 1 without ZeroDivisionError."""
+        instance = Pipe("pipe")
+        self.setup_piping_network(instance)
+        self.c1.set_attr(fluid={"H2O": 1}, m=10, p=10, T=100)
+        # dry soil gc = 0.5 W/(m*K), d2/d1 = 0.4/0.2 = 2 -> Beta == 1 exactly
+        ins_tc = 0.5 * math.log(2.0)
+        instance.set_attr(
+            pr=0.99, Tamb=20, L=100, D=0.2,
+            pipe_thickness=0.0, insulation_thickness=0.1,
+            insulation_tc=ins_tc, environment_media="dry soil", pipe_depth=1.0
+        )
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        # At Beta == 1, the dipole correction vanishes: h_1 = ln(2H/r_o) + 1
+        r_soil = (math.log(4 * 1.0 / 0.4) + 1.0) / (2 * math.pi * 0.5)
+        q_expected = -instance._calculate_lmtd() * 100 / r_soil
+        assert approx(instance.Q.val_SI, rel=1e-6) == q_expected

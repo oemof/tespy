@@ -16,7 +16,7 @@ from tespy.plotting.description import Annotation
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
-from tespy.plotting.description import display_unit
+from tespy.plotting.description import _display_unit
 from tespy.plotting.render import draw_matplotlib
 from tespy.plotting.render import draw_plotly
 
@@ -87,9 +87,9 @@ def qt_diagram_data(components, points=50, title=None, info=None):
         return units.convert(np.asarray(values), "delta_degC", dT_unit)
 
     labels = {
-        "Q": display_unit(units, heat_unit),
-        "T": display_unit(units, T_unit),
-        "dT": display_unit(units, dT_unit),
+        "Q": _display_unit(units, heat_unit),
+        "T": _display_unit(units, T_unit),
+        "dT": _display_unit(units, dT_unit),
     }
     series, annotations = [], []
     offset = 0.0

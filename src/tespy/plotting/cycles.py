@@ -18,18 +18,18 @@ import math
 import warnings
 
 from tespy.plotting.branding import LOGO_WIDTH_PT
-from tespy.plotting.branding import info_lines
-from tespy.plotting.branding import logo_aspect
-from tespy.plotting.branding import logo_data_uri
-from tespy.plotting.branding import logo_image
-from tespy.plotting.branding import logo_path
+from tespy.plotting.branding import _info_lines
+from tespy.plotting.branding import _logo_aspect
+from tespy.plotting.branding import _logo_data_uri
+from tespy.plotting.branding import _logo_image
+from tespy.plotting.branding import _logo_path
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
-from tespy.plotting.description import display_unit
-from tespy.plotting.render import PX_PER_PT
-from tespy.plotting.settings import require
-from tespy.plotting.settings import resolve
+from tespy.plotting.description import _display_unit
+from tespy.plotting.settings import _require
+from tespy.plotting.settings import _resolve
+from tespy.plotting.style import PX_PER_PT
 from tespy.plotting.style import get_style
 from tespy.tools.fluid_properties.helpers import single_fluid
 from tespy.tools.fluid_properties.wrappers.coolprop import CoolPropWrapper
@@ -241,7 +241,7 @@ def property_diagram_data(nw, connection_label, diagram_type="ph", title=None,
         for key in _QUANTITIES
     }
     field_units = {
-        key: display_unit(nw.units, units[quantity])
+        key: _display_unit(nw.units, units[quantity])
         for key, (_, quantity) in _QUANTITIES.items()
     }
     axes = []
@@ -303,8 +303,8 @@ def _unit_system(units):
         scale = converter.convert(1, si, unit) - offset
         difference = units["temperature_difference"] if key == "T" else unit
         system = system.with_unit(key, Unit(
-            display_unit(converter, unit), scale, offset,
-            display_unit(converter, difference)
+            _display_unit(converter, unit), scale, offset,
+            _display_unit(converter, difference)
         ))
     return system
 
@@ -431,10 +431,10 @@ def _branding(style, logo, location, lines, picture):
     if not logo:
         return BrandingSettings(references="none", versions=False)
     if style.logo in ("light", "dark"):
-        pictures = (logo_path(style.logo, "svg"), logo_path(style.logo, "png"))
+        pictures = (_logo_path(style.logo, "svg"), _logo_path(style.logo, "png"))
     elif picture:
         # CoolPlot draws a PNG with matplotlib
-        pictures = (logo_data_uri(style.logo), _png_data_uri(logo_image(style.logo)))
+        pictures = (_logo_data_uri(style.logo), _png_data_uri(_logo_image(style.logo)))
     else:
         pictures = ()
     return BrandingSettings(
@@ -444,7 +444,7 @@ def _branding(style, logo, location, lines, picture):
     )
 
 
-def draw_property_diagram_matplotlib(description, ax=None, style=None, logo=None,
+def _draw_property_diagram_matplotlib(description, ax=None, style=None, logo=None,
                                      logo_location=None, diagram_hook=None):
     """Draw a property diagram description with matplotlib, see
     :py:func:`tespy.plotting.render.draw_matplotlib`.
@@ -455,13 +455,13 @@ def draw_property_diagram_matplotlib(description, ax=None, style=None, logo=None
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
         e.g. to change isolines or limits.
     """
-    require("coolplot", "plot")
+    _require("coolplot", "plot")
     from coolplot.render.mpl import MatplotlibRenderer
     from matplotlib import pyplot as plt
 
     style = get_style(style)
-    logo, location = resolve(logo, logo_location)
-    branding = _branding(style, logo, location, info_lines(description.info), True)
+    logo, location = _resolve(logo, logo_location)
+    branding = _branding(style, logo, location, _info_lines(description.info), True)
     # CoolPlot keeps the isoline labels clear of its own, centered title
     params = {**style.rc_params(), "axes.titlelocation": "center"}
     with plt.rc_context(params), warnings.catch_warnings():
@@ -474,7 +474,7 @@ def draw_property_diagram_matplotlib(description, ax=None, style=None, logo=None
     return ax
 
 
-def draw_property_diagram_plotly(description, style=None, logo=None, logo_location=None,
+def _draw_property_diagram_plotly(description, style=None, logo=None, logo_location=None,
                                  width=None, height=None, diagram_hook=None):
     """Draw a property diagram description with Plotly, see
     :py:func:`tespy.plotting.render.draw_plotly`.
@@ -484,17 +484,17 @@ def draw_property_diagram_plotly(description, style=None, logo=None, logo_locati
     diagram_hook : callable, optional
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn.
     """
-    require("coolplot", "plot")
-    require("plotly.graph_objects", "interactive")
+    _require("coolplot", "plot")
+    _require("plotly.graph_objects", "interactive")
     from coolplot.render.plotly import PlotlyRenderer
 
     from tespy.plotting.render import _customdata
     from tespy.plotting.render import _hovertemplate
 
     style = get_style(style)
-    logo, location = resolve(logo, logo_location)
+    logo, location = _resolve(logo, logo_location)
     # CoolPlot draws the text of the badge in Plotly, TESPy adds the logo
-    branding = _branding(style, logo, location, info_lines(description.info), False)
+    branding = _branding(style, logo, location, _info_lines(description.info), False)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
@@ -531,7 +531,7 @@ def _logo_into_badge(figure, style):
     pad_x, pad_y = 6 / plot_width, 5 / plot_height
     logo_px = LOGO_WIDTH_PT * PX_PER_PT
     size_x = logo_px / plot_width
-    size_y = logo_px / logo_aspect(style.logo) / plot_height
+    size_y = logo_px / _logo_aspect(style.logo) / plot_height
     grow = size_y + pad_y
     lines = [
         a for a in figure.layout.annotations
@@ -563,7 +563,7 @@ def _logo_into_badge(figure, style):
         opacity=1 if opacity is None else opacity
     )
     figure.add_layout_image(
-        source=logo_data_uri(style.logo), xref="paper", yref="paper",
+        source=_logo_data_uri(style.logo), xref="paper", yref="paper",
         x=box.x0 + pad_x, y=box.y1 - pad_y, sizex=size_x, sizey=size_y,
         sizing="contain", xanchor="left", yanchor="top", layer="above"
     )
@@ -619,7 +619,7 @@ def plot_property_diagram(nw, connection_label, diagram_type="ph", ax=None,
     description = property_diagram_data(
         nw, connection_label, diagram_type, title, info, tp_limits
     )
-    return draw_property_diagram_matplotlib(
+    return _draw_property_diagram_matplotlib(
         description, ax=ax, style=style, logo=logo,
         logo_location=logo_location, diagram_hook=diagram_hook
     )
@@ -642,7 +642,7 @@ def plot_property_diagram_plotly(nw, connection_label, diagram_type="ph",
     description = property_diagram_data(
         nw, connection_label, diagram_type, title, info, tp_limits
     )
-    return draw_property_diagram_plotly(
+    return _draw_property_diagram_plotly(
         description, style=style, logo=logo, logo_location=logo_location,
         width=width, height=height, diagram_hook=diagram_hook
     )

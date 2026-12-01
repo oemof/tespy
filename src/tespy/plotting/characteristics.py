@@ -15,7 +15,7 @@ from tespy.plotting.description import Annotation
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
-from tespy.plotting.description import display_unit
+from tespy.plotting.description import _display_unit
 from tespy.plotting.render import draw_matplotlib
 from tespy.plotting.render import draw_plotly
 from tespy.tools.characteristics import CharLine
@@ -128,7 +128,7 @@ def characteristic_data(characteristic, key=None, operating_points=None,
         _source(characteristic, key)
     )
     all_points = own_points + [tuple(p) for p in operating_points or []]
-    labels = [display_unit(registry, u) if u else None for u in units]
+    labels = [_display_unit(registry, u) if u else None for u in units]
 
     if isinstance(char, CharLine):
         series, annotations, axes = _char_line(char, all_points, names, labels, reference)

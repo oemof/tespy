@@ -15,14 +15,14 @@ import io
 import os
 
 import tespy
-from tespy.plotting.settings import resolve
+from tespy.plotting.settings import _resolve
 from tespy.plotting.style import get_style
 
 #: Width of the logo in points.
 LOGO_WIDTH_PT = 60.0
 
 
-def logo_path(variant="light", fmt="png"):
+def _logo_path(variant="light", fmt="png"):
     """Path of a logo file shipped with TESPy.
 
     Parameters
@@ -52,7 +52,7 @@ LOGO_MEDIA_TYPES = {
 def _logo_file(logo):
     """File of a logo: the SVG of a TESPy variant or the given file."""
     if logo in ("light", "dark"):
-        return logo_path(logo, "svg")
+        return _logo_path(logo, "svg")
     path = os.fspath(logo)
     if os.path.splitext(path)[1].lower() not in LOGO_MEDIA_TYPES:
         msg = (
@@ -63,7 +63,7 @@ def _logo_file(logo):
     return path
 
 
-def logo_data_uri(logo="light"):
+def _logo_data_uri(logo="light"):
     """The logo as data URI, for HTML output.
 
     Parameters
@@ -80,7 +80,7 @@ def logo_data_uri(logo="light"):
 
 
 @functools.lru_cache(maxsize=8)
-def logo_image(logo="light"):
+def _logo_image(logo="light"):
     """The logo as image array for matplotlib.
 
     An SVG logo is rasterized with the optional package :code:`cairosvg`.
@@ -88,7 +88,7 @@ def logo_image(logo="light"):
     from matplotlib.image import imread
 
     if logo in ("light", "dark"):
-        return imread(logo_path(logo, "png"))
+        return imread(_logo_path(logo, "png"))
     path = _logo_file(logo)
     if not path.lower().endswith(".svg"):
         return imread(path)
@@ -105,7 +105,7 @@ def logo_image(logo="light"):
     return imread(io.BytesIO(png), format="png")
 
 
-def logo_aspect(logo="light"):
+def _logo_aspect(logo="light"):
     """Width over height of the logo."""
     path = _logo_file(logo)
     if path.lower().endswith(".svg"):
@@ -117,11 +117,11 @@ def logo_aspect(logo="light"):
             _, _, width, height = (float(v) for v in root.get("viewBox").replace(",", " ").split())
             return width / height
         return float(root.get("width").rstrip("px")) / float(root.get("height").rstrip("px"))
-    height, width = logo_image(logo).shape[:2]
+    height, width = _logo_image(logo).shape[:2]
     return width / height
 
 
-def info_lines(lines=None):
+def _info_lines(lines=None):
     """Lines of the information block: the TESPy version and user lines.
 
     Parameters
@@ -184,7 +184,7 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
     from matplotlib.patches import Rectangle
 
     style = get_style(style)
-    _, location = resolve(True, location)
+    _, location = _resolve(True, location)
     if location == "auto":
         location = "lower right"
     children = []
@@ -199,13 +199,13 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         })
         children.append(HPacker(children=[area, text], align="center", pad=0, sep=5))
     if logo:
-        image = logo_image(style.logo)
+        image = _logo_image(style.logo)
         # the offset image scales with the resolution of the figure itself
         zoom = LOGO_WIDTH_PT / image.shape[1]
         if children:
             children.append(DrawingArea(1, 3))
         children.append(OffsetImage(image, zoom=zoom, interpolation="hanning"))
-        children.append(TextArea("\n".join(info_lines(lines)), textprops={
+        children.append(TextArea("\n".join(_info_lines(lines)), textprops={
             "color": style.ink_secondary, "fontsize": style.font_size * 0.65
         }))
     box = AnchoredOffsetbox(

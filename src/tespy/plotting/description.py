@@ -36,7 +36,7 @@ ANNOTATION_KINDS = ("segment", "region", "box", "vline", "text")
 AXIS_SCALES = ("linear", "log")
 
 
-def display_unit(units, unit):
+def _display_unit(units, unit):
     """Unit as shown in labels, e.g. °C for degC.
 
     Units with a division keep the spelling of the network, because pint
@@ -144,7 +144,7 @@ class Series:
         Values on the grid of :code:`x` and :code:`y` (one row per y value)
         for heat maps and contour plots. For the kind :code:`"cells"` the
         kind of every cell of a matrix, see
-        :py:data:`tespy.plotting.render.cell_colors`.
+        :py:data:`tespy.plotting.render._cell_colors`.
 
     fields : dict, optional
         Further values per point, shown when hovering, e.g. :code:`{"T":

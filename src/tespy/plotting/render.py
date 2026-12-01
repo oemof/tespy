@@ -9,15 +9,18 @@ available from its original location tespy/plotting/render.py
 SPDX-License-Identifier: MIT
 """
 from tespy.plotting.branding import LOGO_WIDTH_PT
+from tespy.plotting.branding import _info_lines
+from tespy.plotting.branding import _logo_aspect
+from tespy.plotting.branding import _logo_data_uri
 from tespy.plotting.branding import add_logo
-from tespy.plotting.branding import info_lines
-from tespy.plotting.branding import logo_aspect
-from tespy.plotting.branding import logo_data_uri
 from tespy.plotting.settings import CORNERS
-from tespy.plotting.settings import require
-from tespy.plotting.settings import resolve
+from tespy.plotting.settings import _require
+from tespy.plotting.settings import _resolve
 from tespy.plotting.style import DASHES
 from tespy.plotting.style import MARKERS
+from tespy.plotting.style import PLOTLY_MARGIN
+from tespy.plotting.style import PLOTLY_SIZE
+from tespy.plotting.style import PX_PER_PT
 from tespy.plotting.style import get_style
 
 #: Gap around and corner radius of the cells of a matrix plot as fractions
@@ -28,13 +31,9 @@ CELL_RADIUS = 0.17
 BOX_RADIUS = 0.25
 #: Tick labels of matrix plots are left out beyond this number.
 MAX_TICK_LABELS = 60
-#: Size of new Plotly figures in pixels.
-PLOTLY_SIZE = (760, 520)
-PLOTLY_MARGIN = {"l": 70, "r": 30, "t": 50, "b": 60}
-PX_PER_PT = 4 / 3
 
 
-def series_color(series, style):
+def _series_color(series, style):
     """Color of a series from its role."""
     if series.role == "category":
         return style.color(series.slot)
@@ -46,7 +45,7 @@ def series_color(series, style):
     return getattr(style, series.role)
 
 
-def cell_colors(style):
+def _cell_colors(style):
     """Colors of the cells of a matrix plot by their kind.
 
     Returns
@@ -65,7 +64,7 @@ def _annotation_color(annotation, style):
     return style.ink_secondary
 
 
-def corner_loads(description):
+def _corner_loads(description):
     """Share of the data of a plot near each corner.
 
     Returns
@@ -142,7 +141,7 @@ def _fractions(points, x_axis, y_axis):
     return fractions
 
 
-def choose_corner(description, location):
+def _choose_corner(description, location):
     """Corner of the block of legend, logo and information.
 
     The automatic location is the corner with the least data, the lower
@@ -150,7 +149,7 @@ def choose_corner(description, location):
     """
     if location != "auto":
         return location
-    loads = corner_loads(description)
+    loads = _corner_loads(description)
     return min(reversed(CORNERS), key=loads.get)
 
 
@@ -197,8 +196,8 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
     matplotlib.axes.Axes
     """
     if description.kind == "property_diagram":
-        from tespy.plotting.cycles import draw_property_diagram_matplotlib
-        return draw_property_diagram_matplotlib(
+        from tespy.plotting.cycles import _draw_property_diagram_matplotlib
+        return _draw_property_diagram_matplotlib(
             description, ax=ax, style=style, logo=logo,
             logo_location=logo_location, **kwargs
         )
@@ -206,7 +205,7 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
     from matplotlib import pyplot as plt
 
     style = get_style(style)
-    logo, location = resolve(logo, logo_location)
+    logo, location = _resolve(logo, logo_location)
     with plt.rc_context(style.rc_params()):
         if ax is None:
             _, ax = plt.subplots(figsize=(7.5, 5), layout="constrained")
@@ -233,7 +232,7 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
             ]
         if logo or entries:
             add_logo(
-                ax, style, choose_corner(description, location),
+                ax, style, _choose_corner(description, location),
                 description.info, logo=logo, entries=entries,
                 background=any(s.z is not None for s in description.series)
             )
@@ -275,7 +274,7 @@ def _draw_series_matplotlib(ax, series, label, style, description):
         from matplotlib.patches import FancyBboxPatch
 
         gap, radius = CELL_GAP, CELL_RADIUS
-        colors = cell_colors(style)
+        colors = _cell_colors(style)
         for i, row in enumerate(series.z):
             for j, kind in enumerate(row):
                 ax.add_patch(FancyBboxPatch(
@@ -318,7 +317,7 @@ def _legend_handle(series, style):
     legend handle."""
     if series.kind in ("heatmap", "contour"):
         return {"facecolor": style.colormap()(0.6), "linewidth": 0}
-    color = series_color(series, style)
+    color = _series_color(series, style)
     kwargs = {"color": color, "linestyle": DASHES[series.dash or style.dash(series.slot)]}
     if series.kind in ("markers", "line+markers"):
         kwargs.update({
@@ -397,36 +396,6 @@ def _draw_annotation_matplotlib(ax, annotation, style):
         )
 
 
-def plotly_layout(style, width=None, height=None):
-    """Plotly layout settings of a style."""
-    width, height = width or PLOTLY_SIZE[0], height or PLOTLY_SIZE[1]
-    font_px = style.font_size * PX_PER_PT
-    axis = {
-        "gridcolor": style.grid, "linecolor": style.frame, "showline": True,
-        "zeroline": False, "tickfont": {"color": style.ink_secondary},
-        "title": {"font": {"color": style.ink}}, "ticks": "outside",
-        "tickcolor": style.frame
-    }
-    return {
-        "width": width, "height": height, "margin": dict(PLOTLY_MARGIN),
-        "paper_bgcolor": style.surface, "plot_bgcolor": style.surface,
-        "font": {
-            "family": ", ".join(style.font_family), "color": style.ink,
-            "size": font_px
-        },
-        "colorway": list(style.categorical),
-        "xaxis": dict(axis), "yaxis": dict(axis),
-        "hoverlabel": {
-            "bgcolor": style.surface, "bordercolor": style.frame,
-            "font": {"color": style.ink}
-        },
-        "legend": {
-            "bgcolor": "rgba(0,0,0,0)", "font": {"color": style.ink_secondary}
-        },
-        "hovermode": "closest",
-    }
-
-
 def draw_plotly(description, style=None, logo=None, logo_location=None,
                 width=None, height=None, **kwargs):
     """Draw a plot description with Plotly.
@@ -460,17 +429,17 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
     plotly.graph_objects.Figure
     """
     if description.kind == "property_diagram":
-        from tespy.plotting.cycles import draw_property_diagram_plotly
-        return draw_property_diagram_plotly(
+        from tespy.plotting.cycles import _draw_property_diagram_plotly
+        return _draw_property_diagram_plotly(
             description, style=style, logo=logo, logo_location=logo_location,
             width=width, height=height, **kwargs
         )
 
-    go = require("plotly.graph_objects", "interactive")
+    go = _require("plotly.graph_objects", "interactive")
 
     style = get_style(style)
-    logo, location = resolve(logo, logo_location)
-    figure = go.Figure(layout=plotly_layout(style, width, height))
+    logo, location = _resolve(logo, logo_location)
+    figure = go.Figure(layout=style.plotly_layout(width, height))
     labels = _legend_labels(description)
     for series, label in zip(description.series, labels):
         figure.add_trace(_plotly_trace(series, label, style, description))
@@ -504,15 +473,15 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         meta={"tespy": description.to_dict()}
     )
     if logo and location == "auto":
-        add_plotly_logo_beside_legend(
-            figure, style, info_lines(description.info),
+        _add_plotly_logo_beside_legend(
+            figure, style, _info_lines(description.info),
             [label for label in labels if label is not None],
             colorbar=any(s.kind in ("heatmap", "contour") for s in description.series)
             or description.y2_axis is not None,
             square=cells[0] if cells else None
         )
     elif logo:
-        add_plotly_logo(figure, style, location, info_lines(description.info))
+        _add_plotly_logo(figure, style, location, _info_lines(description.info))
     if cells:
         # square cells: the height follows from the width of the plot area
         margin = figure.layout.margin
@@ -540,7 +509,7 @@ def _cell_paths(series, style):
                 f"Q {x0},{y1} {x0},{y1 - radius} L {x0},{y0 + radius} "
                 f"Q {x0},{y0} {x0 + radius},{y0} Z"
             )
-    colors = cell_colors(style)
+    colors = _cell_colors(style)
     return [(colors[kind], " ".join(parts)) for kind, parts in sorted(paths.items())]
 
 
@@ -609,7 +578,7 @@ def _plotly_trace(series, label, style, description):
             colorscale=style.colorscale(), colorbar=colorbar, **common, **extra
         )
     mode = {"line": "lines", "markers": "markers", "line+markers": "lines+markers"}
-    color = series_color(series, style)
+    color = _series_color(series, style)
     return go.Scatter(
         x=series.x, y=series.y, mode=mode[series.kind],
         line={"color": color, "width": 2.5, "dash": series.dash or style.dash(series.slot)},
@@ -715,11 +684,11 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
     """
     import math
 
-    subplots = require("plotly.subplots", "interactive")
+    subplots = _require("plotly.subplots", "interactive")
 
     descriptions = list(descriptions)
     style = get_style(style)
-    logo, location = resolve(logo, logo_location)
+    logo, location = _resolve(logo, logo_location)
     rows = math.ceil(len(descriptions) / columns)
     secondary = any(d.y2_axis is not None for d in descriptions)
     figure = subplots.make_subplots(
@@ -729,7 +698,7 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
         vertical_spacing=0.12 if rows > 1 else 0.2,
         specs=[[{"secondary_y": secondary}] * columns for _ in range(rows)],
     )
-    layout = plotly_layout(style, width, height or 360 * rows)
+    layout = style.plotly_layout(width, height or 360 * rows)
     for key in ("xaxis", "yaxis"):
         axis = layout.pop(key)
         figure.update_xaxes(axis) if key == "xaxis" else figure.update_yaxes(axis)
@@ -766,12 +735,12 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
     )
     if logo and location == "auto":
         # the secondary axes of the right column take room like a color bar
-        add_plotly_logo_beside_legend(
-            figure, style, info_lines(descriptions[-1].info), entries,
+        _add_plotly_logo_beside_legend(
+            figure, style, _info_lines(descriptions[-1].info), entries,
             colorbar=secondary
         )
     elif logo:
-        add_plotly_logo(figure, style, location, info_lines(descriptions[-1].info))
+        _add_plotly_logo(figure, style, location, _info_lines(descriptions[-1].info))
     return figure
 
 
@@ -863,7 +832,7 @@ def _draw_annotation_plotly(figure, annotation, style):
         )
 
 
-def add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False,
+def _add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False,
                                   square=None):
     """Add the logo and the information lines above the legend of a Plotly
     figure, in the margin right of the plot area.
@@ -915,11 +884,11 @@ def add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False,
     # the height of the logo and its lines is known, the height of the
     # legend is not: the legend follows below them
     x = 1 + offset_px / plot_width
-    size_y = logo_px / logo_aspect(style.logo) / plot_height
+    size_y = logo_px / _logo_aspect(style.logo) / plot_height
     gap = 4 / plot_height
     lines_height = len(lines) * info_px * 1.3 / plot_height
     figure.add_layout_image(
-        source=logo_data_uri(style.logo), xref=xref, yref=yref, x=x,
+        source=_logo_data_uri(style.logo), xref=xref, yref=yref, x=x,
         y=1, sizex=logo_px / plot_width, sizey=size_y, sizing="contain",
         xanchor="left", yanchor="top", layer="above"
     )
@@ -935,7 +904,7 @@ def add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False,
     })
 
 
-def add_plotly_logo(figure, style, location, lines):
+def _add_plotly_logo(figure, style, location, lines):
     """Add the logo and the information lines to a corner of the plot area
     of a Plotly figure.
 
@@ -959,7 +928,7 @@ def add_plotly_logo(figure, style, location, lines):
     plot_width = width - (margin.l or 0) - (margin.r or 0)
     plot_height = height - (margin.t or 0) - (margin.b or 0)
     logo_px = LOGO_WIDTH_PT * PX_PER_PT
-    size_y = logo_px / logo_aspect(style.logo) / plot_height
+    size_y = logo_px / _logo_aspect(style.logo) / plot_height
     upper = location.startswith("upper")
     right = location.endswith("right")
     gap = 4 / plot_height
@@ -975,7 +944,7 @@ def add_plotly_logo(figure, style, location, lines):
         font={"color": style.ink_secondary, "size": font_px}
     )
     figure.add_layout_image(
-        source=logo_data_uri(style.logo), xref="paper", yref="paper", x=x,
+        source=_logo_data_uri(style.logo), xref="paper", yref="paper", x=x,
         y=0.99 if upper else 0.01 + text_height + gap,
         sizex=logo_px / plot_width, sizey=size_y, sizing="contain",
         xanchor="right" if right else "left",

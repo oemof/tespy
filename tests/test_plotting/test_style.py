@@ -162,6 +162,15 @@ def test_rc_params_follow_style():
     assert params["text.color"] == style.ink
 
 
+def test_plotly_layout_follows_style():
+    style = get_style("tespy-dark")
+    layout = style.plotly_layout(width=500)
+    assert layout["paper_bgcolor"] == style.surface
+    assert layout["font"]["color"] == style.ink
+    assert layout["colorway"] == list(style.categorical)
+    assert layout["width"] == 500
+
+
 def test_matplotlib_colormap():
     from matplotlib.colors import Colormap
     style = get_style("tespy")

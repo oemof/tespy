@@ -13,7 +13,7 @@ import numpy as np
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
-from tespy.plotting.description import display_unit
+from tespy.plotting.description import _display_unit
 from tespy.plotting.render import _draw_matplotlib_grid
 from tespy.plotting.render import _draw_plotly_grid
 
@@ -87,7 +87,7 @@ def fitting_report_data(wrapper, units=None, points=100, info=None):
         def convert(values):
             return registry.convert(np.asarray(values, dtype=float), si_unit, unit)
 
-        return convert, display_unit(registry, unit)
+        return convert, _display_unit(registry, unit)
 
     to_temperature, temperature_unit = converter(*_TEMPERATURE)
     T = np.asarray(data_temperature, dtype=float)

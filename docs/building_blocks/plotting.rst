@@ -374,6 +374,29 @@ the style named in :code:`based_on` are needed:
     from tespy.plotting import Style, register_style
     register_style(Style.from_toml("company.toml"))
 
+The same style applies to your own plots and to plots of other packages:
+:code:`style.rc_params()` returns the matplotlib settings and
+:code:`style.plotly_layout()` the Plotly layout. Colors of single roles are
+attributes of the style, :code:`style.color(slot)` returns the categorical
+color of a slot and :code:`style.colormap()` the colormap.
+:py:func:`tespy.plotting.style_matplotlib_axes` styles the frame and ticks of
+matplotlib axes and :py:func:`tespy.plotting.add_logo` adds logo and
+information block:
+
+.. code-block:: python
+
+    >>> from matplotlib import pyplot as plt
+    >>> from tespy.plotting import add_logo, style_matplotlib_axes
+    >>> style = get_style("company")
+    >>> with plt.rc_context(style.rc_params()):
+    ...     fig, ax = plt.subplots()
+    ...     style_matplotlib_axes(ax, style)
+    ...     lines = ax.plot([0, 1, 2], [3.2, 3.6, 4.1], color=style.color(0), marker="o")
+    ...     box = add_logo(ax, style, location="lower right")
+    >>> layout = style.plotly_layout()
+    >>> layout["paper_bgcolor"] == style.surface
+    True
+
 Logo and information block
 --------------------------
 

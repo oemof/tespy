@@ -42,6 +42,11 @@ DASHES = {
     "dot": ":",
 }
 
+#: Size of new Plotly figures in pixels.
+PLOTLY_SIZE = (760, 520)
+PLOTLY_MARGIN = {"l": 70, "r": 30, "t": 50, "b": 60}
+PX_PER_PT = 4 / 3
+
 _COLOR_ROLES = (
     "surface", "ink", "ink_secondary", "muted", "grid", "frame", "hot",
     "cold", "cycle", "invalid"
@@ -251,6 +256,41 @@ class Style:
             msg = f"The colormap kind is 'sequential' or 'diverging', not {kind}."
             raise ValueError(msg)
         return getattr(self, kind)
+
+    def plotly_layout(self, width=None, height=None):
+        """Plotly layout of the style, e.g. for :code:`fig.update_layout`.
+
+        Parameters
+        ----------
+        width, height : int, optional
+            Size of the figure in pixels.
+        """
+        width, height = width or PLOTLY_SIZE[0], height or PLOTLY_SIZE[1]
+        font_px = self.font_size * PX_PER_PT
+        axis = {
+            "gridcolor": self.grid, "linecolor": self.frame, "showline": True,
+            "zeroline": False, "tickfont": {"color": self.ink_secondary},
+            "title": {"font": {"color": self.ink}}, "ticks": "outside",
+            "tickcolor": self.frame
+        }
+        return {
+            "width": width, "height": height, "margin": dict(PLOTLY_MARGIN),
+            "paper_bgcolor": self.surface, "plot_bgcolor": self.surface,
+            "font": {
+                "family": ", ".join(self.font_family), "color": self.ink,
+                "size": font_px
+            },
+            "colorway": list(self.categorical),
+            "xaxis": dict(axis), "yaxis": dict(axis),
+            "hoverlabel": {
+                "bgcolor": self.surface, "bordercolor": self.frame,
+                "font": {"color": self.ink}
+            },
+            "legend": {
+                "bgcolor": "rgba(0,0,0,0)", "font": {"color": self.ink_secondary}
+            },
+            "hovermode": "closest",
+        }
 
     def rc_params(self):
         """matplotlib settings of the style."""

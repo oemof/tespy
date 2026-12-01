@@ -11,9 +11,9 @@ from matplotlib.offsetbox import OffsetImage  # noqa: E402
 
 from tespy.plotting import draw_matplotlib  # noqa: E402
 from tespy.plotting import get_style  # noqa: E402
+from tespy.plotting.branding import _logo_aspect  # noqa: E402
+from tespy.plotting.branding import _logo_data_uri  # noqa: E402
 from tespy.plotting.branding import add_logo  # noqa: E402
-from tespy.plotting.branding import logo_aspect  # noqa: E402
-from tespy.plotting.branding import logo_data_uri  # noqa: E402
 from tespy.plotting.description import Axis  # noqa: E402
 from tespy.plotting.description import PlotDescription  # noqa: E402
 from tespy.plotting.description import Series  # noqa: E402
@@ -81,15 +81,15 @@ def test_png_logo_in_plotly(png_logo):
 def test_jpg_logo(tmp_path):
     path = tmp_path / "company.jpg"
     plt.imsave(path, np.ones((30, 90, 3)))
-    assert logo_data_uri(path).startswith("data:image/jpeg;base64,")
-    assert logo_aspect(path) == pytest.approx(3)
+    assert _logo_data_uri(path).startswith("data:image/jpeg;base64,")
+    assert _logo_aspect(path) == pytest.approx(3)
 
 
 def test_svg_logo_needs_no_rasterizer_in_plotly(svg_logo):
-    uri = logo_data_uri(svg_logo)
+    uri = _logo_data_uri(svg_logo)
     assert uri.startswith("data:image/svg+xml;base64,")
     assert base64.b64decode(uri.split(",", 1)[1]).decode() == SVG
-    assert logo_aspect(svg_logo) == pytest.approx(3)
+    assert _logo_aspect(svg_logo) == pytest.approx(3)
 
 
 @pytest.mark.skipif(HAS_CAIROSVG, reason="cairosvg is installed")
@@ -111,7 +111,7 @@ def test_unknown_logo_format_names_the_supported_ones(tmp_path):
     path = tmp_path / "company.gif"
     path.write_bytes(b"GIF89a")
     with pytest.raises(ValueError, match="svg"):
-        logo_data_uri(path)
+        _logo_data_uri(path)
 
 
 def test_dark_surface_decides_the_theme_not_the_logo(png_logo):
@@ -131,7 +131,7 @@ def test_property_diagram_with_own_logo(heat_pump, png_logo, plotly):
         pytest.importorskip("plotly")
         figure = plot_property_diagram_plotly(heat_pump, "1", style=style)
         sources = [image.source for image in figure.layout.images]
-        assert logo_data_uri(png_logo) in sources
+        assert _logo_data_uri(png_logo) in sources
     else:
         ax = plot_property_diagram(heat_pump, "1", style=style)
         assert ax.figure.axes

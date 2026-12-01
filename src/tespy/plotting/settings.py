@@ -21,7 +21,7 @@ _FACTORY_DEFAULTS = {
 _DEFAULTS = dict(_FACTORY_DEFAULTS)
 
 
-def check_location(location):
+def _check_location(location):
     if location not in LOGO_LOCATIONS:
         msg = (
             f"The logo location {location} is unknown, use one of "
@@ -58,7 +58,7 @@ def set_defaults(style=None, logo=None, logo_location=None):
     if logo is not None:
         _DEFAULTS["logo"] = bool(logo)
     if logo_location is not None:
-        check_location(logo_location)
+        _check_location(logo_location)
         _DEFAULTS["logo_location"] = logo_location
 
 
@@ -73,15 +73,15 @@ def reset_defaults():
     _DEFAULTS.update(_FACTORY_DEFAULTS)
 
 
-def resolve(logo=None, logo_location=None):
+def _resolve(logo=None, logo_location=None):
     """Logo switch and location of a call, the defaults where not given."""
     logo = _DEFAULTS["logo"] if logo is None else logo
     location = _DEFAULTS["logo_location"] if logo_location is None else logo_location
-    check_location(location)
+    _check_location(location)
     return logo, location
 
 
-def require(module, extra):
+def _require(module, extra):
     """Import a plotting library, name the extra that installs it if it is
     missing."""
     import importlib

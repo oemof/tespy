@@ -142,3 +142,22 @@ def test_block_boundary_is_drawn_dashed(coupled):
     assert outlines[0].get_linestyle() == "--"
     figure = plot_incidence_matrix_plotly(coupled, block_order=True)
     assert len([s for s in figure.layout.shapes if s.line.dash == "dash"]) == 1
+
+
+def _block_extent(ax):
+    from matplotlib.offsetbox import AnchoredOffsetbox
+
+    ax.figure.canvas.draw()
+    block = ax.findobj(AnchoredOffsetbox)[0]
+    return block.get_window_extent().transformed(ax.transAxes.inverted())
+
+
+def test_matplotlib_logo_is_next_to_the_matrix(coupled):
+    ax = plot_incidence_matrix(coupled, block_order=True)
+    box = _block_extent(ax)
+    assert box.x0 > 1 and box.y1 == pytest.approx(1, abs=0.05)
+
+
+def test_matplotlib_logo_at_a_given_corner_of_the_matrix(coupled):
+    box = _block_extent(plot_incidence_matrix(coupled, logo_location="lower left"))
+    assert box.x1 < 0.5 and box.y0 < 0.5

@@ -145,10 +145,13 @@ def _choose_corner(description, location):
     """Corner of the block of legend, logo and information.
 
     The automatic location is the corner with the least data, the lower
-    right one if several are empty.
+    right one if several are empty. A matrix has no free corner, the block
+    is placed next to it.
     """
     if location != "auto":
         return location
+    if any(series.kind == "cells" for series in description.series):
+        return "right"
     loads = _corner_loads(description)
     return min(reversed(CORNERS), key=loads.get)
 
@@ -185,7 +188,8 @@ def draw_matplotlib(description, ax=None, style=None, logo=None, logo_location=N
         Show the logo and the information block.
 
     logo_location : str, optional
-        Corner of the logo.
+        Location of the logo, see
+        :py:data:`tespy.plotting.settings.LOGO_LOCATIONS`.
 
     kwargs
         Passed on to the drawing of special plot kinds, e.g.
@@ -416,7 +420,8 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         Show the logo and the information block.
 
     logo_location : str, optional
-        Corner of the logo.
+        Location of the logo, see
+        :py:data:`tespy.plotting.settings.LOGO_LOCATIONS`.
 
     width, height : int, optional
         Size of the figure in pixels.
@@ -472,7 +477,7 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         showlegend=sum(label is not None for label in labels) > 1,
         meta={"tespy": description.to_dict()}
     )
-    if logo and location == "auto":
+    if logo and location in ("auto", "right"):
         _add_plotly_logo_beside_legend(
             figure, style, _info_lines(description.info),
             [label for label in labels if label is not None],
@@ -733,7 +738,7 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
         showlegend=bool(entries),
         meta={"tespy": [d.to_dict() for d in descriptions]}
     )
-    if logo and location == "auto":
+    if logo and location in ("auto", "right"):
         # the secondary axes of the right column take room like a color bar
         _add_plotly_logo_beside_legend(
             figure, style, _info_lines(descriptions[-1].info), entries,

@@ -150,9 +150,10 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         Style of the plot, decides the logo variant and text colors.
 
     location : str, optional
-        Corner of the axes, the default location if not given. The
-        automatic location is the lower right corner here, the plot
-        functions choose the corner with the least data.
+        Corner of the axes or :code:`"right"` next to the axes at the top,
+        the default location if not given. The automatic location is the
+        lower right corner here, the plot functions choose the corner with
+        the least data.
 
     lines : list, optional
         Further lines of the information block, below the TESPy version.
@@ -208,9 +209,16 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         children.append(TextArea("\n".join(_info_lines(lines)), textprops={
             "color": style.ink_secondary, "fontsize": style.font_size * 0.65
         }))
+    placement = {"loc": location, "borderpad": 0.4}
+    if location == "right":
+        placement = {
+            "loc": "upper left", "bbox_to_anchor": (1.02, 1),
+            "bbox_transform": ax.transAxes, "borderpad": 0
+        }
     box = AnchoredOffsetbox(
-        loc=location, frameon=background, pad=0.3, borderpad=0.4,
-        child=VPacker(children=children, align="left", pad=0, sep=2)
+        frameon=background, pad=0.3,
+        child=VPacker(children=children, align="left", pad=0, sep=2),
+        **placement
     )
     box.patch.set(facecolor=style.surface, edgecolor="none", alpha=0.85)
     box.set_zorder(5)

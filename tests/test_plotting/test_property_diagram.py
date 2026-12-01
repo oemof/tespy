@@ -268,3 +268,8 @@ def test_plotly_logo_is_not_covered_by_the_badge_box(heat_pump):
     assert background.sizex == pytest.approx(box.x1 - box.x0)
     assert background.sizey == pytest.approx(box.y1 - box.y0)
     assert logo.opacity in (None, 1)
+
+
+def test_logo_next_to_a_property_diagram_raises(heat_pump):
+    with pytest.raises(ValueError, match="corner"):
+        plot_property_diagram(heat_pump, "1", logo_location="right")

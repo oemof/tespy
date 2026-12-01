@@ -178,3 +178,14 @@ def test_matplotlib_logo_has_its_width_at_any_resolution():
         image = ax.findobj(OffsetImage)[0]
         width_pt = image.get_window_extent().width * 72 / dpi
         assert width_pt == pytest.approx(60, rel=0.03)
+
+
+def test_logo_right_of_the_plot():
+    box = _corner_of_block(draw_matplotlib(_lines(), logo_location="right"))
+    assert box == "upper right"
+    ax = draw_matplotlib(_lines(), logo_location="right")
+    ax.figure.canvas.draw()
+    block = ax.findobj(AnchoredOffsetbox)[0]
+    assert block.get_window_extent().transformed(ax.transAxes.inverted()).x0 > 1
+    image = draw_plotly(_lines(), logo_location="right").layout.images[0]
+    assert image.x > 1

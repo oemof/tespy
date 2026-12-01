@@ -11,9 +11,10 @@ SPDX-License-Identifier: MIT
 
 #: Corners of a plot.
 CORNERS = ("upper left", "upper right", "lower left", "lower right")
-#: Locations for the logo and the information block: a corner, or
-#: :code:`"auto"` for the corner with the least data.
-LOGO_LOCATIONS = CORNERS + ("auto",)
+#: Locations for the logo and the information block: a corner inside the
+#: plot, :code:`"right"` next to the plot or :code:`"auto"` for the corner
+#: with the least data (next to the plot for matrices and in Plotly).
+LOGO_LOCATIONS = CORNERS + ("right", "auto")
 
 _FACTORY_DEFAULTS = {
     "style": "tespy", "logo": True, "logo_location": "auto"
@@ -42,7 +43,7 @@ def set_defaults(style=None, logo=None, logo_location=None):
         Show the TESPy logo and the information block.
 
     logo_location : str, optional
-        Corner of the logo or :code:`"auto"`, see :py:data:`LOGO_LOCATIONS`.
+        Location of the logo, see :py:data:`LOGO_LOCATIONS`.
 
     Example
     -------

@@ -430,6 +430,12 @@ def _branding(style, logo, location, lines, picture):
 
     if not logo:
         return BrandingSettings(references="none", versions=False)
+    if location == "right":
+        msg = (
+            "Property diagrams place the logo inside the plot, use a corner "
+            "or 'auto' as logo_location."
+        )
+        raise ValueError(msg)
     if style.logo in ("light", "dark"):
         pictures = (_logo_path(style.logo, "svg"), _logo_path(style.logo, "png"))
     elif picture:

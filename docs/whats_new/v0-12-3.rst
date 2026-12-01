@@ -27,7 +27,7 @@ New Features
   own, and show the TESPy logo or an own logo file of the style with an
   information block. The data of every
   plot can be exported to JSON. Install the dependencies with
-  :code:`pip install tespy[plot]` or :code:`tespy[interactive]`
+  :code:`uv add tespy[plot]` or :code:`tespy[interactive]`
   (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
 
 Deprecations

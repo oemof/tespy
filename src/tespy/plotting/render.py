@@ -52,10 +52,16 @@ def _cell_colors(style):
     -------
     list
         Colors of an empty cell, a recessive entry, an entry and a
-        highlighted entry: the grid color, a light step of the sequential
-        colors and the first two categorical colors of the style.
+        highlighted entry: the grid color, the first categorical color
+        faded into the surface and the first two categorical colors of the
+        style.
     """
-    return [style.grid, style.sequential[1], style.color(0), style.color(1)]
+    from matplotlib.colors import to_hex
+    from matplotlib.colors import to_rgb
+
+    entry, surface = to_rgb(style.color(0)), to_rgb(style.surface)
+    recessive = to_hex([0.4 * e + 0.6 * s for e, s in zip(entry, surface)])
+    return [style.grid, recessive, style.color(0), style.color(1)]
 
 
 def _annotation_color(annotation, style):

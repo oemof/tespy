@@ -6,6 +6,7 @@ from matplotlib.patches import FancyBboxPatch
 from tespy.plotting import incidence_matrix_data
 from tespy.plotting import plot_incidence_matrix
 from tespy.plotting import plot_incidence_matrix_plotly
+from tespy.plotting.render import _cell_colors
 from tespy.plotting.structure import COUPLED_BLOCK
 from tespy.plotting.structure import EARLIER_BLOCK
 from tespy.plotting.structure import EMPTY
@@ -85,7 +86,7 @@ def test_matplotlib_plot(coupled):
     z = description.series[0].z
     assert len(cells) == len(z) * len(z[0])
     colors = {to_hex(p.get_facecolor()) for p in cells}
-    assert colors == {style.grid, style.sequential[1], style.color(0), style.color(1)}
+    assert colors == set(_cell_colors(style))
     # the colors mark kinds of entries: no color bar, no frame
     assert len(ax.figure.axes) == 1
     assert not any(spine.get_visible() for spine in ax.spines.values())
@@ -104,9 +105,7 @@ def test_plotly_plot(coupled):
         shape for shape in figure.layout.shapes
         if shape.type == "path" and shape.line.dash != "dash"
     ]
-    assert {shape.fillcolor for shape in shapes} == {
-        style.grid, style.sequential[1], style.color(0), style.color(1)
-    }
+    assert {shape.fillcolor for shape in shapes} == set(_cell_colors(style))
     z = description.series[0].z
     assert sum(shape.path.count("M") for shape in shapes) == len(z) * len(z[0])
     layout = figure.layout
@@ -161,3 +160,13 @@ def test_matplotlib_logo_is_next_to_the_matrix(coupled):
 def test_matplotlib_logo_at_a_given_corner_of_the_matrix(coupled):
     box = _block_extent(plot_incidence_matrix(coupled, logo_location="lower left"))
     assert box.x1 < 0.5 and box.y0 < 0.5
+
+
+def test_recessive_cells_are_the_entry_color_faded_into_the_surface():
+    from matplotlib.colors import to_rgb
+
+    for name in ("tespy", "tespy-dark"):
+        style = get_style(name)
+        empty, recessive, entry, _ = _cell_colors(style)
+        for r, e, s in zip(to_rgb(recessive), to_rgb(entry), to_rgb(style.surface)):
+            assert min(e, s) - 1e-2 <= r <= max(e, s) + 1e-2

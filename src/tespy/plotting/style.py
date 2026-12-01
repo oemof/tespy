@@ -92,7 +92,8 @@ class Style:
         Marks and areas outside the valid range of data.
 
     sequential : tuple
-        Colors of the sequential colormap, from the surface away.
+        Colors of the sequential colormap, rising in lightness like viridis,
+        so that every value stands out on light and on dark surfaces.
 
     diverging : tuple
         Colors of the diverging colormap with a neutral midpoint.
@@ -359,7 +360,7 @@ TESPY = Style(
     cold="#1b6298",
     cycle="#1f567d",
     invalid="#d03b3b",
-    sequential=("#eaf1f7", "#a9c6dd", "#5f94bd", "#1f567d", "#0e2f47"),
+    sequential=("#26215c", "#1b5e96", "#178f8b", "#58ad55", "#c7cb3a", "#f6e14b"),
     diverging=("#1b6298", "#8fb3d1", "#ecebe8", "#e6a189", "#b8321f"),
     isolines={
         "T": "#d1492e", "p": "#8a4fa3", "h": "#b98900", "s": "#1b6298",
@@ -383,7 +384,7 @@ TESPY_DARK = Style(
     cold="#3f8fd0",
     cycle="#6fb3e8",
     invalid="#e66767",
-    sequential=("#1a2a36", "#1f567d", "#5f94bd", "#a9c6dd", "#eaf1f7"),
+    sequential=("#2e2a6e", "#2f72b4", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
     diverging=("#3f8fd0", "#2a4d6b", "#3a3c3e", "#6e3b2c", "#e2674a"),
     isolines={
         "T": "#e2674a", "p": "#9f6fd0", "h": "#b88a0c", "s": "#3f8fd0",
@@ -405,7 +406,7 @@ TESPY_PAPER = Style(
     cold="#1f567d",
     cycle="#1f567d",
     invalid="#7a7a7a",
-    sequential=("#f4f4f4", "#bdbdbd", "#737373", "#252525"),
+    sequential=("#252525", "#4f4f4f", "#787878", "#a1a1a1", "#c8c8c8"),
     diverging=("#1f567d", "#8fa9bf", "#f1f1f1", "#a3a3a3", "#252525"),
     isolines=None,
     dashes=("solid", "dash", "dashdot", "dot"),

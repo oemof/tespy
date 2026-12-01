@@ -52,11 +52,13 @@ def test_dark_style_uses_dark_logo_and_surface():
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
-def test_sequential_colormap_runs_away_from_the_surface(name):
+def test_sequential_colormap_rises_in_lightness(name):
+    """Perceptually ordered like viridis, readable on light and dark
+    surfaces: no step of the map is close to the surface color itself."""
     style = get_style(name)
-    surface = _luminance(style.surface)
-    distances = [abs(_luminance(c) - surface) for c in style.sequential]
-    assert distances == sorted(distances)
+    lightness = [_luminance(c) for c in style.sequential]
+    assert lightness == sorted(lightness)
+    assert style.surface not in style.sequential
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])

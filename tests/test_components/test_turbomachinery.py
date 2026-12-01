@@ -81,7 +81,6 @@ def turbocompressor_design(build_network) -> SimpleNamespace:
     net.eta_s_design = calc_eta_s(net.c1, net.c2)
     return net
 
-
 @fixture
 def turbocompressor_offdesign(turbocompressor_design) -> SimpleNamespace:
     net: SimpleNamespace = turbocompressor_design
@@ -101,6 +100,32 @@ def turbocompressor_offdesign(turbocompressor_design) -> SimpleNamespace:
         },
         eta_s=None,
         igva=0,
+    )
+    return net
+
+
+@fixture
+def compressor_design(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Compressor("compressor"))
+    net.c1.set_attr(fluid={"N2": 1}, v=1, p=1, T=5)
+    net.c2.set_attr(p=6)
+    net.instance.set_attr(eta_s=0.8, design=["eta_s"])
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    net.design_state = net.nw.save()
+    net.eta_s_design = calc_eta_s(net.c1, net.c2)
+    return net
+
+
+@fixture
+def compressor_offdesign(compressor_design) -> SimpleNamespace:
+    net: SimpleNamespace = compressor_design
+    net.instance.set_attr(
+        eta_s_char={
+            "char_func": ldc("Compressor", "eta_s_char", "DEFAULT", CharLine),
+            "is_set": True,
+            "param": "m",
+        }
     )
     return net
 
@@ -170,76 +195,47 @@ class TestTurbomachinery:
                                                 abs=1e-4
                                                 )
 
-    def test_Compressor(self):
-        """Test component properties of Compressor."""
-        instance = Compressor("compressor")
-        self.setup_network(instance)
+    def test_compressor_eta_s_design(self, compressor_design):
+        net: SimpleNamespace = compressor_design
+        assert net.nw.status == 0
+        assert net.instance.eta_s.val == approx(net.eta_s_design, abs=1e-3)
 
-        # compress NH3, other fluids in network are for turbine, pump, ...
-        fl = {"N2": 1}
-        self.c1.set_attr(fluid=fl, v=1, p=1, T=5)
-        self.c2.set_attr(p=6)
-        instance.set_attr(eta_s=0.8, design=["eta_s"])
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        assert self.nw.status == 0
-        design_state = self.nw.save()
+    def test_compressor_offdesign_at_design_point(self, compressor_offdesign):
+        net: SimpleNamespace = compressor_offdesign
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        assert net.instance.eta_s.val == approx(net.eta_s_design, abs=1e-3)
 
-        # test isentropic efficiency value
-        eta_s_d = calc_eta_s(self.c1, self.c2)
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s_d}, is "
-            f"{instance.eta_s.val}."
+    def test_compressor_offdesign_eta_s_char_mass_flow(
+        self,
+        compressor_offdesign
+    ):
+        net: SimpleNamespace = compressor_offdesign
+        net.c1.set_attr(v=1.5)
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        expr = net.c1.m.val_SI / net.c1.m.design
+        eta_s = net.eta_s_design * net.instance.eta_s_char.char_func.evaluate(
+            expr
         )
-        assert round(eta_s_d, 3) == round(instance.eta_s.val, 3), msg
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
-        # test parameter specification for eta_s_char with unset char map
-        instance.set_attr(
-            eta_s_char={
-                "char_func": ldc("Compressor", "eta_s_char", "DEFAULT", CharLine),
-                "is_set": True, "param": "m"
-            }
-        )
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s_d}, is "
-            f"{instance.eta_s.val}."
-        )
-        assert round(eta_s_d, 3) == round(instance.eta_s.val, 3), msg
-
-        # move up in volumetric flow
-        self.c1.set_attr(v=1.5)
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        expr = self.c1.m.val_SI / self.c1.m.design
-        eta_s = round(
-            eta_s_d * instance.eta_s_char.char_func.evaluate(expr), 3
-        )
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s}, is "
-            f"{instance.eta_s.val}."
-        )
-        assert eta_s == round(instance.eta_s.val, 3), msg
-
-        # test parameter specification for pr
-        instance.eta_s_char.set_attr(param="pr")
-        self.c1.set_attr(v=1)
-        self.c2.set_attr(p=6)
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
+    def test_compressor_offdesign_eta_s_char_pressure_ratio(
+        self,
+        compressor_offdesign
+    ):
+        net: SimpleNamespace = compressor_offdesign
+        net.instance.eta_s_char.set_attr(param="pr")
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
         expr = (
-            self.c2.p.val_SI * self.c1.p.design
-            / (self.c2.p.design * self.c1.p.val_SI)
+            net.c2.p.val_SI * net.c1.p.design
+            / (net.c2.p.design * net.c1.p.val_SI)
         )
-        eta_s = round(
-            eta_s_d * instance.eta_s_char.char_func.evaluate(expr), 3
+        eta_s = net.eta_s_design * net.instance.eta_s_char.char_func.evaluate(
+            expr
         )
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s}, is "
-            f"{instance.eta_s.val}."
-        )
-        assert eta_s == round(instance.eta_s.val, 3), msg
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
     def test_Pump(self):
         """Test component properties of pumps."""

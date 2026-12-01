@@ -11,7 +11,6 @@ SPDX-License-Identifier: MIT
 import numpy as np
 
 from tespy.components.heat_exchangers.base import HeatExchanger
-from tespy.components.heat_exchangers.sectioned import SectionedHeatExchanger
 from tespy.plotting.description import Annotation
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
@@ -21,35 +20,21 @@ from tespy.plotting.render import draw_matplotlib
 from tespy.plotting.render import draw_plotly
 
 
-def _steps(component, points):
-    """Section boundaries of the component and phase boundaries of both
-    sides as fractions of the heat transferred, and a dense set of steps
-    including them."""
-    boundaries = [np.asarray(component._assign_steps(), dtype=float)]
-    for side in range(2):
-        steps, _ = SectionedHeatExchanger._get_moving_steps(
-            component.inl[side], component.outl[side]
-        )
-        boundaries.append(np.asarray(steps, dtype=float))
-    boundaries = np.unique(np.concatenate(boundaries))
-    dense = np.unique(np.r_[np.linspace(0, 1, points), boundaries])
-    return boundaries, dense
-
-
-def qt_diagram_data(components, points=50, title=None, info=None):
+def qt_diagram_data(components, title=None, info=None):
     """Collect the data of a Q-T diagram of one or more heat exchangers.
 
     Several heat exchangers are drawn next to each other in the given order,
     e.g. the economizer, evaporator and superheater of a steam generator.
 
+    The curves connect the points the model of the heat exchanger computes:
+    inlet and outlet of a :code:`HeatExchanger`, the zone boundaries of a
+    :code:`MovingBoundaryHeatExchanger` and all section boundaries of a
+    :code:`SectionedHeatExchanger`.
+
     Parameters
     ----------
     components : HeatExchanger, list
         Heat exchanger or list of heat exchangers of a solved network.
-
-    points : int
-        Number of points of each curve, the section and phase boundaries are
-        added.
 
     title : str, optional
         Title of the plot.
@@ -95,8 +80,8 @@ def qt_diagram_data(components, points=50, title=None, info=None):
     offset = 0.0
     pinch = None
     for component in components:
-        boundaries, dense = _steps(component, points)
-        for steps, kind in ((dense, "line"), (boundaries, "markers")):
+        steps = np.asarray(component._assign_steps(), dtype=float)
+        for kind in ("line", "markers"):
             T_hot, T_cold = component._get_T_at_steps(steps)
             Q = offset + heat(component._get_Q_cumsum_steps(steps))
             dT = difference(T_hot - T_cold)
@@ -143,7 +128,7 @@ def qt_diagram_data(components, points=50, title=None, info=None):
 
 
 def plot_QT_diagram(components, ax=None, style=None, logo=None, logo_location=None,
-                    title=None, info=None, points=50):
+                    title=None, info=None):
     """Plot the Q-T diagram of one or more heat exchangers with matplotlib.
 
     See :py:func:`qt_diagram_data` for the data and
@@ -154,14 +139,14 @@ def plot_QT_diagram(components, ax=None, style=None, logo=None, logo_location=No
     -------
     matplotlib.axes.Axes
     """
-    description = qt_diagram_data(components, points, title, info)
+    description = qt_diagram_data(components, title, info)
     return draw_matplotlib(
         description, ax=ax, style=style, logo=logo, logo_location=logo_location
     )
 
 
 def plot_QT_diagram_plotly(components, style=None, logo=None, logo_location=None,
-                           title=None, info=None, points=50, width=None,
+                           title=None, info=None, width=None,
                            height=None):
     """Plot the Q-T diagram of one or more heat exchangers with Plotly.
 
@@ -172,7 +157,7 @@ def plot_QT_diagram_plotly(components, style=None, logo=None, logo_location=None
     -------
     plotly.graph_objects.Figure
     """
-    description = qt_diagram_data(components, points, title, info)
+    description = qt_diagram_data(components, title, info)
     return draw_plotly(
         description, style=style, logo=logo, logo_location=logo_location,
         width=width, height=height

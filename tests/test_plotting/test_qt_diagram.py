@@ -37,12 +37,53 @@ def test_moving_boundary_sections_are_marked(heat_pump):
     np.testing.assert_allclose(markers.x, condenser.Q_sections.val, atol=1e-9)
 
 
-def test_plain_heat_exchanger_shows_the_phase_change(heat_pump):
+def _assert_drawn_at_the_sections(component):
+    """Lines and markers show what the model computes: the points of its
+    sections, nothing in between."""
+    description = qt_diagram_data(component)
+    for role, temperatures in (("hot", component.T_hot_sections.val), ("cold", component.T_cold_sections.val)):
+        for kind in ("line", "markers"):
+            series = _series(description, role, kind)[0]
+            np.testing.assert_allclose(series.x, component.Q_sections.val, atol=1e-9)
+            np.testing.assert_allclose(series.y, temperatures, atol=1e-9)
+
+
+def test_plain_heat_exchanger_shows_only_inlet_and_outlet(heat_pump):
     evaporator = heat_pump.get_comp("evaporator")
     assert len(evaporator.Q_sections.val) == 2
-    markers = _series(qt_diagram_data(evaporator), "cold", "markers")[0]
-    assert len(markers.x) == 3
-    assert any(abs(T) < 1e-6 for T in markers.y)
+    _assert_drawn_at_the_sections(evaporator)
+
+
+def test_moving_boundary_shows_its_zone_boundaries(heat_pump):
+    condenser = heat_pump.get_comp("condenser")
+    assert len(condenser.Q_sections.val) > 2
+    _assert_drawn_at_the_sections(condenser)
+
+
+def test_sectioned_heat_exchanger_shows_all_sections():
+    from tespy.components import SectionedHeatExchanger
+    from tespy.components import Sink
+    from tespy.components import Source
+    from tespy.connections import Connection
+    from tespy.networks import Network
+
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="°C", pressure="bar", heat="kW")
+    heat_exchanger = SectionedHeatExchanger("condenser")
+    c1 = Connection(Source("steam"), "out1", heat_exchanger, "in1", label="1")
+    c2 = Connection(heat_exchanger, "out1", Sink("condensate"), "in1", label="2")
+    d1 = Connection(Source("water in"), "out1", heat_exchanger, "in2", label="3")
+    d2 = Connection(heat_exchanger, "out2", Sink("water out"), "in1", label="4")
+    nw.add_conns(c1, c2, d1, d2)
+    c1.set_attr(fluid={"water": 1}, p=10, T=250, m=1)
+    c2.set_attr(T=150)
+    d1.set_attr(fluid={"water": 1}, p=5, T=60)
+    d2.set_attr(T=140)
+    heat_exchanger.set_attr(dp1=0, dp2=0, num_sections=20)
+    nw.solve("design")
+    # 20 sections and the phase boundaries of the steam
+    assert len(heat_exchanger.Q_sections.val) > 21
+    _assert_drawn_at_the_sections(heat_exchanger)
 
 
 def test_pinch_is_annotated(heat_pump):

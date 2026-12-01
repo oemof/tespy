@@ -26,6 +26,24 @@ from .common import thumbnail
 
 @job("fluid_property_backends")
 def fluid_property_backends(style):
+    """Saturation dome of propane from two equations of state."""
+    fig, ax = new_figure()
+    for (back_end, linestyle), slot in zip((("HEOS", "-"), ("PR", "--")), (0, 1)):
+        state = CP.AbstractState(back_end, "Propane")
+        temperatures = np.linspace(200, state.T_critical() - 0.5, 80)
+        dome = {0: [], 1: []}
+        for T in temperatures:
+            for quality in dome:
+                state.update(CP.QT_INPUTS, quality, T)
+                dome[quality].append(state.smass())
+        s = dome[0] + dome[1][::-1]
+        T = list(temperatures) + list(temperatures[::-1])
+        ax.plot(s, T, color=style.color(slot), linestyle=linestyle)
+    return {"thumbnails/extend/fluid_property_backends": thumbnail(fig)}
+
+
+@job("fluid_property_libraries")
+def fluid_property_libraries(style):
     """Property diagram of an R290 heat pump drawn by CoolPlot."""
     nw = Network(iterinfo=False)
     nw.units.set_defaults(temperature="°C", pressure="bar")
@@ -46,7 +64,7 @@ def fluid_property_backends(style):
     nw.solve("design")
     nw.assert_convergence()
     ax = plot_property_diagram(nw, "1", "ph", logo=False, title="")
-    return {"thumbnails/extend/fluid_property_backends": thumbnail(ax.figure)}
+    return {"thumbnails/extend/custom_eos": thumbnail(ax.figure)}
 
 
 @job("characteristics")

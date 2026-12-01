@@ -30,6 +30,67 @@ z
 " style="fill: none"/>
   </g>
   <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 3.00024 212.99976 
+L 284.99976 212.99976 
+L 284.99976 3.00024 
+L 3.00024 3.00024 
+L 3.00024 212.99976 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1"/>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2"/>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3"/>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4"/>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5"/>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6"/>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_7"/>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_8"/>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_9"/>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_10"/>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_11"/>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_12"/>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_13"/>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_14"/>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_15"/>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_16"/>
+    </g>
+   </g>
    <g id="QuadContourSet_1">
     <path d="M 6.10162 10.118868 
 L 7.779893 8.984332 
@@ -2381,7 +2442,7 @@ L 284.99976 173.796307
 " clip-path="url(#clip0)" style="fill: none; stroke: #ffffff; stroke-width: 0.6"/>
     <path clip-path="url(#clip0)" style="fill: none; stroke: #ffffff; stroke-width: 0.6"/>
    </g>
-   <g id="line2d_1">
+   <g id="line2d_17">
     <defs>
      <path id="m199f8ec3a8" d="M 0 -8 
 L -1.796112 -2.472136 
@@ -2399,6 +2460,16 @@ z
     <g clip-path="url(#clip0)">
      <use xlink:href="#m199f8ec3a8" x="172.199952" y="120.343477" style="fill: #d1492e; stroke: #ffffff; stroke-linejoin: bevel"/>
     </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 3.00024 212.99976 
+L 3.00024 3.00024 
+" style="fill: none; stroke: #b9c1c7; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 3.00024 212.99976 
+L 284.99976 212.99976 
+" style="fill: none; stroke: #b9c1c7; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
   </g>
  </g>

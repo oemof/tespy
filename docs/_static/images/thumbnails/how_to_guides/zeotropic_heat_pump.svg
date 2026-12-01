@@ -30,7 +30,59 @@ z
 " style="fill: none"/>
   </g>
   <g id="axes_1">
-   <g id="line2d_1">
+   <g id="patch_2">
+    <path d="M 3.00024 212.99976 
+L 284.99976 212.99976 
+L 284.99976 3.00024 
+L 3.00024 3.00024 
+L 3.00024 212.99976 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1"/>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2"/>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3"/>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4"/>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5"/>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6"/>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_7"/>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_8"/>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_9"/>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_10"/>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_11"/>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_12"/>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_13"/>
+    </g>
+   </g>
+   <g id="line2d_14">
     <path d="M 272.1816 12.545673 
 L 265.674454 13.925276 
 L 259.163824 15.322866 
@@ -73,15 +125,25 @@ L 22.450832 77.754105
 L 15.8184 79.784508 
 " clip-path="url(#clip0)" style="fill: none; stroke: #d1492e; stroke-width: 2; stroke-linecap: square"/>
    </g>
-   <g id="line2d_2">
+   <g id="line2d_15">
     <path d="M 15.8184 203.454327 
 L 272.1816 74.380583 
 " clip-path="url(#clip0)" style="fill: none; stroke: #1b6298; stroke-width: 2; stroke-linecap: square"/>
    </g>
-   <g id="line2d_3">
+   <g id="line2d_16">
     <path d="M 15.8184 46.16509 
 L 272.1816 46.16509 
 " clip-path="url(#clip0)" style="fill: none; stroke-dasharray: 7.4,3.2; stroke-dashoffset: 0; stroke: #d1492e; stroke-opacity: 0.6; stroke-width: 2"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 3.00024 212.99976 
+L 3.00024 3.00024 
+" style="fill: none; stroke: #b9c1c7; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 3.00024 212.99976 
+L 284.99976 212.99976 
+" style="fill: none; stroke: #b9c1c7; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
   </g>
  </g>

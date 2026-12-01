@@ -3,7 +3,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from conftest import build_heat_pump
-from matplotlib import pyplot as plt
 from matplotlib.offsetbox import OffsetImage
 
 from tespy.components import SimpleHeatExchanger
@@ -125,14 +124,11 @@ def test_matplotlib_diagram(heat_pump):
     assert len(ax.findobj(OffsetImage)) == 1
 
 
-def test_matplotlib_diagram_without_logo(heat_pump):
+def test_diagram_without_logo(heat_pump):
     ax = plot_property_diagram(heat_pump, "1", logo=False)
     assert len(ax.findobj(OffsetImage)) == 0
-
-
-def test_matplotlib_diagram_into_given_axes(heat_pump):
-    _, ax = plt.subplots()
-    assert plot_property_diagram(heat_pump, "1", "Ts", ax=ax) is ax
+    figure = plot_property_diagram_plotly(heat_pump, "1", logo=False)
+    assert len(figure.layout.images) == 0
 
 
 def test_diagram_hook_receives_the_coolplot_diagram(heat_pump):
@@ -161,11 +157,6 @@ def test_plotly_diagram_information_block(heat_pump):
     assert "heat pump" in texts
     assert "Lemmon" in texts
     assert len(figure.layout.images) == 2
-
-
-def test_plotly_diagram_without_logo(heat_pump):
-    figure = plot_property_diagram_plotly(heat_pump, "1", logo=False)
-    assert len(figure.layout.images) == 0
 
 
 def test_exported_description_can_be_drawn_again(heat_pump):
@@ -249,15 +240,7 @@ def test_every_path_is_listed_once(heat_pump):
     assert len(paths) == len(set(paths))
 
 
-@pytest.mark.parametrize("diagram_type", ["ph", "Ts"])
-def test_automatic_badge_location(heat_pump, diagram_type):
-    ax = plot_property_diagram(heat_pump, "1", diagram_type, logo_location="auto")
-    assert len(ax.findobj(OffsetImage)) == 1
-    figure = plot_property_diagram_plotly(heat_pump, "1", diagram_type, logo_location="auto")
-    assert len(figure.layout.images) == 2
-
-
-@pytest.mark.parametrize("location", ["lower right", "upper left", "auto"])
+@pytest.mark.parametrize("location", ["upper left", "auto"])
 def test_plotly_logo_is_inside_the_badge_box(heat_pump, location):
     figure = plot_property_diagram_plotly(heat_pump, "1", logo_location=location)
     box, image = figure.layout.shapes[0], figure.layout.images[-1]

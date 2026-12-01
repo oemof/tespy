@@ -1,6 +1,4 @@
 """Figures without a tutorial script, one function per figure."""
-from pathlib import Path
-
 import CoolProp.CoolProp as CP
 import numpy as np
 
@@ -24,8 +22,6 @@ from . import job
 from .common import new_figure
 from .common import run_notebook
 from .common import thumbnail
-
-TEMPLATES = Path(__file__).parent / "templates"
 
 
 @job("fluid_property_backends")
@@ -163,23 +159,3 @@ def heat_pump_partload(style):
     )
     ax.grid(False)
     return {"thumbnails/model_library/heat_pump_partload": thumbnail(fig)}
-
-
-#: Colors of the drawing templates and the style roles that replace them.
-TEMPLATE_COLORS = {
-    "#2a5adf": "cold",
-    "#b30000": "hot",
-    "#bf0000": "hot",
-    "#5a5c63": "ink_secondary",
-}
-
-
-@job("modeling_concept")
-def modeling_concept(style):
-    """Flowsheet of the modeling concept, drawn in Inkscape, in the colors
-    of the style: connections cold, components hot, network frame text."""
-    drawing = (TEMPLATES / "modeling_concept.svg").read_text(encoding="utf-8")
-    for color, role in TEMPLATE_COLORS.items():
-        drawing = drawing.replace(color, getattr(style, role))
-    Path("modeling_concept.svg").write_text(drawing, encoding="utf-8")
-    return {"basics/modeling_concept": "modeling_concept.svg"}

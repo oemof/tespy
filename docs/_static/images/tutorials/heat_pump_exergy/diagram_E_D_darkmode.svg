@@ -1019,7 +1019,7 @@ L 212.361971 158.835417
 L 212.361971 176.478903 
 L 88.384609 176.478903 
 z
-" clip-path="url(#clip0)" style="fill: #1fa797"/>
+" clip-path="url(#clip0)" style="fill: #dd6a35"/>
    </g>
    <g id="patch_9">
     <path d="M 88.384609 180.889775 
@@ -1027,7 +1027,7 @@ L 212.361971 180.889775
 L 212.361971 198.533261 
 L 88.384609 198.533261 
 z
-" clip-path="url(#clip0)" style="fill: #3f8fd0"/>
+" clip-path="url(#clip0)" style="fill: #1fa797"/>
    </g>
    <g id="patch_10">
     <path d="M 314.967299 48.56363 
@@ -1444,7 +1444,7 @@ L 499.229202 158.835417
 L 499.229202 176.478903 
 L 375.252447 176.478903 
 z
-" clip-path="url(#clip1)" style="fill: #1fa797"/>
+" clip-path="url(#clip1)" style="fill: #dd6a35"/>
    </g>
    <g id="patch_26">
     <path d="M 375.252447 180.889775 
@@ -1452,7 +1452,7 @@ L 499.229202 180.889775
 L 499.229202 198.533261 
 L 375.252447 198.533261 
 z
-" clip-path="url(#clip1)" style="fill: #3f8fd0"/>
+" clip-path="url(#clip1)" style="fill: #1fa797"/>
    </g>
    <g id="patch_27">
     <path d="M 615.357027 48.56363 
@@ -2036,7 +2036,7 @@ L 232.638214 357.903195
 L 232.638214 375.546681 
 L 88.384609 375.546681 
 z
-" clip-path="url(#clip2)" style="fill: #1fa797"/>
+" clip-path="url(#clip2)" style="fill: #dd6a35"/>
    </g>
    <g id="patch_43">
     <path d="M 88.384609 379.957552 
@@ -2044,7 +2044,7 @@ L 232.638214 379.957552
 L 232.638214 397.601038 
 L 88.384609 397.601038 
 z
-" clip-path="url(#clip2)" style="fill: #3f8fd0"/>
+" clip-path="url(#clip2)" style="fill: #1fa797"/>
    </g>
    <g id="patch_44">
     <path d="M 352.024432 247.631407 
@@ -2382,7 +2382,7 @@ L 511.381502 357.903195
 L 511.381502 375.546681 
 L 375.252447 375.546681 
 z
-" clip-path="url(#clip3)" style="fill: #1fa797"/>
+" clip-path="url(#clip3)" style="fill: #dd6a35"/>
    </g>
    <g id="patch_60">
     <path d="M 375.252447 379.957552 
@@ -2390,7 +2390,7 @@ L 511.381502 379.957552
 L 511.381502 397.601038 
 L 375.252447 397.601038 
 z
-" clip-path="url(#clip3)" style="fill: #3f8fd0"/>
+" clip-path="url(#clip3)" style="fill: #1fa797"/>
    </g>
    <g id="patch_61">
     <path d="M 638.89227 247.631407 

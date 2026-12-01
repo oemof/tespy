@@ -14,9 +14,12 @@ colors = style.categorical
 
 # %% figure 1: plot component exergy destruction
 
-# color range for E_F and E_P bars: fuel, components, product
-E_F_colors = [style.color(0)] + [style.color(1)] * 4 + [style.color(2)]
 E_D_color = style.color(3)
+
+
+def bar_colors(bars):
+    """Fuel, the remaining exergy after each component and the product."""
+    return [style.color(0)] + [style.color(1)] * (len(bars) - 2) + [style.color(2)]
 
 # read data
 df_ED_NH3 = pd.read_csv("NH3_E_D.csv", index_col=0)
@@ -24,6 +27,7 @@ df_ED_R290 = pd.read_csv("R290_E_D.csv", index_col=0)
 
 # get data from dataframes
 y_NH3 = df_ED_NH3.columns.values.tolist()
+E_F_colors = bar_colors(y_NH3)
 y_NH3_pos = np.arange(len(y_NH3))
 E_P_NH3 = df_ED_NH3.loc["E_P"]
 E_D_NH3 = df_ED_NH3.loc["E_D"]
@@ -44,7 +48,7 @@ axs[0, 0].set_yticklabels(y_NH3)
 axs[0, 0].invert_yaxis()
 axs[0, 0].set_title("NH3")
 
-axs[0, 1].barh(y_R290_pos, E_P_R290, align="center", color=E_F_colors)
+axs[0, 1].barh(y_R290_pos, E_P_R290, align="center", color=bar_colors(y_R290))
 axs[0, 1].barh(y_R290_pos, E_D_R290, align="center", left=E_P_R290,
                color=E_D_color)
 axs[0, 1].set_xlabel("Exergy in W")
@@ -67,7 +71,7 @@ axs[1, 0].set_yticklabels(y_NH3)
 axs[1, 0].invert_yaxis()
 
 axs[1, 1].barh(y_R290_pos, E_P_R290/E_F_R290, align="center",
-               color=E_F_colors)
+               color=bar_colors(y_R290))
 axs[1, 1].barh(y_R290_pos, E_D_R290/E_F_R290, align="center",
                left=E_P_R290 / E_F_R290, color=E_D_color)
 axs[1, 1].set_xlabel(r"$\epsilon$")

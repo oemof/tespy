@@ -70,7 +70,8 @@ def _exergy_destruction_thumbnail(style):
     data = pd.read_csv("NH3_E_D.csv", index_col=0)
     positions = np.arange(len(data.columns))
     fig, ax = new_figure()
-    ax.barh(positions, data.loc["E_P"], color=style.color(1))
+    colors = [style.color(0)] + [style.color(1)] * (len(positions) - 2) + [style.color(2)]
+    ax.barh(positions, data.loc["E_P"], color=colors)
     ax.barh(positions, data.loc["E_D"], left=data.loc["E_P"], color=style.color(3))
     ax.invert_yaxis()
     ax.yaxis.grid(False)

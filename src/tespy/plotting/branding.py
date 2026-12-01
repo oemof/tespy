@@ -9,7 +9,9 @@ available from its original location tespy/plotting/branding.py
 SPDX-License-Identifier: MIT
 """
 import base64
+import functools
 import importlib.metadata
+import io
 import os
 
 import tespy
@@ -40,17 +42,82 @@ def logo_path(variant="light", fmt="png"):
     return os.path.join(tespy.__datapath__, "logos", f"logo_tespy_{variant}.{fmt}")
 
 
-def logo_data_uri(variant="light"):
-    """The SVG logo as data URI, for HTML output."""
-    with open(logo_path(variant, "svg"), "rb") as f:
+#: Media types of the logo files by extension.
+LOGO_MEDIA_TYPES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+}
+
+
+def _logo_file(logo):
+    """File of a logo: the SVG of a TESPy variant or the given file."""
+    if logo in ("light", "dark"):
+        return logo_path(logo, "svg")
+    path = os.fspath(logo)
+    if os.path.splitext(path)[1].lower() not in LOGO_MEDIA_TYPES:
+        msg = (
+            f"The logo {path} is not a supported file, use one of "
+            f"{', '.join(LOGO_MEDIA_TYPES)}."
+        )
+        raise ValueError(msg)
+    return path
+
+
+def logo_data_uri(logo="light"):
+    """The logo as data URI, for HTML output.
+
+    Parameters
+    ----------
+    logo : str
+        :code:`"light"`, :code:`"dark"` or the path of a logo file, see
+        :py:class:`tespy.plotting.style.Style`.
+    """
+    path = _logo_file(logo)
+    media_type = LOGO_MEDIA_TYPES[os.path.splitext(path)[1].lower()]
+    with open(path, "rb") as f:
         encoded = base64.b64encode(f.read()).decode()
-    return f"data:image/svg+xml;base64,{encoded}"
+    return f"data:{media_type};base64,{encoded}"
 
 
-def logo_aspect(variant="light"):
-    """Width over height of the logo."""
+@functools.lru_cache(maxsize=8)
+def logo_image(logo="light"):
+    """The logo as image array for matplotlib.
+
+    An SVG logo is rasterized with the optional package :code:`cairosvg`.
+    """
     from matplotlib.image import imread
-    height, width = imread(logo_path(variant, "png")).shape[:2]
+
+    if logo in ("light", "dark"):
+        return imread(logo_path(logo, "png"))
+    path = _logo_file(logo)
+    if not path.lower().endswith(".svg"):
+        return imread(path)
+    try:
+        import cairosvg
+    except ImportError:
+        msg = (
+            "matplotlib draws an SVG logo with cairosvg: install it with "
+            "'pip install cairosvg' or use a PNG logo."
+        )
+        raise ImportError(msg) from None
+    # wide enough to stay sharp at the width of the logo in print
+    png = cairosvg.svg2png(url=path, output_width=600)
+    return imread(io.BytesIO(png), format="png")
+
+
+def logo_aspect(logo="light"):
+    """Width over height of the logo."""
+    path = _logo_file(logo)
+    if path.lower().endswith(".svg"):
+        # read from the SVG itself, so that Plotly needs no rasterizer
+        from xml.etree import ElementTree
+
+        root = ElementTree.parse(path).getroot()
+        if root.get("viewBox"):
+            _, _, width, height = (float(v) for v in root.get("viewBox").replace(",", " ").split())
+            return width / height
+        return float(root.get("width").rstrip("px")) / float(root.get("height").rstrip("px"))
+    height, width = logo_image(logo).shape[:2]
     return width / height
 
 
@@ -107,7 +174,6 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
     -------
     matplotlib.offsetbox.AnchoredOffsetbox
     """
-    from matplotlib.image import imread
     from matplotlib.lines import Line2D
     from matplotlib.offsetbox import AnchoredOffsetbox
     from matplotlib.offsetbox import DrawingArea
@@ -133,7 +199,7 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         })
         children.append(HPacker(children=[area, text], align="center", pad=0, sep=5))
     if logo:
-        image = imread(logo_path(style.logo, "png"))
+        image = logo_image(style.logo)
         # the offset image scales with the resolution of the figure itself
         zoom = LOGO_WIDTH_PT / image.shape[1]
         if children:

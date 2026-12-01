@@ -15,6 +15,7 @@ available from its original location tespy/plotting/style.py
 SPDX-License-Identifier: MIT
 """
 import dataclasses
+import os
 import tomllib
 from dataclasses import dataclass
 from dataclasses import field
@@ -109,7 +110,9 @@ class Style:
         Base font size in points.
 
     logo : str
-        Variant of the TESPy logo, :code:`"light"` or :code:`"dark"`.
+        Variant of the TESPy logo, :code:`"light"` or :code:`"dark"`, or the
+        path of an own logo file (PNG, JPG or SVG). matplotlib draws an SVG
+        logo with the optional package :code:`cairosvg`.
 
     Example
     -------
@@ -171,9 +174,13 @@ class Style:
                 raise ValueError(msg)
             object.__setattr__(self, role, values)
         object.__setattr__(self, "font_family", tuple(self.font_family) or ("",))
-        if self.logo not in ("light", "dark"):
-            msg = f"Style {self.name}: logo is 'light' or 'dark'."
-            raise ValueError(msg)
+        object.__setattr__(self, "logo", os.fspath(self.logo))
+
+    @property
+    def dark(self):
+        """The surface is dark, e.g. for the themes of Plotly and CoolPlot."""
+        red, green, blue = (int(self.surface[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
 
     def derive(self, name, **changes):
         """Copy of the style under a new name with some roles changed."""

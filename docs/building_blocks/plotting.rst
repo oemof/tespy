@@ -391,6 +391,15 @@ Add your own lines with :code:`info`, fix the corner with
     >>> set_defaults(logo=False)
     >>> set_defaults(logo=True)
 
+The logo belongs to the style. For a corporate design, pass the path of your
+own logo file (PNG, JPG or SVG) as :code:`logo` of a style. matplotlib needs
+the optional package :code:`cairosvg` to draw an SVG logo, Plotly does not.
+
+.. code-block:: python
+
+    >>> company = get_style("tespy").derive("company", logo="company.png")  # doctest: +SKIP
+    >>> ax = plot_QT_diagram(cd, style=company)  # doctest: +SKIP
+
 Model templates
 ---------------
 

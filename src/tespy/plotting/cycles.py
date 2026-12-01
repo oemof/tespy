@@ -13,19 +13,21 @@ available from its original location tespy/plotting/cycles.py
 SPDX-License-Identifier: MIT
 """
 import base64
+import io
 import math
 import warnings
 
 from tespy.plotting.branding import LOGO_WIDTH_PT
 from tespy.plotting.branding import info_lines
+from tespy.plotting.branding import logo_aspect
 from tespy.plotting.branding import logo_data_uri
+from tespy.plotting.branding import logo_image
 from tespy.plotting.branding import logo_path
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
 from tespy.plotting.description import display_unit
 from tespy.plotting.render import PX_PER_PT
-from tespy.plotting.render import _png_aspect
 from tespy.plotting.settings import require
 from tespy.plotting.settings import resolve
 from tespy.plotting.style import get_style
@@ -320,7 +322,7 @@ def _theme(style):
     def font(size, **kwargs):
         return Font(family=tuple(style.font_family), size_pt=size, **kwargs)
 
-    base = get_theme("dark" if style.logo == "dark" else "default")
+    base = get_theme("dark" if style.dark else "default")
     dashes = {"solid": "solid", "dash": "dashed", "dashdot": "dashdot", "dot": "dotted"}
     if style.isolines is None:
         categorical, slot_dashes = (style.muted,), tuple(dashes[d] for d in style.dashes)
@@ -415,12 +417,26 @@ def _limit_lines(diagram):
             line_set = diagram.line_sets()[key]
 
 
+def _png_data_uri(image):
+    from matplotlib import pyplot as plt
+
+    buffer = io.BytesIO()
+    plt.imsave(buffer, image, format="png")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
 def _branding(style, logo, location, lines, picture):
     from coolplot.spec.settings import BrandingSettings
 
     if not logo:
         return BrandingSettings(references="none", versions=False)
-    pictures = (logo_path(style.logo, "svg"), logo_path(style.logo, "png"))
+    if style.logo in ("light", "dark"):
+        pictures = (logo_path(style.logo, "svg"), logo_path(style.logo, "png"))
+    elif picture:
+        # CoolPlot draws a PNG with matplotlib
+        pictures = (logo_data_uri(style.logo), _png_data_uri(logo_image(style.logo)))
+    else:
+        pictures = ()
     return BrandingSettings(
         logo=pictures if picture else (), logo_width_pt=LOGO_WIDTH_PT,
         references="short", versions=True, lines=tuple(lines),
@@ -515,7 +531,7 @@ def _logo_into_badge(figure, style):
     pad_x, pad_y = 6 / plot_width, 5 / plot_height
     logo_px = LOGO_WIDTH_PT * PX_PER_PT
     size_x = logo_px / plot_width
-    size_y = logo_px / _png_aspect(logo_path(style.logo, "png")) / plot_height
+    size_y = logo_px / logo_aspect(style.logo) / plot_height
     grow = size_y + pad_y
     lines = [
         a for a in figure.layout.annotations

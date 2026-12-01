@@ -8,13 +8,11 @@ available from its original location tespy/plotting/render.py
 
 SPDX-License-Identifier: MIT
 """
-import struct
-
 from tespy.plotting.branding import LOGO_WIDTH_PT
 from tespy.plotting.branding import add_logo
 from tespy.plotting.branding import info_lines
+from tespy.plotting.branding import logo_aspect
 from tespy.plotting.branding import logo_data_uri
-from tespy.plotting.branding import logo_path
 from tespy.plotting.settings import CORNERS
 from tespy.plotting.settings import require
 from tespy.plotting.settings import resolve
@@ -397,12 +395,6 @@ def _draw_annotation_matplotlib(ax, annotation, style):
             annotation.text, (x[0], y[0]), xytext=(6, 6),
             textcoords="offset points", color=color, fontsize=small
         )
-
-
-def _png_aspect(path):
-    with open(path, "rb") as f:
-        width, height = struct.unpack(">II", f.read(24)[16:24])
-    return width / height
 
 
 def plotly_layout(style, width=None, height=None):
@@ -923,7 +915,7 @@ def add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False,
     # the height of the logo and its lines is known, the height of the
     # legend is not: the legend follows below them
     x = 1 + offset_px / plot_width
-    size_y = logo_px / _png_aspect(logo_path(style.logo, "png")) / plot_height
+    size_y = logo_px / logo_aspect(style.logo) / plot_height
     gap = 4 / plot_height
     lines_height = len(lines) * info_px * 1.3 / plot_height
     figure.add_layout_image(
@@ -967,7 +959,7 @@ def add_plotly_logo(figure, style, location, lines):
     plot_width = width - (margin.l or 0) - (margin.r or 0)
     plot_height = height - (margin.t or 0) - (margin.b or 0)
     logo_px = LOGO_WIDTH_PT * PX_PER_PT
-    size_y = logo_px / _png_aspect(logo_path(style.logo, "png")) / plot_height
+    size_y = logo_px / logo_aspect(style.logo) / plot_height
     upper = location.startswith("upper")
     right = location.endswith("right")
     gap = 4 / plot_height

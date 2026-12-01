@@ -665,7 +665,7 @@ def _plotly_trace(series, label, style, description):
     )
 
 
-def draw_matplotlib_grid(descriptions, axes=None, columns=2, style=None, logo=None,
+def _draw_matplotlib_grid(descriptions, axes=None, columns=2, style=None, logo=None,
                          logo_location=None):
     """Draw several plot descriptions as panels of one matplotlib figure.
 
@@ -725,7 +725,7 @@ def draw_matplotlib_grid(descriptions, axes=None, columns=2, style=None, logo=No
     return axes[:len(descriptions)]
 
 
-def draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_location=None,
+def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_location=None,
                      width=None, height=None):
     """Draw several plot descriptions as panels of one Plotly figure.
 

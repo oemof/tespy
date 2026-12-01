@@ -33,9 +33,7 @@ from tespy.plotting.heat_exchangers import plot_QT_diagram  # noqa: F401
 from tespy.plotting.heat_exchangers import plot_QT_diagram_plotly  # noqa: F401
 from tespy.plotting.heat_exchangers import qt_diagram_data  # noqa: F401
 from tespy.plotting.render import draw_matplotlib  # noqa: F401
-from tespy.plotting.render import draw_matplotlib_grid  # noqa: F401
 from tespy.plotting.render import draw_plotly  # noqa: F401
-from tespy.plotting.render import draw_plotly_grid  # noqa: F401
 from tespy.plotting.settings import get_defaults  # noqa: F401
 from tespy.plotting.settings import reset_defaults  # noqa: F401
 from tespy.plotting.settings import set_defaults  # noqa: F401

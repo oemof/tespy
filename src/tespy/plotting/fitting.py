@@ -14,8 +14,8 @@ from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
 from tespy.plotting.description import display_unit
-from tespy.plotting.render import draw_matplotlib_grid
-from tespy.plotting.render import draw_plotly_grid
+from tespy.plotting.render import _draw_matplotlib_grid
+from tespy.plotting.render import _draw_plotly_grid
 
 #: Fitted properties: name in the plots, key of the data and of the units,
 #: SI unit, evaluation of the fit at temperatures in K and scale of the axis.
@@ -183,7 +183,7 @@ def plot_fitting_report(wrapper, units=None, axes=None, style=None, logo=None,
         The axes of the panels.
     """
     report = fitting_report_data(wrapper, units, points, info)
-    return draw_matplotlib_grid(
+    return _draw_matplotlib_grid(
         report.values(), axes=axes, columns=2, style=style, logo=logo,
         logo_location=logo_location
     )
@@ -228,7 +228,7 @@ def plot_fitting_report_plotly(wrapper, units=None, style=None, logo=None,
     plotly.graph_objects.Figure
     """
     report = fitting_report_data(wrapper, units, points, info)
-    return draw_plotly_grid(
+    return _draw_plotly_grid(
         report.values(), columns=2, style=style, logo=logo,
         logo_location=logo_location, width=width or 1000, height=height
     )

@@ -92,6 +92,6 @@ def _require(module, extra):
     except ImportError:
         msg = (
             f"This plot needs {module.split('.')[0]}, install it with "
-            f"pip install tespy[{extra}]."
+            f"'uv add tespy[{extra}]' or 'pip install tespy[{extra}]'."
         )
         raise ImportError(msg) from None

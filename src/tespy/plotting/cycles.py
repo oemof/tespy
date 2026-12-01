@@ -461,7 +461,6 @@ def _draw_property_diagram_matplotlib(description, ax=None, style=None, logo=Non
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
         e.g. to change isolines or limits.
     """
-    _require("coolplot", "plot")
     from coolplot.render.mpl import MatplotlibRenderer
     from matplotlib import pyplot as plt
 
@@ -490,8 +489,7 @@ def _draw_property_diagram_plotly(description, style=None, logo=None, logo_locat
     diagram_hook : callable, optional
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn.
     """
-    _require("coolplot", "plot")
-    _require("plotly.graph_objects", "interactive")
+    _require("plotly.graph_objects", "plotly")
     from coolplot.render.plotly import PlotlyRenderer
 
     from tespy.plotting.render import _customdata

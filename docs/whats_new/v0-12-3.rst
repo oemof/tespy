@@ -26,8 +26,8 @@ New Features
   :code:`"tespy-dark"` and :code:`"tespy-paper"`, users can register their
   own, and show the TESPy logo or an own logo file of the style with an
   information block. The data of every
-  plot can be exported to JSON. Install the dependencies with
-  :code:`uv add tespy[plot]` or :code:`tespy[interactive]`
+  plot can be exported to JSON. CoolPlot is a new dependency of TESPy, the
+  Plotly versions need :code:`uv add tespy[plotly]`
   (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
 
 Deprecations

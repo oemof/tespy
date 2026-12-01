@@ -49,6 +49,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "coolplot[matplotlib]>=1.7.1",
     "coolprop>=8.0.0",
     "fluprodia>=4.1.2",
     "jinja2",
@@ -69,7 +70,6 @@ Changelog = "https://tespy.readthedocs.io/en/main/whats_new.html"
 
 [project.optional-dependencies]
 test = [
-    "coolplot[matplotlib]>=1.7.1",
     "exerpy",
     "ht",
     "iapws",
@@ -83,7 +83,6 @@ test = [
     "thermopack>=2.2",
 ]
 docs = [
-    "coolplot[matplotlib]>=1.7.1",
     "exerpy",
     "furo",
     "myst-nb",
@@ -110,11 +109,7 @@ dev = [
 opt = [
     "pymoo"
 ]
-plot = [
-    "coolplot[matplotlib]>=1.7.1",
-]
-interactive = [
-    "coolplot[matplotlib]>=1.7.1",
+plotly = [
     "plotly>=5.22",
 ]
 

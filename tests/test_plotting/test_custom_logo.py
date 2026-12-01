@@ -122,7 +122,6 @@ def test_dark_surface_decides_the_theme_not_the_logo(png_logo):
 
 @pytest.mark.parametrize("plotly", [False, True])
 def test_property_diagram_with_own_logo(heat_pump, png_logo, plotly):
-    pytest.importorskip("coolplot")
     from tespy.plotting import plot_property_diagram
     from tespy.plotting import plot_property_diagram_plotly
 

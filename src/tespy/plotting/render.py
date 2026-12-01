@@ -440,7 +440,7 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
             width=width, height=height, **kwargs
         )
 
-    go = _require("plotly.graph_objects", "interactive")
+    go = _require("plotly.graph_objects", "plotly")
 
     style = get_style(style)
     logo, location = _resolve(logo, logo_location)
@@ -689,7 +689,7 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
     """
     import math
 
-    subplots = _require("plotly.subplots", "interactive")
+    subplots = _require("plotly.subplots", "plotly")
 
     descriptions = list(descriptions)
     style = get_style(style)

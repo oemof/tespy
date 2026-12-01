@@ -29,6 +29,17 @@ from tespy.tools.characteristics import load_default_char as ldc
 from tespy.tools.fluid_properties import isentropic
 
 
+def calc_eta_s(c1: Connection, c2: Connection) -> float:
+    h_s: float = isentropic(
+        c1.p.val_SI,
+        c1.h.val_SI,
+        c2.p.val_SI,
+        c1.fluid_data,
+        c1.mixing_rule
+    )
+    return (h_s - c1.h.val_SI) / (c2.h.val_SI - c1.h.val_SI)
+
+
 class TestTurbomachinery:
 
     def setup_network(self, instance):
@@ -59,12 +70,7 @@ class TestTurbomachinery:
         design_state = self.nw.save()
 
         # test isentropic efficiency value
-        eta_s_d = (
-            (
-                isentropic(self.c1.p.val_SI, self.c1.h.val_SI, self.c2.p.val_SI, self.c1.fluid_data, self.c1.mixing_rule)
-                - self.c1.h.val_SI
-            ) / (self.c2.h.val_SI - self.c1.h.val_SI)
-        )
+        eta_s_d = calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {eta_s_d}, is "
             f"{instance.eta_s.val}."
@@ -77,12 +83,7 @@ class TestTurbomachinery:
         self.nw.assert_convergence()
 
         # test calculated value
-        eta_s = (
-            (
-                isentropic(self.c1.p.val_SI, self.c1.h.val_SI, self.c2.p.val_SI, self.c1.fluid_data, self.c1.mixing_rule)
-                - self.c1.h.val_SI
-            ) / (self.c2.h.val_SI - self.c1.h.val_SI)
-        )
+        eta_s = calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {eta_s}, is "
             f"{instance.eta_s.val}."
@@ -156,12 +157,7 @@ class TestTurbomachinery:
         design_state = self.nw.save()
 
         # test isentropic efficiency value
-        eta_s_d = (
-            (
-                isentropic(self.c1.p.val_SI, self.c1.h.val_SI, self.c2.p.val_SI, self.c1.fluid_data, self.c1.mixing_rule)
-                - self.c1.h.val_SI
-            ) / (self.c2.h.val_SI - self.c1.h.val_SI)
-        )
+        eta_s_d = calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {eta_s_d}, is "
             f"{instance.eta_s.val}."
@@ -227,9 +223,7 @@ class TestTurbomachinery:
         self.nw.assert_convergence()
 
         # test calculated value for efficiency
-        eta_s = (
-            (isentropic(self.c1.p.val_SI, self.c1.h.val_SI, self.c2.p.val_SI, self.c1.fluid_data, self.c1.mixing_rule) -
-             self.c1.h.val_SI) / (self.c2.h.val_SI - self.c1.h.val_SI))
+        eta_s = calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {eta_s}, is "
             f"{instance.eta_s.val}."
@@ -414,20 +408,8 @@ class TestTurbomachinery:
         self.nw.assert_convergence()
         design_state = self.nw.save()
 
-        # design value of isentropic efficiency
-        eta_s_d = (
-            (self.c2.h.val_SI - self.c1.h.val_SI)
-            / (
-                isentropic(
-                    self.c1.p.val_SI,
-                    self.c1.h.val_SI,
-                    self.c2.p.val_SI,
-                    self.c1.fluid_data,
-                    self.c1.mixing_rule
-                )
-               - self.c1.h.val_SI
-            )
-        )
+        # design value of isentropic efficiency (inverse for expansion)
+        eta_s_d = 1 / calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {round(eta_s_d, 3)}, is "
             f"{instance.eta_s.val}."
@@ -438,19 +420,7 @@ class TestTurbomachinery:
         instance.set_attr(eta_s=1.1)
         self.nw.solve("design")
         self.nw.assert_convergence()
-        eta_s = (
-            (self.c2.h.val_SI - self.c1.h.val_SI)
-            / (
-                isentropic(
-                    self.c1.p.val_SI,
-                    self.c1.h.val_SI,
-                    self.c2.p.val_SI,
-                    self.c1.fluid_data,
-                    self.c1.mixing_rule
-                )
-               - self.c1.h.val_SI
-            )
-        )
+        eta_s = 1 / calc_eta_s(self.c1, self.c2)
         msg = (
             f"Value of isentropic efficiency must be {round(eta_s, 3)}, is "
             f"{instance.eta_s.val}."

@@ -1,0 +1,111 @@
+"""Regenerate the figures of the documentation in the TESPy styles.
+
+Every figure is written twice to :code:`docs/_static/images`: with the light
+style as :code:`<name>.svg` and with the dark style as
+:code:`<name>_darkmode.svg`. Run it from the repository root with the sources
+of the checkout:
+
+.. code-block:: bash
+
+    PYTHONPATH=src python docs/scripts/update_figures.py            # all figures
+    PYTHONPATH=src python docs/scripts/update_figures.py rankine    # some jobs
+    PYTHONPATH=src python docs/scripts/update_figures.py --list     # job names
+
+The jobs are defined in :code:`docs/scripts/figures/`.
+"""
+import argparse
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+from matplotlib import pyplot as plt  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from figures import JOBS  # noqa: E402
+from figures import standalone  # noqa: E402, F401
+from figures import tutorials  # noqa: E402, F401
+from figures.common import DOCS  # noqa: E402
+
+from tespy.plotting import get_style  # noqa: E402
+from tespy.plotting import reset_defaults  # noqa: E402
+from tespy.plotting import set_defaults  # noqa: E402
+
+IMAGES = DOCS / "_static" / "images"
+#: Style and file name suffix of the two variants of every figure.
+VARIANTS = {"tespy": "", "tespy-dark": "_darkmode"}
+
+
+@contextlib.contextmanager
+def _working_directory(path):
+    previous = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def render(name, verbose=False):
+    """Run a figure job with both styles and write its figures."""
+    written = []
+    for style_name, suffix in VARIANTS.items():
+        set_defaults(style=style_name)
+        style = get_style(style_name)
+        output = contextlib.ExitStack()
+        if not verbose:
+            output.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            output.enter_context(contextlib.redirect_stderr(io.StringIO()))
+        with (
+            tempfile.TemporaryDirectory() as folder, _working_directory(folder),
+            matplotlib.rc_context(style.rc_params()), output
+        ):
+            figures = JOBS[name](style)
+            for target, figure in figures.items():
+                path = IMAGES / f"{target}{suffix}.svg"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if isinstance(figure, (str, Path)):
+                    shutil.copyfile(figure, path)
+                else:
+                    figure.savefig(path)
+                written.append(path)
+            plt.close("all")
+        reset_defaults()
+    return written
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("jobs", nargs="*", help="jobs to run, all if none is given")
+    parser.add_argument("--list", action="store_true", help="list the jobs and exit")
+    parser.add_argument("--verbose", action="store_true", help="show the output of the jobs")
+    args = parser.parse_args(argv)
+
+    if args.list:
+        print("\n".join(sorted(JOBS)))
+        return
+    unknown = set(args.jobs) - set(JOBS)
+    if unknown:
+        parser.error(f"unknown jobs {', '.join(sorted(unknown))}, see --list")
+
+    # reproducible SVG files: no creation date, stable element ids
+    os.environ.setdefault("SOURCE_DATE_EPOCH", "0")
+    matplotlib.rcParams["svg.hashsalt"] = "tespy-docs"
+    for name in args.jobs or sorted(JOBS):
+        start = time.perf_counter()
+        written = render(name, args.verbose)
+        files = ", ".join(str(path.relative_to(IMAGES)) for path in written)
+        print(f"{name} ({time.perf_counter() - start:.0f} s): {files}")
+
+
+if __name__ == "__main__":
+    main()

@@ -162,6 +162,17 @@ def test_rc_params_follow_style():
     assert params["text.color"] == style.ink
 
 
+def test_rc_params_cycle_through_the_categorical_colors():
+    from matplotlib import pyplot as plt
+    from matplotlib.colors import to_hex
+
+    style = get_style("tespy-dark")
+    with plt.rc_context(style.rc_params()):
+        _, ax = plt.subplots()
+        lines = [ax.plot([0, 1])[0] for _ in style.categorical]
+    assert [to_hex(line.get_color()) for line in lines] == list(style.categorical)
+
+
 def test_plotly_layout_follows_style():
     style = get_style("tespy-dark")
     layout = style.plotly_layout(width=500)

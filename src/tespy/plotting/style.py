@@ -293,7 +293,14 @@ class Style:
         }
 
     def rc_params(self):
-        """matplotlib settings of the style."""
+        """matplotlib settings of the style.
+
+        Plain matplotlib plots take the fonts, colors and the color cycle of
+        the style with :code:`plt.style.use(style.rc_params())` or inside
+        :code:`plt.rc_context(style.rc_params())`.
+        """
+        from cycler import cycler
+
         # matplotlib picks the first installed font of a generic family
         # silently, while every missing font of font.family is logged
         generic = self.font_family[-1]
@@ -327,6 +334,7 @@ class Style:
             "ytick.labelsize": self.font_size * 0.9,
             "grid.color": self.grid,
             "grid.linewidth": 0.5,
+            "axes.prop_cycle": cycler(color=list(self.categorical)),
             "lines.linewidth": 2.0,
             "lines.markersize": 5.5,
             "legend.frameon": False,

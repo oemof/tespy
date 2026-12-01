@@ -41,7 +41,7 @@ def _series_color(series, style):
         return style.muted
     if series.role == "scale":
         from matplotlib.colors import to_hex
-        return to_hex(style.colormap()(series.color_value))
+        return to_hex(style.colormap("scale")(series.color_value))
     return getattr(style, series.role)
 
 

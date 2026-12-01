@@ -171,7 +171,7 @@ class Series:
         Series of a group share one legend entry.
 
     color_value : float, optional
-        Position on the sequential colormap for the role :code:`"scale"`,
+        Position on the :code:`scale` colormap for the role :code:`"scale"`,
         between 0 and 1.
 
     show_legend : bool

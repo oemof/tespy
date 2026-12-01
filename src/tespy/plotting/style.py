@@ -51,7 +51,10 @@ _COLOR_ROLES = (
     "surface", "ink", "ink_secondary", "muted", "grid", "frame", "hot",
     "cold", "cycle", "invalid"
 )
-_COLOR_LISTS = ("categorical", "sequential", "diverging")
+_COLORMAPS = ("sequential", "diverging", "scale")
+_COLOR_LISTS = ("categorical",) + _COLORMAPS
+#: Number of colors a named matplotlib colormap is sampled with.
+_COLORMAP_SAMPLES = 9
 
 
 def _to_hex(color):
@@ -91,12 +94,20 @@ class Style:
     invalid : str
         Marks and areas outside the valid range of data.
 
-    sequential : tuple
-        Colors of the sequential colormap, rising in lightness like viridis,
-        so that every value stands out on light and on dark surfaces.
+    sequential : tuple, str
+        Colors of the colormap of filled areas such as contours and heat
+        maps, from the surface away.
 
-    diverging : tuple
+    diverging : tuple, str
         Colors of the diverging colormap with a neutral midpoint.
+
+    scale : tuple, str
+        Colors of the colormap of points and lines colored by a value,
+        rising in lightness like viridis, so that every value stands out on
+        the surface.
+
+    The colormaps take a list of colors or the name of a matplotlib
+    colormap, e.g. :code:`"viridis"`, which is sampled into colors.
 
     isolines : dict
         Isoline color per quantity (:code:`"T"`, :code:`"p"`, :code:`"h"`,
@@ -144,6 +155,7 @@ class Style:
     invalid: str
     sequential: tuple
     diverging: tuple
+    scale: tuple
     isolines: dict = field(default=None, hash=False)
     markers: tuple = (
         "circle", "square", "diamond", "triangle-up", "triangle-down", "cross"
@@ -154,6 +166,9 @@ class Style:
     logo: str = "light"
 
     def __post_init__(self):
+        for role in _COLORMAPS:
+            if isinstance(getattr(self, role), str):
+                object.__setattr__(self, role, self._sample_colormap(getattr(self, role)))
         for role in _COLOR_ROLES:
             object.__setattr__(self, role, _to_hex(getattr(self, role)))
         for role in _COLOR_LISTS:
@@ -162,7 +177,7 @@ class Style:
         if not self.categorical:
             msg = f"Style {self.name}: give at least one categorical color."
             raise ValueError(msg)
-        for role in ("sequential", "diverging"):
+        for role in _COLORMAPS:
             if len(getattr(self, role)) < 2:
                 msg = f"Style {self.name}: the {role} colormap needs two colors."
                 raise ValueError(msg)
@@ -187,6 +202,18 @@ class Style:
         """The surface is dark, e.g. for the themes of Plotly and CoolPlot."""
         red, green, blue = (int(self.surface[i:i + 2], 16) / 255 for i in (1, 3, 5))
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+
+    def _sample_colormap(self, name):
+        import matplotlib
+        from matplotlib.colors import to_hex
+
+        try:
+            colormap = matplotlib.colormaps[name]
+        except KeyError:
+            msg = f"Style {self.name}: {name} is not a matplotlib colormap."
+            raise ValueError(msg) from None
+        steps = [i / (_COLORMAP_SAMPLES - 1) for i in range(_COLORMAP_SAMPLES)]
+        return tuple(to_hex(colormap(step)) for step in steps)
 
     def derive(self, name, **changes):
         """Copy of the style under a new name with some roles changed."""
@@ -238,7 +265,8 @@ class Style:
         Parameters
         ----------
         kind : str
-            :code:`"sequential"` or :code:`"diverging"`.
+            :code:`"sequential"` for filled areas, :code:`"scale"` for points
+            and lines colored by a value or :code:`"diverging"`.
         """
         from matplotlib.colors import LinearSegmentedColormap
 
@@ -253,8 +281,8 @@ class Style:
         return [[i / n, color] for i, color in enumerate(colors)]
 
     def _colormap_colors(self, kind):
-        if kind not in ("sequential", "diverging"):
-            msg = f"The colormap kind is 'sequential' or 'diverging', not {kind}."
+        if kind not in _COLORMAPS:
+            msg = f"The colormap kind is one of {', '.join(_COLORMAPS)}, not {kind}."
             raise ValueError(msg)
         return getattr(self, kind)
 
@@ -360,7 +388,8 @@ TESPY = Style(
     cold="#1b6298",
     cycle="#1f567d",
     invalid="#d03b3b",
-    sequential=("#26215c", "#1b5e96", "#178f8b", "#58ad55", "#c7cb3a", "#f6e14b"),
+    sequential=("#eaf1f7", "#a9c6dd", "#5f94bd", "#1f567d", "#0e2f47"),
+    scale=("#26215c", "#1b5e96", "#178f8b", "#58ad55", "#c7cb3a", "#f6e14b"),
     diverging=("#1b6298", "#8fb3d1", "#ecebe8", "#e6a189", "#b8321f"),
     isolines={
         "T": "#d1492e", "p": "#8a4fa3", "h": "#b98900", "s": "#1b6298",
@@ -384,7 +413,8 @@ TESPY_DARK = Style(
     cold="#3f8fd0",
     cycle="#6fb3e8",
     invalid="#e66767",
-    sequential=("#2e2a6e", "#2f72b4", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
+    sequential=("#1a2a36", "#1f567d", "#5f94bd", "#a9c6dd", "#eaf1f7"),
+    scale=("#2e2a6e", "#2f72b4", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
     diverging=("#3f8fd0", "#2a4d6b", "#3a3c3e", "#6e3b2c", "#e2674a"),
     isolines={
         "T": "#e2674a", "p": "#9f6fd0", "h": "#b88a0c", "s": "#3f8fd0",
@@ -406,7 +436,8 @@ TESPY_PAPER = Style(
     cold="#1f567d",
     cycle="#1f567d",
     invalid="#7a7a7a",
-    sequential=("#252525", "#4f4f4f", "#787878", "#a1a1a1", "#c8c8c8"),
+    sequential=("#f4f4f4", "#bdbdbd", "#737373", "#252525"),
+    scale=("#252525", "#4f4f4f", "#787878", "#a1a1a1", "#c8c8c8"),
     diverging=("#1f567d", "#8fa9bf", "#f1f1f1", "#a3a3a3", "#252525"),
     isolines=None,
     dashes=("solid", "dash", "dashdot", "dot"),

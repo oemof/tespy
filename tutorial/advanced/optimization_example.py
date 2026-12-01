@@ -211,7 +211,7 @@ sc = ax.scatter(
     data["extraction pressure 1"],
     data["extraction pressure 2"],
     c=data["efficiency"] * 100,
-    cmap=style.colormap(),
+    cmap=style.colormap("scale"),
 )
 best = data.loc[data["efficiency"].values == data["efficiency"].max()]
 ax.scatter(
@@ -219,7 +219,8 @@ ax.scatter(
     y=best["extraction pressure 2"],
     color=style.hot,
     marker="x",
-    s=80,
+    s=150,
+    linewidths=3,
 )
 cbar = plt.colorbar(sc)
 cbar.set_label("Thermal efficiency in %")

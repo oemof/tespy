@@ -52,13 +52,23 @@ def test_dark_style_uses_dark_logo_and_surface():
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
-def test_sequential_colormap_rises_in_lightness(name):
-    """Perceptually ordered like viridis, readable on light and dark
-    surfaces: no step of the map is close to the surface color itself."""
+def test_sequential_colormap_runs_away_from_the_surface(name):
+    """Filled areas start at the color of the surface."""
     style = get_style(name)
-    lightness = [_luminance(c) for c in style.sequential]
+    surface = _luminance(style.surface)
+    distances = [abs(_luminance(c) - surface) for c in style.sequential]
+    assert distances == sorted(distances)
+
+
+@pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
+def test_scale_colormap_rises_in_lightness(name):
+    """Points and lines colored by a value: perceptually ordered like
+    viridis, no step is close to the surface color."""
+    style = get_style(name)
+    lightness = [_luminance(c) for c in style.scale]
     assert lightness == sorted(lightness)
-    assert style.surface not in style.sequential
+    assert style.surface not in style.scale
+    assert style.colormap("scale").name == f"{style.name}_scale"
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
@@ -220,3 +230,12 @@ def test_invalid_default_location_raises():
 def test_default_style_must_be_registered():
     with pytest.raises(KeyError):
         settings.set_defaults(style="nonexistent")
+
+
+def test_colormaps_take_matplotlib_names():
+    style = get_style("tespy").derive("viridis", scale="viridis", sequential="Blues")
+    assert all(color.startswith("#") and len(color) == 7 for color in style.scale)
+    assert style.scale[0] == "#440154"
+    assert style.to_dict()["scale"] == list(style.scale)
+    with pytest.raises(ValueError, match="rainbowish"):
+        get_style("tespy").derive("x", scale="rainbowish")

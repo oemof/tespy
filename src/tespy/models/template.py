@@ -914,7 +914,7 @@ class ModelTemplate():
         """
         return [self.get_parameter(obj) for obj in objective_list]
 
-    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None) -> tuple:
+    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None, seed: int = None) -> tuple:
         """Run a pymoo optimization and return the full evaluation log and the pymoo result.
 
         Parameters
@@ -937,6 +937,9 @@ class ModelTemplate():
         kpi : list, optional
             Additional parameter names to record in the log alongside the
             objectives.
+        seed : int, optional
+            Seed of the random numbers of the algorithm, for a reproducible
+            optimization.
 
         Returns
         -------
@@ -963,5 +966,6 @@ class ModelTemplate():
             problem=problem,
             algorithm=algorithm,
             termination=termination,
+            seed=seed,
         )
         return pd.DataFrame(problem.log), result

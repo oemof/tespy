@@ -188,6 +188,7 @@ log, result = plant.optimize(
     objective=["efficiency"],
     minimize_flags=[False],
     kpi=["hpt power", "hpt pressure ratio"],
+    seed=42,
 )
 # %%[sec_6]
 print(log)

@@ -60,17 +60,6 @@ def _lines():
     )
 
 
-def _bars():
-    return PlotDescription(
-        kind="component_values",
-        x_axis=Axis("power", "kW"),
-        y_axis=Axis("component", categories=["compressor", "pump", "fan"]),
-        series=[
-            Series("turbomachinery", x=[10.0, 1.0, 0.5], y=["compressor", "pump", "fan"], kind="bar", slot=0),
-        ],
-    )
-
-
 def _heatmap():
     return PlotDescription(
         kind="operating_map",
@@ -132,13 +121,6 @@ def test_matplotlib_log_axis():
     assert draw_matplotlib(description).get_yscale() == "log"
 
 
-def test_matplotlib_bars_follow_category_order():
-    ax = draw_matplotlib(_bars())
-    labels = [t.get_text() for t in ax.get_yticklabels()]
-    assert labels == ["compressor", "pump", "fan"]
-    assert len(ax.patches) >= 3
-
-
 def test_matplotlib_heatmap_with_colorbar():
     ax = draw_matplotlib(_heatmap())
     assert any(isinstance(c, QuadMesh) for c in ax.collections)
@@ -188,12 +170,6 @@ def test_plotly_log_axis():
     description = _lines()
     description.y_axis.scale = "log"
     assert draw_plotly(description).layout.yaxis.type == "log"
-
-
-def test_plotly_bars():
-    trace = draw_plotly(_bars()).data[0]
-    assert trace.type == "bar"
-    assert trace.orientation == "h"
 
 
 def test_plotly_heatmap_uses_style_colorscale():

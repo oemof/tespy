@@ -96,13 +96,6 @@ def corner_loads(description):
                 for j, value in enumerate(row) if value
             ]
             continue
-        if series.kind == "bar":
-            categories = description.y_axis.categories or y
-            points += [
-                (value, len(categories) - 1 - categories.index(label))
-                for value, label in zip(x, y)
-            ] + [(0.0, len(categories) - 1 - categories.index(label)) for label in y]
-            continue
         steps = 8 if "line" in series.kind else 1
         for i in range(len(x)):
             points.append((x[i], y[i]))
@@ -139,7 +132,7 @@ def _fractions(points, x_axis, y_axis):
             values = [math.log10(v) if v and v > 0 else float("nan") for v in values]
         finite = [v for v in values if v is not None and math.isfinite(v)]
         low, high = (min(finite), max(finite)) if finite else (0.0, 1.0)
-        if axis.range is not None and not axis.categories:
+        if axis.range is not None:
             low, high = axis.range
             if axis.scale == "log":
                 low, high = math.log10(low), math.log10(high)
@@ -280,16 +273,6 @@ def style_matplotlib_axes(ax, style):
 
 def _draw_series_matplotlib(ax, series, label, style, description):
     label = label or "_nolegend_"
-    if series.kind == "bar":
-        color = series_color(series, style)
-        categories = description.y_axis.categories or list(series.y)
-        positions = [categories.index(c) for c in series.y]
-        ax.barh(
-            positions, series.x, color=color, label=label, height=0.62,
-            hatch=style.hatch(series.slot) or None, edgecolor=style.surface,
-            linewidth=0
-        )
-        return
     if series.kind == "cells":
         from matplotlib.patches import FancyBboxPatch
 
@@ -338,11 +321,6 @@ def _legend_handle(series, style):
     if series.kind in ("heatmap", "contour"):
         return {"facecolor": style.colormap()(0.6), "linewidth": 0}
     color = series_color(series, style)
-    if series.kind == "bar":
-        return {
-            "facecolor": color, "hatch": style.hatch(series.slot) or None,
-            "edgecolor": style.surface, "linewidth": 0
-        }
     kwargs = {"color": color, "linestyle": DASHES[series.dash or style.dash(series.slot)]}
     if series.kind in ("markers", "line+markers"):
         kwargs.update({
@@ -371,11 +349,6 @@ def _set_axes_matplotlib(ax, description, style_font_size):
                 range(len(axis.tick_labels)), axis.tick_labels,
                 rotation=rotation, fontsize=small
             )
-    categories = description.y_axis.categories
-    if categories:
-        ax.set_yticks(range(len(categories)), categories)
-        ax.set_ylim(len(categories) - 0.5, -0.5)
-        ax.grid(False, axis="y")
 
 
 def _draw_annotation_matplotlib(ax, annotation, style):
@@ -585,8 +558,6 @@ def _hovertemplate(series, description):
         for i, key in enumerate(series.fields):
             unit = series.units.get(key) or ""
             lines.append(f"{key} = %{{customdata[{i}]:.4g}} {unit}".rstrip())
-    elif series.kind == "bar":
-        lines.append(f"%{{y}}: %{{x:.4g}} {description.x_axis.unit or ''}".rstrip())
     elif series.kind == "cells":
         lines = ["%{text}"]
     elif series.kind in ("heatmap", "contour"):
@@ -625,12 +596,6 @@ def _plotly_trace(series, label, style, description):
         "meta": {"reference": series.reference, "role": series.role},
         "hovertemplate": _hovertemplate(series, description),
     }
-    if series.kind == "bar":
-        return go.Bar(
-            x=series.x, y=series.y, orientation="h",
-            marker={"color": series_color(series, style), "line": {"width": 0}},
-            customdata=_customdata(series), **common
-        )
     if series.kind == "cells":
         # the cells are drawn as rounded shapes, see _cell_paths: a heat
         # map has no rounded cells. This invisible one shows the hover text
@@ -852,11 +817,6 @@ def _axis_settings(axis):
             "showticklabels": len(axis.tick_labels) <= MAX_TICK_LABELS,
             "tickfont": {"size": 9},
         }
-    if axis.categories:
-        settings.update({
-            "type": "category", "categoryorder": "array",
-            "categoryarray": list(axis.categories), "autorange": "reversed"
-        })
     return settings
 
 

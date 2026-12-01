@@ -27,7 +27,7 @@ FORMAT = "tespy-plot"
 FORMAT_VERSION = 0
 
 SERIES_KINDS = (
-    "line", "markers", "line+markers", "bar", "heatmap", "contour", "cells"
+    "line", "markers", "line+markers", "heatmap", "contour", "cells"
 )
 SERIES_ROLES = (
     "category", "hot", "cold", "cycle", "reference", "invalid", "scale"
@@ -90,9 +90,6 @@ class Axis:
     range : list, optional
         Lower and upper limit, chosen by the renderer if not given.
 
-    categories : list, optional
-        Category names in display order for bar plots.
-
     quantity : str, optional
         Short name of the quantity, e.g. :code:`"T"`.
 
@@ -105,7 +102,6 @@ class Axis:
     unit: str = None
     scale: str = "linear"
     range: list = None
-    categories: list = None
     quantity: str = None
     tick_labels: list = None
 
@@ -131,8 +127,7 @@ class Series:
         Name in the legend and the hover box.
 
     x, y : list
-        Values of the points, category names on the category axis of bar
-        plots.
+        Values of the points.
 
     kind : str
         How the series is drawn, one of :py:data:`SERIES_KINDS`.

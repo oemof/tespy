@@ -102,9 +102,6 @@ class Style:
     dashes : tuple
         Dash per category slot, see :py:data:`DASHES`.
 
-    hatches : tuple
-        matplotlib hatch per category slot for filled areas.
-
     font_family : tuple
         Fonts in order of preference.
 
@@ -143,7 +140,6 @@ class Style:
         "circle", "square", "diamond", "triangle-up", "triangle-down", "cross"
     )
     dashes: tuple = ("solid",)
-    hatches: tuple = ("",)
     font_family: tuple = ("DejaVu Sans", "Arial", "Helvetica", "sans-serif")
     font_size: float = 9.0
     logo: str = "light"
@@ -174,8 +170,7 @@ class Style:
                 )
                 raise ValueError(msg)
             object.__setattr__(self, role, values)
-        for role in ("hatches", "font_family"):
-            object.__setattr__(self, role, tuple(getattr(self, role)) or ("",))
+        object.__setattr__(self, "font_family", tuple(self.font_family) or ("",))
         if self.logo not in ("light", "dark"):
             msg = f"Style {self.name}: logo is 'light' or 'dark'."
             raise ValueError(msg)
@@ -195,10 +190,6 @@ class Style:
     def dash(self, slot):
         """Dash name of a slot."""
         return self.dashes[slot % len(self.dashes)]
-
-    def hatch(self, slot):
-        """matplotlib hatch of a slot."""
-        return self.hatches[slot % len(self.hatches)]
 
     def to_dict(self):
         """The style as plain data, e.g. for a TOML or JSON file."""
@@ -294,7 +285,6 @@ class Style:
             "legend.frameon": False,
             "legend.fontsize": self.font_size * 0.9,
             "legend.labelcolor": self.ink_secondary,
-            "hatch.color": self.surface,
         }
 
 
@@ -364,7 +354,6 @@ TESPY_PAPER = Style(
     diverging=("#1f567d", "#8fa9bf", "#f1f1f1", "#a3a3a3", "#252525"),
     isolines=None,
     dashes=("solid", "dash", "dashdot", "dot"),
-    hatches=("", "////", "....", "xxxx"),
     font_family=(
         "DejaVu Serif", "Times New Roman", "Liberation Serif", "serif"
     ),

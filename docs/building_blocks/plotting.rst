@@ -327,7 +327,7 @@ TESPy ships three styles:
 - :code:`"tespy"` - the default for light backgrounds,
 - :code:`"tespy-dark"` - the same colors stepped for dark backgrounds,
 - :code:`"tespy-paper"` - black, gray and one blue, where dashes, markers
-  and hatches tell series apart, e.g. for printing.
+  tell series apart, e.g. for printing.
 
 .. figure:: /_static/images/modules/plotting/logph_paper.png
     :align: center

@@ -2,6 +2,7 @@ import os
 import runpy
 import sys
 
+import matplotlib
 import pytest
 
 path = os.path.join(
@@ -29,9 +30,12 @@ class add_path():
 
 
 @pytest.mark.parametrize('script', scripts)
-def test_tutorial_execution(script):
+def test_tutorial_execution(script, tmp_path, monkeypatch):
+    # the outputs of the tutorial go to a temporary folder, its plot style
+    # does not leak into other tests
+    monkeypatch.chdir(tmp_path)
     try:
-        with add_path(path):
+        with add_path(path), matplotlib.rc_context():
             runpy.run_path(script)
     except ModuleNotFoundError:
         pytest.skip("Test skipped due to missing dependency.")

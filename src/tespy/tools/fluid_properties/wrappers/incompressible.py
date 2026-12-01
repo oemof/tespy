@@ -10,6 +10,8 @@ tespy/tools/fluid_properties/wrappers/incompressible.py
 
 SPDX-License-Identifier: MIT
 """
+import warnings
+
 import numpy as np
 
 from tespy.tools.fluid_properties.helpers import fit_incompressible_linear
@@ -168,6 +170,13 @@ class IncompressibleFluidWrapper(FluidPropertyWrapper):
         self._T_crit = None
 
     def get_fitting_report(self):
+        msg = (
+            "get_fitting_report is deprecated and will be removed in version "
+            "0.14, use tespy.plotting.plot_fitting_report or "
+            "tespy.plotting.plot_fitting_report_plotly instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
         import matplotlib.pyplot as plt
 
         def plot_property(ax, temperature, measurements, evaluation):

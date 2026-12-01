@@ -4,13 +4,21 @@ from pathlib import Path
 import CoolProp.CoolProp as CP
 import numpy as np
 
+from tespy.components import Compressor
+from tespy.components import CycleCloser
 from tespy.components import HeatExchanger
 from tespy.components import SectionedHeatExchanger
+from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
 from tespy.components import Source
+from tespy.components import Valve
 from tespy.connections import Connection
 from tespy.networks import Network
+from tespy.plotting import plot_characteristic
+from tespy.plotting import plot_property_diagram
 from tespy.plotting import plot_QT_diagram
+from tespy.tools.characteristics import CharMap
+from tespy.tools.characteristics import load_default_char
 
 from . import job
 from .common import new_figure
@@ -22,21 +30,35 @@ TEMPLATES = Path(__file__).parent / "templates"
 
 @job("fluid_property_backends")
 def fluid_property_backends(style):
-    """Saturation dome of propane from two equations of state."""
-    fig, ax = new_figure()
-    for (back_end, linestyle), slot in zip((("HEOS", "-"), ("PR", "--")), (0, 1)):
-        state = CP.AbstractState(back_end, "Propane")
-        temperatures = np.linspace(200, state.T_critical() - 0.5, 80)
-        dome = {0: [], 1: []}
-        for T in temperatures:
-            for quality in dome:
-                state.update(CP.QT_INPUTS, quality, T)
-                dome[quality].append(state.smass())
-        s = dome[0] + dome[1][::-1]
-        T = list(temperatures) + list(temperatures[::-1])
-        ax.plot(s, T, color=style.color(slot), linestyle=linestyle)
-    ax.grid(False)
-    return {"thumbnails/extend/fluid_property_backends": thumbnail(fig)}
+    """Property diagram of an R290 heat pump drawn by CoolPlot."""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="°C", pressure="bar")
+    closer, compressor = CycleCloser("cycle closer"), Compressor("compressor")
+    condenser, valve = SimpleHeatExchanger("condenser"), Valve("valve")
+    evaporator = SimpleHeatExchanger("evaporator")
+    c1 = Connection(closer, "out1", evaporator, "in1", label="1")
+    c2 = Connection(evaporator, "out1", compressor, "in1", label="2")
+    c3 = Connection(compressor, "out1", condenser, "in1", label="3")
+    c4 = Connection(condenser, "out1", valve, "in1", label="4")
+    c5 = Connection(valve, "out1", closer, "in1", label="5")
+    nw.add_conns(c1, c2, c3, c4, c5)
+    c2.set_attr(fluid={"R290": 1}, T_dew=0, td_dew=5, m=1)
+    c4.set_attr(T_bubble=50, td_bubble=3)
+    compressor.set_attr(eta_s=0.75)
+    evaporator.set_attr(dp=0)
+    condenser.set_attr(dp=0)
+    nw.solve("design")
+    nw.assert_convergence()
+    ax = plot_property_diagram(nw, "1", "ph", logo=False, title="")
+    return {"thumbnails/extend/fluid_property_backends": thumbnail(ax.figure)}
+
+
+@job("characteristics")
+def characteristics(style):
+    """Default pressure ratio map of the turbo compressor."""
+    compressor_map = load_default_char("TurboCompressor", "char_map_pr", "DEFAULT", CharMap)
+    ax = plot_characteristic(compressor_map, logo=False, title="")
+    return {"thumbnails/extend/characteristics": thumbnail(ax.figure)}
 
 
 def _steam_condenser(heat_exchanger):
@@ -110,7 +132,7 @@ def co2_cycle(style):
     ax.plot(sweep["gas_cooler_pressure_bar"], sweep["COP"], color=style.muted)
     ax.scatter(
         log["gas_cooler_pressure_bar"], log["COP"],
-        c=log["receiver_pressure_bar"], cmap=style.colormap()
+        c=log["receiver_pressure_bar"], cmap=style.colormap("scale")
     )
     ax.plot(
         best["gas_cooler_pressure_bar"], best["COP"], "*", color=style.hot,

@@ -100,11 +100,11 @@ def optimization(style):
     fig, ax = new_figure()
     ax.scatter(
         data["extraction pressure 1"], data["extraction pressure 2"],
-        c=data["efficiency"], cmap=style.colormap()
+        c=data["efficiency"], cmap=style.colormap("scale")
     )
     ax.scatter(
         best["extraction pressure 1"], best["extraction pressure 2"],
-        color=style.hot, marker="x", s=80
+        color=style.hot, marker="x", s=150, linewidths=3
     )
     return {
         "tutorials/optimization/optimization_result": "optimization_result.svg",

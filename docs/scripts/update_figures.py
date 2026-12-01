@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -43,6 +44,16 @@ from tespy.plotting import set_defaults  # noqa: E402
 IMAGES = DOCS / "_static" / "images"
 #: Style and file name suffix of the two variants of every figure.
 VARIANTS = {"tespy": "", "tespy-dark": "_darkmode"}
+
+
+def _stable_ids(path):
+    """Number the clip path ids in the order they appear: matplotlib derives
+    some of them from object ids, which change with every run."""
+    text = path.read_text(encoding="utf-8")
+    ids = dict.fromkeys(re.findall(r'id="(p[0-9a-f]{10})"', text))
+    for number, old in enumerate(ids):
+        text = text.replace(old, f"clip{number}")
+    path.write_text(text, encoding="utf-8")
 
 
 @contextlib.contextmanager
@@ -76,7 +87,9 @@ def render(name, verbose=False):
                 if isinstance(figure, (str, Path)):
                     shutil.copyfile(figure, path)
                 else:
-                    figure.savefig(path)
+                    # the figure decides its background, e.g. none for thumbnails
+                    figure.savefig(path, facecolor=figure.get_facecolor())
+                _stable_ids(path)
                 written.append(path)
             plt.close("all")
         reset_defaults()

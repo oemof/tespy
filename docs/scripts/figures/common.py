@@ -48,8 +48,8 @@ def run_notebook(notebook):
 
 
 def thumbnail(figure):
-    """Turn a figure into a thumbnail: no text, no ticks, no logo and no
-    color bar, in the size of the thumbnails."""
+    """Turn a figure into a thumbnail: only the data, without axes, text,
+    logo, color bar and background, in the size of the thumbnails."""
     for ax in list(figure.axes):
         if ax.get_label() == "<colorbar>":
             figure.delaxes(ax)
@@ -67,9 +67,11 @@ def thumbnail(figure):
             ax.get_legend().remove()
         for artist in list(ax.texts) + ax.findobj(AnchoredOffsetbox):
             artist.remove()
+        ax.set_axis_off()
     figure.suptitle("")
     for legend in list(figure.legends):
         legend.remove()
+    figure.set_facecolor("none")
     figure.set_size_inches(*THUMBNAIL_SIZE)
     return figure
 

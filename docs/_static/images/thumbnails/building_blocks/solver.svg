@@ -1,7 +1,2815 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160mm" height="120mm">
-<rect x="4.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="36.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="68.8" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="4.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="31.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="41.8" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="58.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="31.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="41.8" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="63.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="14.8" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="14.8" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="9.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="14.8" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="20.2" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="41.8" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="47.2" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="4.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="41.8" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="47.2" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="63.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="9.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="25.6" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="31.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="47.2" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="25.6" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="52.6" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="63.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="68.8" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="25.6" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="63.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="31.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="41.8" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="63.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="4.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="9.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="14.8" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="20.2" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="25.6" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="31.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="36.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="41.8" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="47.2" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="52.6" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="58.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="63.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="68.8" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/>
-<rect x="86.6" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="92.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="97.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="102.8" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="25.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="92.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="102.8" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="30.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="97.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#ec6707"/><rect x="102.8" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="36.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="108.2" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="41.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="97.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="102.8" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="113.6" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="46.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="102.8" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="119.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="52.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="108.2" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="124.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="57.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="92.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="97.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="124.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="129.8" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="63.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="97.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="113.6" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="124.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="135.2" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="68.5" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="92.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="113.6" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="119.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="124.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="140.6" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="73.9" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="119.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="124.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="146.0" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="79.3" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="108.2" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="124.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="135.2" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="140.6" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="146.0" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#000000"/><rect x="151.4" y="84.7" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="86.6" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="92.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="97.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="102.8" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="108.2" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="113.6" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="119.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="124.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="129.8" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="135.2" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#9c9c9c"/><rect x="140.6" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="146.0" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#e2e2e2"/><rect x="151.4" y="90.1" width="4.6" height="4.6" rx="0.9" fill="#000000"/>
-<path d="M 74.9 60.0 L 80.6 60.0" stroke="#000000" stroke-width="2" fill="none"/>
-<path d="M 85.1 60.0 L 79.6 56.6 L 79.6 63.4 Z" fill="#000000"/>
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="288pt" height="216pt" viewBox="0 0 288 216" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>1970-01-01T00:00:00+00:00</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 216 
+L 288 216 
+L 288 0 
+L 0 0 
+L 0 216 
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 0 172.8 
+L 129.6 172.8 
+L 129.6 43.2 
+L 0 43.2 
+L 0 172.8 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1"/>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2"/>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3"/>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4"/>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5"/>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6"/>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_7"/>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_8"/>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_9"/>
+    </g>
+    <g id="xtick_10">
+     <g id="line2d_10"/>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_11"/>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_12"/>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_13"/>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_14"/>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_15"/>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_16"/>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_17"/>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_18"/>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_19"/>
+    </g>
+    <g id="ytick_10">
+     <g id="line2d_20"/>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 4.383529 45.423529 
+L 10.863529 45.423529 
+Q 13.023529 45.423529 13.023529 47.583529 
+L 13.023529 54.063529 
+Q 13.023529 56.223529 10.863529 56.223529 
+L 4.383529 56.223529 
+Q 2.223529 56.223529 2.223529 54.063529 
+L 2.223529 47.583529 
+Q 2.223529 45.423529 4.383529 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 17.089412 45.423529 
+L 23.569412 45.423529 
+Q 25.729412 45.423529 25.729412 47.583529 
+L 25.729412 54.063529 
+Q 25.729412 56.223529 23.569412 56.223529 
+L 17.089412 56.223529 
+Q 14.929412 56.223529 14.929412 54.063529 
+L 14.929412 47.583529 
+Q 14.929412 45.423529 17.089412 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 29.795294 45.423529 
+L 36.275294 45.423529 
+Q 38.435294 45.423529 38.435294 47.583529 
+L 38.435294 54.063529 
+Q 38.435294 56.223529 36.275294 56.223529 
+L 29.795294 56.223529 
+Q 27.635294 56.223529 27.635294 54.063529 
+L 27.635294 47.583529 
+Q 27.635294 45.423529 29.795294 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 42.501176 45.423529 
+L 48.981176 45.423529 
+Q 51.141176 45.423529 51.141176 47.583529 
+L 51.141176 54.063529 
+Q 51.141176 56.223529 48.981176 56.223529 
+L 42.501176 56.223529 
+Q 40.341176 56.223529 40.341176 54.063529 
+L 40.341176 47.583529 
+Q 40.341176 45.423529 42.501176 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 55.207059 45.423529 
+L 61.687059 45.423529 
+Q 63.847059 45.423529 63.847059 47.583529 
+L 63.847059 54.063529 
+Q 63.847059 56.223529 61.687059 56.223529 
+L 55.207059 56.223529 
+Q 53.047059 56.223529 53.047059 54.063529 
+L 53.047059 47.583529 
+Q 53.047059 45.423529 55.207059 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 67.912941 45.423529 
+L 74.392941 45.423529 
+Q 76.552941 45.423529 76.552941 47.583529 
+L 76.552941 54.063529 
+Q 76.552941 56.223529 74.392941 56.223529 
+L 67.912941 56.223529 
+Q 65.752941 56.223529 65.752941 54.063529 
+L 65.752941 47.583529 
+Q 65.752941 45.423529 67.912941 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 80.618824 45.423529 
+L 87.098824 45.423529 
+Q 89.258824 45.423529 89.258824 47.583529 
+L 89.258824 54.063529 
+Q 89.258824 56.223529 87.098824 56.223529 
+L 80.618824 56.223529 
+Q 78.458824 56.223529 78.458824 54.063529 
+L 78.458824 47.583529 
+Q 78.458824 45.423529 80.618824 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 93.324706 45.423529 
+L 99.804706 45.423529 
+Q 101.964706 45.423529 101.964706 47.583529 
+L 101.964706 54.063529 
+Q 101.964706 56.223529 99.804706 56.223529 
+L 93.324706 56.223529 
+Q 91.164706 56.223529 91.164706 54.063529 
+L 91.164706 47.583529 
+Q 91.164706 45.423529 93.324706 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 106.030588 45.423529 
+L 112.510588 45.423529 
+Q 114.670588 45.423529 114.670588 47.583529 
+L 114.670588 54.063529 
+Q 114.670588 56.223529 112.510588 56.223529 
+L 106.030588 56.223529 
+Q 103.870588 56.223529 103.870588 54.063529 
+L 103.870588 47.583529 
+Q 103.870588 45.423529 106.030588 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 118.736471 45.423529 
+L 125.216471 45.423529 
+Q 127.376471 45.423529 127.376471 47.583529 
+L 127.376471 54.063529 
+Q 127.376471 56.223529 125.216471 56.223529 
+L 118.736471 56.223529 
+Q 116.576471 56.223529 116.576471 54.063529 
+L 116.576471 47.583529 
+Q 116.576471 45.423529 118.736471 45.423529 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_13">
+    <path d="M 4.383529 58.129412 
+L 10.863529 58.129412 
+Q 13.023529 58.129412 13.023529 60.289412 
+L 13.023529 66.769412 
+Q 13.023529 68.929412 10.863529 68.929412 
+L 4.383529 68.929412 
+Q 2.223529 68.929412 2.223529 66.769412 
+L 2.223529 60.289412 
+Q 2.223529 58.129412 4.383529 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_14">
+    <path d="M 17.089412 58.129412 
+L 23.569412 58.129412 
+Q 25.729412 58.129412 25.729412 60.289412 
+L 25.729412 66.769412 
+Q 25.729412 68.929412 23.569412 68.929412 
+L 17.089412 68.929412 
+Q 14.929412 68.929412 14.929412 66.769412 
+L 14.929412 60.289412 
+Q 14.929412 58.129412 17.089412 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_15">
+    <path d="M 29.795294 58.129412 
+L 36.275294 58.129412 
+Q 38.435294 58.129412 38.435294 60.289412 
+L 38.435294 66.769412 
+Q 38.435294 68.929412 36.275294 68.929412 
+L 29.795294 68.929412 
+Q 27.635294 68.929412 27.635294 66.769412 
+L 27.635294 60.289412 
+Q 27.635294 58.129412 29.795294 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_16">
+    <path d="M 42.501176 58.129412 
+L 48.981176 58.129412 
+Q 51.141176 58.129412 51.141176 60.289412 
+L 51.141176 66.769412 
+Q 51.141176 68.929412 48.981176 68.929412 
+L 42.501176 68.929412 
+Q 40.341176 68.929412 40.341176 66.769412 
+L 40.341176 60.289412 
+Q 40.341176 58.129412 42.501176 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_17">
+    <path d="M 55.207059 58.129412 
+L 61.687059 58.129412 
+Q 63.847059 58.129412 63.847059 60.289412 
+L 63.847059 66.769412 
+Q 63.847059 68.929412 61.687059 68.929412 
+L 55.207059 68.929412 
+Q 53.047059 68.929412 53.047059 66.769412 
+L 53.047059 60.289412 
+Q 53.047059 58.129412 55.207059 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_18">
+    <path d="M 67.912941 58.129412 
+L 74.392941 58.129412 
+Q 76.552941 58.129412 76.552941 60.289412 
+L 76.552941 66.769412 
+Q 76.552941 68.929412 74.392941 68.929412 
+L 67.912941 68.929412 
+Q 65.752941 68.929412 65.752941 66.769412 
+L 65.752941 60.289412 
+Q 65.752941 58.129412 67.912941 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_19">
+    <path d="M 80.618824 58.129412 
+L 87.098824 58.129412 
+Q 89.258824 58.129412 89.258824 60.289412 
+L 89.258824 66.769412 
+Q 89.258824 68.929412 87.098824 68.929412 
+L 80.618824 68.929412 
+Q 78.458824 68.929412 78.458824 66.769412 
+L 78.458824 60.289412 
+Q 78.458824 58.129412 80.618824 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_20">
+    <path d="M 93.324706 58.129412 
+L 99.804706 58.129412 
+Q 101.964706 58.129412 101.964706 60.289412 
+L 101.964706 66.769412 
+Q 101.964706 68.929412 99.804706 68.929412 
+L 93.324706 68.929412 
+Q 91.164706 68.929412 91.164706 66.769412 
+L 91.164706 60.289412 
+Q 91.164706 58.129412 93.324706 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_21">
+    <path d="M 106.030588 58.129412 
+L 112.510588 58.129412 
+Q 114.670588 58.129412 114.670588 60.289412 
+L 114.670588 66.769412 
+Q 114.670588 68.929412 112.510588 68.929412 
+L 106.030588 68.929412 
+Q 103.870588 68.929412 103.870588 66.769412 
+L 103.870588 60.289412 
+Q 103.870588 58.129412 106.030588 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_22">
+    <path d="M 118.736471 58.129412 
+L 125.216471 58.129412 
+Q 127.376471 58.129412 127.376471 60.289412 
+L 127.376471 66.769412 
+Q 127.376471 68.929412 125.216471 68.929412 
+L 118.736471 68.929412 
+Q 116.576471 68.929412 116.576471 66.769412 
+L 116.576471 60.289412 
+Q 116.576471 58.129412 118.736471 58.129412 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_23">
+    <path d="M 4.383529 70.835294 
+L 10.863529 70.835294 
+Q 13.023529 70.835294 13.023529 72.995294 
+L 13.023529 79.475294 
+Q 13.023529 81.635294 10.863529 81.635294 
+L 4.383529 81.635294 
+Q 2.223529 81.635294 2.223529 79.475294 
+L 2.223529 72.995294 
+Q 2.223529 70.835294 4.383529 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_24">
+    <path d="M 17.089412 70.835294 
+L 23.569412 70.835294 
+Q 25.729412 70.835294 25.729412 72.995294 
+L 25.729412 79.475294 
+Q 25.729412 81.635294 23.569412 81.635294 
+L 17.089412 81.635294 
+Q 14.929412 81.635294 14.929412 79.475294 
+L 14.929412 72.995294 
+Q 14.929412 70.835294 17.089412 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_25">
+    <path d="M 29.795294 70.835294 
+L 36.275294 70.835294 
+Q 38.435294 70.835294 38.435294 72.995294 
+L 38.435294 79.475294 
+Q 38.435294 81.635294 36.275294 81.635294 
+L 29.795294 81.635294 
+Q 27.635294 81.635294 27.635294 79.475294 
+L 27.635294 72.995294 
+Q 27.635294 70.835294 29.795294 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_26">
+    <path d="M 42.501176 70.835294 
+L 48.981176 70.835294 
+Q 51.141176 70.835294 51.141176 72.995294 
+L 51.141176 79.475294 
+Q 51.141176 81.635294 48.981176 81.635294 
+L 42.501176 81.635294 
+Q 40.341176 81.635294 40.341176 79.475294 
+L 40.341176 72.995294 
+Q 40.341176 70.835294 42.501176 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_27">
+    <path d="M 55.207059 70.835294 
+L 61.687059 70.835294 
+Q 63.847059 70.835294 63.847059 72.995294 
+L 63.847059 79.475294 
+Q 63.847059 81.635294 61.687059 81.635294 
+L 55.207059 81.635294 
+Q 53.047059 81.635294 53.047059 79.475294 
+L 53.047059 72.995294 
+Q 53.047059 70.835294 55.207059 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_28">
+    <path d="M 67.912941 70.835294 
+L 74.392941 70.835294 
+Q 76.552941 70.835294 76.552941 72.995294 
+L 76.552941 79.475294 
+Q 76.552941 81.635294 74.392941 81.635294 
+L 67.912941 81.635294 
+Q 65.752941 81.635294 65.752941 79.475294 
+L 65.752941 72.995294 
+Q 65.752941 70.835294 67.912941 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_29">
+    <path d="M 80.618824 70.835294 
+L 87.098824 70.835294 
+Q 89.258824 70.835294 89.258824 72.995294 
+L 89.258824 79.475294 
+Q 89.258824 81.635294 87.098824 81.635294 
+L 80.618824 81.635294 
+Q 78.458824 81.635294 78.458824 79.475294 
+L 78.458824 72.995294 
+Q 78.458824 70.835294 80.618824 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_30">
+    <path d="M 93.324706 70.835294 
+L 99.804706 70.835294 
+Q 101.964706 70.835294 101.964706 72.995294 
+L 101.964706 79.475294 
+Q 101.964706 81.635294 99.804706 81.635294 
+L 93.324706 81.635294 
+Q 91.164706 81.635294 91.164706 79.475294 
+L 91.164706 72.995294 
+Q 91.164706 70.835294 93.324706 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_31">
+    <path d="M 106.030588 70.835294 
+L 112.510588 70.835294 
+Q 114.670588 70.835294 114.670588 72.995294 
+L 114.670588 79.475294 
+Q 114.670588 81.635294 112.510588 81.635294 
+L 106.030588 81.635294 
+Q 103.870588 81.635294 103.870588 79.475294 
+L 103.870588 72.995294 
+Q 103.870588 70.835294 106.030588 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_32">
+    <path d="M 118.736471 70.835294 
+L 125.216471 70.835294 
+Q 127.376471 70.835294 127.376471 72.995294 
+L 127.376471 79.475294 
+Q 127.376471 81.635294 125.216471 81.635294 
+L 118.736471 81.635294 
+Q 116.576471 81.635294 116.576471 79.475294 
+L 116.576471 72.995294 
+Q 116.576471 70.835294 118.736471 70.835294 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_33">
+    <path d="M 4.383529 83.541176 
+L 10.863529 83.541176 
+Q 13.023529 83.541176 13.023529 85.701176 
+L 13.023529 92.181176 
+Q 13.023529 94.341176 10.863529 94.341176 
+L 4.383529 94.341176 
+Q 2.223529 94.341176 2.223529 92.181176 
+L 2.223529 85.701176 
+Q 2.223529 83.541176 4.383529 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_34">
+    <path d="M 17.089412 83.541176 
+L 23.569412 83.541176 
+Q 25.729412 83.541176 25.729412 85.701176 
+L 25.729412 92.181176 
+Q 25.729412 94.341176 23.569412 94.341176 
+L 17.089412 94.341176 
+Q 14.929412 94.341176 14.929412 92.181176 
+L 14.929412 85.701176 
+Q 14.929412 83.541176 17.089412 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_35">
+    <path d="M 29.795294 83.541176 
+L 36.275294 83.541176 
+Q 38.435294 83.541176 38.435294 85.701176 
+L 38.435294 92.181176 
+Q 38.435294 94.341176 36.275294 94.341176 
+L 29.795294 94.341176 
+Q 27.635294 94.341176 27.635294 92.181176 
+L 27.635294 85.701176 
+Q 27.635294 83.541176 29.795294 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_36">
+    <path d="M 42.501176 83.541176 
+L 48.981176 83.541176 
+Q 51.141176 83.541176 51.141176 85.701176 
+L 51.141176 92.181176 
+Q 51.141176 94.341176 48.981176 94.341176 
+L 42.501176 94.341176 
+Q 40.341176 94.341176 40.341176 92.181176 
+L 40.341176 85.701176 
+Q 40.341176 83.541176 42.501176 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_37">
+    <path d="M 55.207059 83.541176 
+L 61.687059 83.541176 
+Q 63.847059 83.541176 63.847059 85.701176 
+L 63.847059 92.181176 
+Q 63.847059 94.341176 61.687059 94.341176 
+L 55.207059 94.341176 
+Q 53.047059 94.341176 53.047059 92.181176 
+L 53.047059 85.701176 
+Q 53.047059 83.541176 55.207059 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_38">
+    <path d="M 67.912941 83.541176 
+L 74.392941 83.541176 
+Q 76.552941 83.541176 76.552941 85.701176 
+L 76.552941 92.181176 
+Q 76.552941 94.341176 74.392941 94.341176 
+L 67.912941 94.341176 
+Q 65.752941 94.341176 65.752941 92.181176 
+L 65.752941 85.701176 
+Q 65.752941 83.541176 67.912941 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_39">
+    <path d="M 80.618824 83.541176 
+L 87.098824 83.541176 
+Q 89.258824 83.541176 89.258824 85.701176 
+L 89.258824 92.181176 
+Q 89.258824 94.341176 87.098824 94.341176 
+L 80.618824 94.341176 
+Q 78.458824 94.341176 78.458824 92.181176 
+L 78.458824 85.701176 
+Q 78.458824 83.541176 80.618824 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_40">
+    <path d="M 93.324706 83.541176 
+L 99.804706 83.541176 
+Q 101.964706 83.541176 101.964706 85.701176 
+L 101.964706 92.181176 
+Q 101.964706 94.341176 99.804706 94.341176 
+L 93.324706 94.341176 
+Q 91.164706 94.341176 91.164706 92.181176 
+L 91.164706 85.701176 
+Q 91.164706 83.541176 93.324706 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_41">
+    <path d="M 106.030588 83.541176 
+L 112.510588 83.541176 
+Q 114.670588 83.541176 114.670588 85.701176 
+L 114.670588 92.181176 
+Q 114.670588 94.341176 112.510588 94.341176 
+L 106.030588 94.341176 
+Q 103.870588 94.341176 103.870588 92.181176 
+L 103.870588 85.701176 
+Q 103.870588 83.541176 106.030588 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_42">
+    <path d="M 118.736471 83.541176 
+L 125.216471 83.541176 
+Q 127.376471 83.541176 127.376471 85.701176 
+L 127.376471 92.181176 
+Q 127.376471 94.341176 125.216471 94.341176 
+L 118.736471 94.341176 
+Q 116.576471 94.341176 116.576471 92.181176 
+L 116.576471 85.701176 
+Q 116.576471 83.541176 118.736471 83.541176 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_43">
+    <path d="M 4.383529 96.247059 
+L 10.863529 96.247059 
+Q 13.023529 96.247059 13.023529 98.407059 
+L 13.023529 104.887059 
+Q 13.023529 107.047059 10.863529 107.047059 
+L 4.383529 107.047059 
+Q 2.223529 107.047059 2.223529 104.887059 
+L 2.223529 98.407059 
+Q 2.223529 96.247059 4.383529 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_44">
+    <path d="M 17.089412 96.247059 
+L 23.569412 96.247059 
+Q 25.729412 96.247059 25.729412 98.407059 
+L 25.729412 104.887059 
+Q 25.729412 107.047059 23.569412 107.047059 
+L 17.089412 107.047059 
+Q 14.929412 107.047059 14.929412 104.887059 
+L 14.929412 98.407059 
+Q 14.929412 96.247059 17.089412 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_45">
+    <path d="M 29.795294 96.247059 
+L 36.275294 96.247059 
+Q 38.435294 96.247059 38.435294 98.407059 
+L 38.435294 104.887059 
+Q 38.435294 107.047059 36.275294 107.047059 
+L 29.795294 107.047059 
+Q 27.635294 107.047059 27.635294 104.887059 
+L 27.635294 98.407059 
+Q 27.635294 96.247059 29.795294 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_46">
+    <path d="M 42.501176 96.247059 
+L 48.981176 96.247059 
+Q 51.141176 96.247059 51.141176 98.407059 
+L 51.141176 104.887059 
+Q 51.141176 107.047059 48.981176 107.047059 
+L 42.501176 107.047059 
+Q 40.341176 107.047059 40.341176 104.887059 
+L 40.341176 98.407059 
+Q 40.341176 96.247059 42.501176 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_47">
+    <path d="M 55.207059 96.247059 
+L 61.687059 96.247059 
+Q 63.847059 96.247059 63.847059 98.407059 
+L 63.847059 104.887059 
+Q 63.847059 107.047059 61.687059 107.047059 
+L 55.207059 107.047059 
+Q 53.047059 107.047059 53.047059 104.887059 
+L 53.047059 98.407059 
+Q 53.047059 96.247059 55.207059 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_48">
+    <path d="M 67.912941 96.247059 
+L 74.392941 96.247059 
+Q 76.552941 96.247059 76.552941 98.407059 
+L 76.552941 104.887059 
+Q 76.552941 107.047059 74.392941 107.047059 
+L 67.912941 107.047059 
+Q 65.752941 107.047059 65.752941 104.887059 
+L 65.752941 98.407059 
+Q 65.752941 96.247059 67.912941 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_49">
+    <path d="M 80.618824 96.247059 
+L 87.098824 96.247059 
+Q 89.258824 96.247059 89.258824 98.407059 
+L 89.258824 104.887059 
+Q 89.258824 107.047059 87.098824 107.047059 
+L 80.618824 107.047059 
+Q 78.458824 107.047059 78.458824 104.887059 
+L 78.458824 98.407059 
+Q 78.458824 96.247059 80.618824 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_50">
+    <path d="M 93.324706 96.247059 
+L 99.804706 96.247059 
+Q 101.964706 96.247059 101.964706 98.407059 
+L 101.964706 104.887059 
+Q 101.964706 107.047059 99.804706 107.047059 
+L 93.324706 107.047059 
+Q 91.164706 107.047059 91.164706 104.887059 
+L 91.164706 98.407059 
+Q 91.164706 96.247059 93.324706 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_51">
+    <path d="M 106.030588 96.247059 
+L 112.510588 96.247059 
+Q 114.670588 96.247059 114.670588 98.407059 
+L 114.670588 104.887059 
+Q 114.670588 107.047059 112.510588 107.047059 
+L 106.030588 107.047059 
+Q 103.870588 107.047059 103.870588 104.887059 
+L 103.870588 98.407059 
+Q 103.870588 96.247059 106.030588 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_52">
+    <path d="M 118.736471 96.247059 
+L 125.216471 96.247059 
+Q 127.376471 96.247059 127.376471 98.407059 
+L 127.376471 104.887059 
+Q 127.376471 107.047059 125.216471 107.047059 
+L 118.736471 107.047059 
+Q 116.576471 107.047059 116.576471 104.887059 
+L 116.576471 98.407059 
+Q 116.576471 96.247059 118.736471 96.247059 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_53">
+    <path d="M 4.383529 108.952941 
+L 10.863529 108.952941 
+Q 13.023529 108.952941 13.023529 111.112941 
+L 13.023529 117.592941 
+Q 13.023529 119.752941 10.863529 119.752941 
+L 4.383529 119.752941 
+Q 2.223529 119.752941 2.223529 117.592941 
+L 2.223529 111.112941 
+Q 2.223529 108.952941 4.383529 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_54">
+    <path d="M 17.089412 108.952941 
+L 23.569412 108.952941 
+Q 25.729412 108.952941 25.729412 111.112941 
+L 25.729412 117.592941 
+Q 25.729412 119.752941 23.569412 119.752941 
+L 17.089412 119.752941 
+Q 14.929412 119.752941 14.929412 117.592941 
+L 14.929412 111.112941 
+Q 14.929412 108.952941 17.089412 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_55">
+    <path d="M 29.795294 108.952941 
+L 36.275294 108.952941 
+Q 38.435294 108.952941 38.435294 111.112941 
+L 38.435294 117.592941 
+Q 38.435294 119.752941 36.275294 119.752941 
+L 29.795294 119.752941 
+Q 27.635294 119.752941 27.635294 117.592941 
+L 27.635294 111.112941 
+Q 27.635294 108.952941 29.795294 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_56">
+    <path d="M 42.501176 108.952941 
+L 48.981176 108.952941 
+Q 51.141176 108.952941 51.141176 111.112941 
+L 51.141176 117.592941 
+Q 51.141176 119.752941 48.981176 119.752941 
+L 42.501176 119.752941 
+Q 40.341176 119.752941 40.341176 117.592941 
+L 40.341176 111.112941 
+Q 40.341176 108.952941 42.501176 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_57">
+    <path d="M 55.207059 108.952941 
+L 61.687059 108.952941 
+Q 63.847059 108.952941 63.847059 111.112941 
+L 63.847059 117.592941 
+Q 63.847059 119.752941 61.687059 119.752941 
+L 55.207059 119.752941 
+Q 53.047059 119.752941 53.047059 117.592941 
+L 53.047059 111.112941 
+Q 53.047059 108.952941 55.207059 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_58">
+    <path d="M 67.912941 108.952941 
+L 74.392941 108.952941 
+Q 76.552941 108.952941 76.552941 111.112941 
+L 76.552941 117.592941 
+Q 76.552941 119.752941 74.392941 119.752941 
+L 67.912941 119.752941 
+Q 65.752941 119.752941 65.752941 117.592941 
+L 65.752941 111.112941 
+Q 65.752941 108.952941 67.912941 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_59">
+    <path d="M 80.618824 108.952941 
+L 87.098824 108.952941 
+Q 89.258824 108.952941 89.258824 111.112941 
+L 89.258824 117.592941 
+Q 89.258824 119.752941 87.098824 119.752941 
+L 80.618824 119.752941 
+Q 78.458824 119.752941 78.458824 117.592941 
+L 78.458824 111.112941 
+Q 78.458824 108.952941 80.618824 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_60">
+    <path d="M 93.324706 108.952941 
+L 99.804706 108.952941 
+Q 101.964706 108.952941 101.964706 111.112941 
+L 101.964706 117.592941 
+Q 101.964706 119.752941 99.804706 119.752941 
+L 93.324706 119.752941 
+Q 91.164706 119.752941 91.164706 117.592941 
+L 91.164706 111.112941 
+Q 91.164706 108.952941 93.324706 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_61">
+    <path d="M 106.030588 108.952941 
+L 112.510588 108.952941 
+Q 114.670588 108.952941 114.670588 111.112941 
+L 114.670588 117.592941 
+Q 114.670588 119.752941 112.510588 119.752941 
+L 106.030588 119.752941 
+Q 103.870588 119.752941 103.870588 117.592941 
+L 103.870588 111.112941 
+Q 103.870588 108.952941 106.030588 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_62">
+    <path d="M 118.736471 108.952941 
+L 125.216471 108.952941 
+Q 127.376471 108.952941 127.376471 111.112941 
+L 127.376471 117.592941 
+Q 127.376471 119.752941 125.216471 119.752941 
+L 118.736471 119.752941 
+Q 116.576471 119.752941 116.576471 117.592941 
+L 116.576471 111.112941 
+Q 116.576471 108.952941 118.736471 108.952941 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_63">
+    <path d="M 4.383529 121.658824 
+L 10.863529 121.658824 
+Q 13.023529 121.658824 13.023529 123.818824 
+L 13.023529 130.298824 
+Q 13.023529 132.458824 10.863529 132.458824 
+L 4.383529 132.458824 
+Q 2.223529 132.458824 2.223529 130.298824 
+L 2.223529 123.818824 
+Q 2.223529 121.658824 4.383529 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_64">
+    <path d="M 17.089412 121.658824 
+L 23.569412 121.658824 
+Q 25.729412 121.658824 25.729412 123.818824 
+L 25.729412 130.298824 
+Q 25.729412 132.458824 23.569412 132.458824 
+L 17.089412 132.458824 
+Q 14.929412 132.458824 14.929412 130.298824 
+L 14.929412 123.818824 
+Q 14.929412 121.658824 17.089412 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_65">
+    <path d="M 29.795294 121.658824 
+L 36.275294 121.658824 
+Q 38.435294 121.658824 38.435294 123.818824 
+L 38.435294 130.298824 
+Q 38.435294 132.458824 36.275294 132.458824 
+L 29.795294 132.458824 
+Q 27.635294 132.458824 27.635294 130.298824 
+L 27.635294 123.818824 
+Q 27.635294 121.658824 29.795294 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_66">
+    <path d="M 42.501176 121.658824 
+L 48.981176 121.658824 
+Q 51.141176 121.658824 51.141176 123.818824 
+L 51.141176 130.298824 
+Q 51.141176 132.458824 48.981176 132.458824 
+L 42.501176 132.458824 
+Q 40.341176 132.458824 40.341176 130.298824 
+L 40.341176 123.818824 
+Q 40.341176 121.658824 42.501176 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_67">
+    <path d="M 55.207059 121.658824 
+L 61.687059 121.658824 
+Q 63.847059 121.658824 63.847059 123.818824 
+L 63.847059 130.298824 
+Q 63.847059 132.458824 61.687059 132.458824 
+L 55.207059 132.458824 
+Q 53.047059 132.458824 53.047059 130.298824 
+L 53.047059 123.818824 
+Q 53.047059 121.658824 55.207059 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_68">
+    <path d="M 67.912941 121.658824 
+L 74.392941 121.658824 
+Q 76.552941 121.658824 76.552941 123.818824 
+L 76.552941 130.298824 
+Q 76.552941 132.458824 74.392941 132.458824 
+L 67.912941 132.458824 
+Q 65.752941 132.458824 65.752941 130.298824 
+L 65.752941 123.818824 
+Q 65.752941 121.658824 67.912941 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_69">
+    <path d="M 80.618824 121.658824 
+L 87.098824 121.658824 
+Q 89.258824 121.658824 89.258824 123.818824 
+L 89.258824 130.298824 
+Q 89.258824 132.458824 87.098824 132.458824 
+L 80.618824 132.458824 
+Q 78.458824 132.458824 78.458824 130.298824 
+L 78.458824 123.818824 
+Q 78.458824 121.658824 80.618824 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_70">
+    <path d="M 93.324706 121.658824 
+L 99.804706 121.658824 
+Q 101.964706 121.658824 101.964706 123.818824 
+L 101.964706 130.298824 
+Q 101.964706 132.458824 99.804706 132.458824 
+L 93.324706 132.458824 
+Q 91.164706 132.458824 91.164706 130.298824 
+L 91.164706 123.818824 
+Q 91.164706 121.658824 93.324706 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_71">
+    <path d="M 106.030588 121.658824 
+L 112.510588 121.658824 
+Q 114.670588 121.658824 114.670588 123.818824 
+L 114.670588 130.298824 
+Q 114.670588 132.458824 112.510588 132.458824 
+L 106.030588 132.458824 
+Q 103.870588 132.458824 103.870588 130.298824 
+L 103.870588 123.818824 
+Q 103.870588 121.658824 106.030588 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_72">
+    <path d="M 118.736471 121.658824 
+L 125.216471 121.658824 
+Q 127.376471 121.658824 127.376471 123.818824 
+L 127.376471 130.298824 
+Q 127.376471 132.458824 125.216471 132.458824 
+L 118.736471 132.458824 
+Q 116.576471 132.458824 116.576471 130.298824 
+L 116.576471 123.818824 
+Q 116.576471 121.658824 118.736471 121.658824 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_73">
+    <path d="M 4.383529 134.364706 
+L 10.863529 134.364706 
+Q 13.023529 134.364706 13.023529 136.524706 
+L 13.023529 143.004706 
+Q 13.023529 145.164706 10.863529 145.164706 
+L 4.383529 145.164706 
+Q 2.223529 145.164706 2.223529 143.004706 
+L 2.223529 136.524706 
+Q 2.223529 134.364706 4.383529 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_74">
+    <path d="M 17.089412 134.364706 
+L 23.569412 134.364706 
+Q 25.729412 134.364706 25.729412 136.524706 
+L 25.729412 143.004706 
+Q 25.729412 145.164706 23.569412 145.164706 
+L 17.089412 145.164706 
+Q 14.929412 145.164706 14.929412 143.004706 
+L 14.929412 136.524706 
+Q 14.929412 134.364706 17.089412 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_75">
+    <path d="M 29.795294 134.364706 
+L 36.275294 134.364706 
+Q 38.435294 134.364706 38.435294 136.524706 
+L 38.435294 143.004706 
+Q 38.435294 145.164706 36.275294 145.164706 
+L 29.795294 145.164706 
+Q 27.635294 145.164706 27.635294 143.004706 
+L 27.635294 136.524706 
+Q 27.635294 134.364706 29.795294 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_76">
+    <path d="M 42.501176 134.364706 
+L 48.981176 134.364706 
+Q 51.141176 134.364706 51.141176 136.524706 
+L 51.141176 143.004706 
+Q 51.141176 145.164706 48.981176 145.164706 
+L 42.501176 145.164706 
+Q 40.341176 145.164706 40.341176 143.004706 
+L 40.341176 136.524706 
+Q 40.341176 134.364706 42.501176 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_77">
+    <path d="M 55.207059 134.364706 
+L 61.687059 134.364706 
+Q 63.847059 134.364706 63.847059 136.524706 
+L 63.847059 143.004706 
+Q 63.847059 145.164706 61.687059 145.164706 
+L 55.207059 145.164706 
+Q 53.047059 145.164706 53.047059 143.004706 
+L 53.047059 136.524706 
+Q 53.047059 134.364706 55.207059 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_78">
+    <path d="M 67.912941 134.364706 
+L 74.392941 134.364706 
+Q 76.552941 134.364706 76.552941 136.524706 
+L 76.552941 143.004706 
+Q 76.552941 145.164706 74.392941 145.164706 
+L 67.912941 145.164706 
+Q 65.752941 145.164706 65.752941 143.004706 
+L 65.752941 136.524706 
+Q 65.752941 134.364706 67.912941 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_79">
+    <path d="M 80.618824 134.364706 
+L 87.098824 134.364706 
+Q 89.258824 134.364706 89.258824 136.524706 
+L 89.258824 143.004706 
+Q 89.258824 145.164706 87.098824 145.164706 
+L 80.618824 145.164706 
+Q 78.458824 145.164706 78.458824 143.004706 
+L 78.458824 136.524706 
+Q 78.458824 134.364706 80.618824 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_80">
+    <path d="M 93.324706 134.364706 
+L 99.804706 134.364706 
+Q 101.964706 134.364706 101.964706 136.524706 
+L 101.964706 143.004706 
+Q 101.964706 145.164706 99.804706 145.164706 
+L 93.324706 145.164706 
+Q 91.164706 145.164706 91.164706 143.004706 
+L 91.164706 136.524706 
+Q 91.164706 134.364706 93.324706 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_81">
+    <path d="M 106.030588 134.364706 
+L 112.510588 134.364706 
+Q 114.670588 134.364706 114.670588 136.524706 
+L 114.670588 143.004706 
+Q 114.670588 145.164706 112.510588 145.164706 
+L 106.030588 145.164706 
+Q 103.870588 145.164706 103.870588 143.004706 
+L 103.870588 136.524706 
+Q 103.870588 134.364706 106.030588 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_82">
+    <path d="M 118.736471 134.364706 
+L 125.216471 134.364706 
+Q 127.376471 134.364706 127.376471 136.524706 
+L 127.376471 143.004706 
+Q 127.376471 145.164706 125.216471 145.164706 
+L 118.736471 145.164706 
+Q 116.576471 145.164706 116.576471 143.004706 
+L 116.576471 136.524706 
+Q 116.576471 134.364706 118.736471 134.364706 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_83">
+    <path d="M 4.383529 147.070588 
+L 10.863529 147.070588 
+Q 13.023529 147.070588 13.023529 149.230588 
+L 13.023529 155.710588 
+Q 13.023529 157.870588 10.863529 157.870588 
+L 4.383529 157.870588 
+Q 2.223529 157.870588 2.223529 155.710588 
+L 2.223529 149.230588 
+Q 2.223529 147.070588 4.383529 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_84">
+    <path d="M 17.089412 147.070588 
+L 23.569412 147.070588 
+Q 25.729412 147.070588 25.729412 149.230588 
+L 25.729412 155.710588 
+Q 25.729412 157.870588 23.569412 157.870588 
+L 17.089412 157.870588 
+Q 14.929412 157.870588 14.929412 155.710588 
+L 14.929412 149.230588 
+Q 14.929412 147.070588 17.089412 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_85">
+    <path d="M 29.795294 147.070588 
+L 36.275294 147.070588 
+Q 38.435294 147.070588 38.435294 149.230588 
+L 38.435294 155.710588 
+Q 38.435294 157.870588 36.275294 157.870588 
+L 29.795294 157.870588 
+Q 27.635294 157.870588 27.635294 155.710588 
+L 27.635294 149.230588 
+Q 27.635294 147.070588 29.795294 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_86">
+    <path d="M 42.501176 147.070588 
+L 48.981176 147.070588 
+Q 51.141176 147.070588 51.141176 149.230588 
+L 51.141176 155.710588 
+Q 51.141176 157.870588 48.981176 157.870588 
+L 42.501176 157.870588 
+Q 40.341176 157.870588 40.341176 155.710588 
+L 40.341176 149.230588 
+Q 40.341176 147.070588 42.501176 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_87">
+    <path d="M 55.207059 147.070588 
+L 61.687059 147.070588 
+Q 63.847059 147.070588 63.847059 149.230588 
+L 63.847059 155.710588 
+Q 63.847059 157.870588 61.687059 157.870588 
+L 55.207059 157.870588 
+Q 53.047059 157.870588 53.047059 155.710588 
+L 53.047059 149.230588 
+Q 53.047059 147.070588 55.207059 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_88">
+    <path d="M 67.912941 147.070588 
+L 74.392941 147.070588 
+Q 76.552941 147.070588 76.552941 149.230588 
+L 76.552941 155.710588 
+Q 76.552941 157.870588 74.392941 157.870588 
+L 67.912941 157.870588 
+Q 65.752941 157.870588 65.752941 155.710588 
+L 65.752941 149.230588 
+Q 65.752941 147.070588 67.912941 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_89">
+    <path d="M 80.618824 147.070588 
+L 87.098824 147.070588 
+Q 89.258824 147.070588 89.258824 149.230588 
+L 89.258824 155.710588 
+Q 89.258824 157.870588 87.098824 157.870588 
+L 80.618824 157.870588 
+Q 78.458824 157.870588 78.458824 155.710588 
+L 78.458824 149.230588 
+Q 78.458824 147.070588 80.618824 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_90">
+    <path d="M 93.324706 147.070588 
+L 99.804706 147.070588 
+Q 101.964706 147.070588 101.964706 149.230588 
+L 101.964706 155.710588 
+Q 101.964706 157.870588 99.804706 157.870588 
+L 93.324706 157.870588 
+Q 91.164706 157.870588 91.164706 155.710588 
+L 91.164706 149.230588 
+Q 91.164706 147.070588 93.324706 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_91">
+    <path d="M 106.030588 147.070588 
+L 112.510588 147.070588 
+Q 114.670588 147.070588 114.670588 149.230588 
+L 114.670588 155.710588 
+Q 114.670588 157.870588 112.510588 157.870588 
+L 106.030588 157.870588 
+Q 103.870588 157.870588 103.870588 155.710588 
+L 103.870588 149.230588 
+Q 103.870588 147.070588 106.030588 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_92">
+    <path d="M 118.736471 147.070588 
+L 125.216471 147.070588 
+Q 127.376471 147.070588 127.376471 149.230588 
+L 127.376471 155.710588 
+Q 127.376471 157.870588 125.216471 157.870588 
+L 118.736471 157.870588 
+Q 116.576471 157.870588 116.576471 155.710588 
+L 116.576471 149.230588 
+Q 116.576471 147.070588 118.736471 147.070588 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_93">
+    <path d="M 4.383529 159.776471 
+L 10.863529 159.776471 
+Q 13.023529 159.776471 13.023529 161.936471 
+L 13.023529 168.416471 
+Q 13.023529 170.576471 10.863529 170.576471 
+L 4.383529 170.576471 
+Q 2.223529 170.576471 2.223529 168.416471 
+L 2.223529 161.936471 
+Q 2.223529 159.776471 4.383529 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_94">
+    <path d="M 17.089412 159.776471 
+L 23.569412 159.776471 
+Q 25.729412 159.776471 25.729412 161.936471 
+L 25.729412 168.416471 
+Q 25.729412 170.576471 23.569412 170.576471 
+L 17.089412 170.576471 
+Q 14.929412 170.576471 14.929412 168.416471 
+L 14.929412 161.936471 
+Q 14.929412 159.776471 17.089412 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_95">
+    <path d="M 29.795294 159.776471 
+L 36.275294 159.776471 
+Q 38.435294 159.776471 38.435294 161.936471 
+L 38.435294 168.416471 
+Q 38.435294 170.576471 36.275294 170.576471 
+L 29.795294 170.576471 
+Q 27.635294 170.576471 27.635294 168.416471 
+L 27.635294 161.936471 
+Q 27.635294 159.776471 29.795294 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_96">
+    <path d="M 42.501176 159.776471 
+L 48.981176 159.776471 
+Q 51.141176 159.776471 51.141176 161.936471 
+L 51.141176 168.416471 
+Q 51.141176 170.576471 48.981176 170.576471 
+L 42.501176 170.576471 
+Q 40.341176 170.576471 40.341176 168.416471 
+L 40.341176 161.936471 
+Q 40.341176 159.776471 42.501176 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_97">
+    <path d="M 55.207059 159.776471 
+L 61.687059 159.776471 
+Q 63.847059 159.776471 63.847059 161.936471 
+L 63.847059 168.416471 
+Q 63.847059 170.576471 61.687059 170.576471 
+L 55.207059 170.576471 
+Q 53.047059 170.576471 53.047059 168.416471 
+L 53.047059 161.936471 
+Q 53.047059 159.776471 55.207059 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_98">
+    <path d="M 67.912941 159.776471 
+L 74.392941 159.776471 
+Q 76.552941 159.776471 76.552941 161.936471 
+L 76.552941 168.416471 
+Q 76.552941 170.576471 74.392941 170.576471 
+L 67.912941 170.576471 
+Q 65.752941 170.576471 65.752941 168.416471 
+L 65.752941 161.936471 
+Q 65.752941 159.776471 67.912941 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_99">
+    <path d="M 80.618824 159.776471 
+L 87.098824 159.776471 
+Q 89.258824 159.776471 89.258824 161.936471 
+L 89.258824 168.416471 
+Q 89.258824 170.576471 87.098824 170.576471 
+L 80.618824 170.576471 
+Q 78.458824 170.576471 78.458824 168.416471 
+L 78.458824 161.936471 
+Q 78.458824 159.776471 80.618824 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_100">
+    <path d="M 93.324706 159.776471 
+L 99.804706 159.776471 
+Q 101.964706 159.776471 101.964706 161.936471 
+L 101.964706 168.416471 
+Q 101.964706 170.576471 99.804706 170.576471 
+L 93.324706 170.576471 
+Q 91.164706 170.576471 91.164706 168.416471 
+L 91.164706 161.936471 
+Q 91.164706 159.776471 93.324706 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_101">
+    <path d="M 106.030588 159.776471 
+L 112.510588 159.776471 
+Q 114.670588 159.776471 114.670588 161.936471 
+L 114.670588 168.416471 
+Q 114.670588 170.576471 112.510588 170.576471 
+L 106.030588 170.576471 
+Q 103.870588 170.576471 103.870588 168.416471 
+L 103.870588 161.936471 
+Q 103.870588 159.776471 106.030588 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_102">
+    <path d="M 118.736471 159.776471 
+L 125.216471 159.776471 
+Q 127.376471 159.776471 127.376471 161.936471 
+L 127.376471 168.416471 
+Q 127.376471 170.576471 125.216471 170.576471 
+L 118.736471 170.576471 
+Q 116.576471 170.576471 116.576471 168.416471 
+L 116.576471 161.936471 
+Q 116.576471 159.776471 118.736471 159.776471 
+z
+" clip-path="url(#clip0)" style="fill: #e4e8eb"/>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_103">
+    <path d="M 158.4 172.8 
+L 288 172.8 
+L 288 43.2 
+L 158.4 43.2 
+L 158.4 172.8 
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_3">
+    <g id="xtick_11">
+     <g id="line2d_21"/>
+    </g>
+    <g id="xtick_12">
+     <g id="line2d_22"/>
+    </g>
+    <g id="xtick_13">
+     <g id="line2d_23"/>
+    </g>
+    <g id="xtick_14">
+     <g id="line2d_24"/>
+    </g>
+    <g id="xtick_15">
+     <g id="line2d_25"/>
+    </g>
+    <g id="xtick_16">
+     <g id="line2d_26"/>
+    </g>
+    <g id="xtick_17">
+     <g id="line2d_27"/>
+    </g>
+    <g id="xtick_18">
+     <g id="line2d_28"/>
+    </g>
+    <g id="xtick_19">
+     <g id="line2d_29"/>
+    </g>
+    <g id="xtick_20">
+     <g id="line2d_30"/>
+    </g>
+   </g>
+   <g id="matplotlib.axis_4">
+    <g id="ytick_11">
+     <g id="line2d_31"/>
+    </g>
+    <g id="ytick_12">
+     <g id="line2d_32"/>
+    </g>
+    <g id="ytick_13">
+     <g id="line2d_33"/>
+    </g>
+    <g id="ytick_14">
+     <g id="line2d_34"/>
+    </g>
+    <g id="ytick_15">
+     <g id="line2d_35"/>
+    </g>
+    <g id="ytick_16">
+     <g id="line2d_36"/>
+    </g>
+    <g id="ytick_17">
+     <g id="line2d_37"/>
+    </g>
+    <g id="ytick_18">
+     <g id="line2d_38"/>
+    </g>
+    <g id="ytick_19">
+     <g id="line2d_39"/>
+    </g>
+    <g id="ytick_20">
+     <g id="line2d_40"/>
+    </g>
+   </g>
+   <g id="patch_104">
+    <path d="M 162.783529 45.423529 
+L 169.263529 45.423529 
+Q 171.423529 45.423529 171.423529 47.583529 
+L 171.423529 54.063529 
+Q 171.423529 56.223529 169.263529 56.223529 
+L 162.783529 56.223529 
+Q 160.623529 56.223529 160.623529 54.063529 
+L 160.623529 47.583529 
+Q 160.623529 45.423529 162.783529 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_105">
+    <path d="M 175.489412 45.423529 
+L 181.969412 45.423529 
+Q 184.129412 45.423529 184.129412 47.583529 
+L 184.129412 54.063529 
+Q 184.129412 56.223529 181.969412 56.223529 
+L 175.489412 56.223529 
+Q 173.329412 56.223529 173.329412 54.063529 
+L 173.329412 47.583529 
+Q 173.329412 45.423529 175.489412 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_106">
+    <path d="M 188.195294 45.423529 
+L 194.675294 45.423529 
+Q 196.835294 45.423529 196.835294 47.583529 
+L 196.835294 54.063529 
+Q 196.835294 56.223529 194.675294 56.223529 
+L 188.195294 56.223529 
+Q 186.035294 56.223529 186.035294 54.063529 
+L 186.035294 47.583529 
+Q 186.035294 45.423529 188.195294 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_107">
+    <path d="M 200.901176 45.423529 
+L 207.381176 45.423529 
+Q 209.541176 45.423529 209.541176 47.583529 
+L 209.541176 54.063529 
+Q 209.541176 56.223529 207.381176 56.223529 
+L 200.901176 56.223529 
+Q 198.741176 56.223529 198.741176 54.063529 
+L 198.741176 47.583529 
+Q 198.741176 45.423529 200.901176 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_108">
+    <path d="M 213.607059 45.423529 
+L 220.087059 45.423529 
+Q 222.247059 45.423529 222.247059 47.583529 
+L 222.247059 54.063529 
+Q 222.247059 56.223529 220.087059 56.223529 
+L 213.607059 56.223529 
+Q 211.447059 56.223529 211.447059 54.063529 
+L 211.447059 47.583529 
+Q 211.447059 45.423529 213.607059 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_109">
+    <path d="M 226.312941 45.423529 
+L 232.792941 45.423529 
+Q 234.952941 45.423529 234.952941 47.583529 
+L 234.952941 54.063529 
+Q 234.952941 56.223529 232.792941 56.223529 
+L 226.312941 56.223529 
+Q 224.152941 56.223529 224.152941 54.063529 
+L 224.152941 47.583529 
+Q 224.152941 45.423529 226.312941 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_110">
+    <path d="M 239.018824 45.423529 
+L 245.498824 45.423529 
+Q 247.658824 45.423529 247.658824 47.583529 
+L 247.658824 54.063529 
+Q 247.658824 56.223529 245.498824 56.223529 
+L 239.018824 56.223529 
+Q 236.858824 56.223529 236.858824 54.063529 
+L 236.858824 47.583529 
+Q 236.858824 45.423529 239.018824 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_111">
+    <path d="M 251.724706 45.423529 
+L 258.204706 45.423529 
+Q 260.364706 45.423529 260.364706 47.583529 
+L 260.364706 54.063529 
+Q 260.364706 56.223529 258.204706 56.223529 
+L 251.724706 56.223529 
+Q 249.564706 56.223529 249.564706 54.063529 
+L 249.564706 47.583529 
+Q 249.564706 45.423529 251.724706 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_112">
+    <path d="M 264.430588 45.423529 
+L 270.910588 45.423529 
+Q 273.070588 45.423529 273.070588 47.583529 
+L 273.070588 54.063529 
+Q 273.070588 56.223529 270.910588 56.223529 
+L 264.430588 56.223529 
+Q 262.270588 56.223529 262.270588 54.063529 
+L 262.270588 47.583529 
+Q 262.270588 45.423529 264.430588 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_113">
+    <path d="M 277.136471 45.423529 
+L 283.616471 45.423529 
+Q 285.776471 45.423529 285.776471 47.583529 
+L 285.776471 54.063529 
+Q 285.776471 56.223529 283.616471 56.223529 
+L 277.136471 56.223529 
+Q 274.976471 56.223529 274.976471 54.063529 
+L 274.976471 47.583529 
+Q 274.976471 45.423529 277.136471 45.423529 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_114">
+    <path d="M 162.783529 58.129412 
+L 169.263529 58.129412 
+Q 171.423529 58.129412 171.423529 60.289412 
+L 171.423529 66.769412 
+Q 171.423529 68.929412 169.263529 68.929412 
+L 162.783529 68.929412 
+Q 160.623529 68.929412 160.623529 66.769412 
+L 160.623529 60.289412 
+Q 160.623529 58.129412 162.783529 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_115">
+    <path d="M 175.489412 58.129412 
+L 181.969412 58.129412 
+Q 184.129412 58.129412 184.129412 60.289412 
+L 184.129412 66.769412 
+Q 184.129412 68.929412 181.969412 68.929412 
+L 175.489412 68.929412 
+Q 173.329412 68.929412 173.329412 66.769412 
+L 173.329412 60.289412 
+Q 173.329412 58.129412 175.489412 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_116">
+    <path d="M 188.195294 58.129412 
+L 194.675294 58.129412 
+Q 196.835294 58.129412 196.835294 60.289412 
+L 196.835294 66.769412 
+Q 196.835294 68.929412 194.675294 68.929412 
+L 188.195294 68.929412 
+Q 186.035294 68.929412 186.035294 66.769412 
+L 186.035294 60.289412 
+Q 186.035294 58.129412 188.195294 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_117">
+    <path d="M 200.901176 58.129412 
+L 207.381176 58.129412 
+Q 209.541176 58.129412 209.541176 60.289412 
+L 209.541176 66.769412 
+Q 209.541176 68.929412 207.381176 68.929412 
+L 200.901176 68.929412 
+Q 198.741176 68.929412 198.741176 66.769412 
+L 198.741176 60.289412 
+Q 198.741176 58.129412 200.901176 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_118">
+    <path d="M 213.607059 58.129412 
+L 220.087059 58.129412 
+Q 222.247059 58.129412 222.247059 60.289412 
+L 222.247059 66.769412 
+Q 222.247059 68.929412 220.087059 68.929412 
+L 213.607059 68.929412 
+Q 211.447059 68.929412 211.447059 66.769412 
+L 211.447059 60.289412 
+Q 211.447059 58.129412 213.607059 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_119">
+    <path d="M 226.312941 58.129412 
+L 232.792941 58.129412 
+Q 234.952941 58.129412 234.952941 60.289412 
+L 234.952941 66.769412 
+Q 234.952941 68.929412 232.792941 68.929412 
+L 226.312941 68.929412 
+Q 224.152941 68.929412 224.152941 66.769412 
+L 224.152941 60.289412 
+Q 224.152941 58.129412 226.312941 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_120">
+    <path d="M 239.018824 58.129412 
+L 245.498824 58.129412 
+Q 247.658824 58.129412 247.658824 60.289412 
+L 247.658824 66.769412 
+Q 247.658824 68.929412 245.498824 68.929412 
+L 239.018824 68.929412 
+Q 236.858824 68.929412 236.858824 66.769412 
+L 236.858824 60.289412 
+Q 236.858824 58.129412 239.018824 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_121">
+    <path d="M 251.724706 58.129412 
+L 258.204706 58.129412 
+Q 260.364706 58.129412 260.364706 60.289412 
+L 260.364706 66.769412 
+Q 260.364706 68.929412 258.204706 68.929412 
+L 251.724706 68.929412 
+Q 249.564706 68.929412 249.564706 66.769412 
+L 249.564706 60.289412 
+Q 249.564706 58.129412 251.724706 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_122">
+    <path d="M 264.430588 58.129412 
+L 270.910588 58.129412 
+Q 273.070588 58.129412 273.070588 60.289412 
+L 273.070588 66.769412 
+Q 273.070588 68.929412 270.910588 68.929412 
+L 264.430588 68.929412 
+Q 262.270588 68.929412 262.270588 66.769412 
+L 262.270588 60.289412 
+Q 262.270588 58.129412 264.430588 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_123">
+    <path d="M 277.136471 58.129412 
+L 283.616471 58.129412 
+Q 285.776471 58.129412 285.776471 60.289412 
+L 285.776471 66.769412 
+Q 285.776471 68.929412 283.616471 68.929412 
+L 277.136471 68.929412 
+Q 274.976471 68.929412 274.976471 66.769412 
+L 274.976471 60.289412 
+Q 274.976471 58.129412 277.136471 58.129412 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_124">
+    <path d="M 162.783529 70.835294 
+L 169.263529 70.835294 
+Q 171.423529 70.835294 171.423529 72.995294 
+L 171.423529 79.475294 
+Q 171.423529 81.635294 169.263529 81.635294 
+L 162.783529 81.635294 
+Q 160.623529 81.635294 160.623529 79.475294 
+L 160.623529 72.995294 
+Q 160.623529 70.835294 162.783529 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_125">
+    <path d="M 175.489412 70.835294 
+L 181.969412 70.835294 
+Q 184.129412 70.835294 184.129412 72.995294 
+L 184.129412 79.475294 
+Q 184.129412 81.635294 181.969412 81.635294 
+L 175.489412 81.635294 
+Q 173.329412 81.635294 173.329412 79.475294 
+L 173.329412 72.995294 
+Q 173.329412 70.835294 175.489412 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_126">
+    <path d="M 188.195294 70.835294 
+L 194.675294 70.835294 
+Q 196.835294 70.835294 196.835294 72.995294 
+L 196.835294 79.475294 
+Q 196.835294 81.635294 194.675294 81.635294 
+L 188.195294 81.635294 
+Q 186.035294 81.635294 186.035294 79.475294 
+L 186.035294 72.995294 
+Q 186.035294 70.835294 188.195294 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_127">
+    <path d="M 200.901176 70.835294 
+L 207.381176 70.835294 
+Q 209.541176 70.835294 209.541176 72.995294 
+L 209.541176 79.475294 
+Q 209.541176 81.635294 207.381176 81.635294 
+L 200.901176 81.635294 
+Q 198.741176 81.635294 198.741176 79.475294 
+L 198.741176 72.995294 
+Q 198.741176 70.835294 200.901176 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_128">
+    <path d="M 213.607059 70.835294 
+L 220.087059 70.835294 
+Q 222.247059 70.835294 222.247059 72.995294 
+L 222.247059 79.475294 
+Q 222.247059 81.635294 220.087059 81.635294 
+L 213.607059 81.635294 
+Q 211.447059 81.635294 211.447059 79.475294 
+L 211.447059 72.995294 
+Q 211.447059 70.835294 213.607059 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_129">
+    <path d="M 226.312941 70.835294 
+L 232.792941 70.835294 
+Q 234.952941 70.835294 234.952941 72.995294 
+L 234.952941 79.475294 
+Q 234.952941 81.635294 232.792941 81.635294 
+L 226.312941 81.635294 
+Q 224.152941 81.635294 224.152941 79.475294 
+L 224.152941 72.995294 
+Q 224.152941 70.835294 226.312941 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_130">
+    <path d="M 239.018824 70.835294 
+L 245.498824 70.835294 
+Q 247.658824 70.835294 247.658824 72.995294 
+L 247.658824 79.475294 
+Q 247.658824 81.635294 245.498824 81.635294 
+L 239.018824 81.635294 
+Q 236.858824 81.635294 236.858824 79.475294 
+L 236.858824 72.995294 
+Q 236.858824 70.835294 239.018824 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_131">
+    <path d="M 251.724706 70.835294 
+L 258.204706 70.835294 
+Q 260.364706 70.835294 260.364706 72.995294 
+L 260.364706 79.475294 
+Q 260.364706 81.635294 258.204706 81.635294 
+L 251.724706 81.635294 
+Q 249.564706 81.635294 249.564706 79.475294 
+L 249.564706 72.995294 
+Q 249.564706 70.835294 251.724706 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_132">
+    <path d="M 264.430588 70.835294 
+L 270.910588 70.835294 
+Q 273.070588 70.835294 273.070588 72.995294 
+L 273.070588 79.475294 
+Q 273.070588 81.635294 270.910588 81.635294 
+L 264.430588 81.635294 
+Q 262.270588 81.635294 262.270588 79.475294 
+L 262.270588 72.995294 
+Q 262.270588 70.835294 264.430588 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_133">
+    <path d="M 277.136471 70.835294 
+L 283.616471 70.835294 
+Q 285.776471 70.835294 285.776471 72.995294 
+L 285.776471 79.475294 
+Q 285.776471 81.635294 283.616471 81.635294 
+L 277.136471 81.635294 
+Q 274.976471 81.635294 274.976471 79.475294 
+L 274.976471 72.995294 
+Q 274.976471 70.835294 277.136471 70.835294 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_134">
+    <path d="M 162.783529 83.541176 
+L 169.263529 83.541176 
+Q 171.423529 83.541176 171.423529 85.701176 
+L 171.423529 92.181176 
+Q 171.423529 94.341176 169.263529 94.341176 
+L 162.783529 94.341176 
+Q 160.623529 94.341176 160.623529 92.181176 
+L 160.623529 85.701176 
+Q 160.623529 83.541176 162.783529 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_135">
+    <path d="M 175.489412 83.541176 
+L 181.969412 83.541176 
+Q 184.129412 83.541176 184.129412 85.701176 
+L 184.129412 92.181176 
+Q 184.129412 94.341176 181.969412 94.341176 
+L 175.489412 94.341176 
+Q 173.329412 94.341176 173.329412 92.181176 
+L 173.329412 85.701176 
+Q 173.329412 83.541176 175.489412 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_136">
+    <path d="M 188.195294 83.541176 
+L 194.675294 83.541176 
+Q 196.835294 83.541176 196.835294 85.701176 
+L 196.835294 92.181176 
+Q 196.835294 94.341176 194.675294 94.341176 
+L 188.195294 94.341176 
+Q 186.035294 94.341176 186.035294 92.181176 
+L 186.035294 85.701176 
+Q 186.035294 83.541176 188.195294 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_137">
+    <path d="M 200.901176 83.541176 
+L 207.381176 83.541176 
+Q 209.541176 83.541176 209.541176 85.701176 
+L 209.541176 92.181176 
+Q 209.541176 94.341176 207.381176 94.341176 
+L 200.901176 94.341176 
+Q 198.741176 94.341176 198.741176 92.181176 
+L 198.741176 85.701176 
+Q 198.741176 83.541176 200.901176 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_138">
+    <path d="M 213.607059 83.541176 
+L 220.087059 83.541176 
+Q 222.247059 83.541176 222.247059 85.701176 
+L 222.247059 92.181176 
+Q 222.247059 94.341176 220.087059 94.341176 
+L 213.607059 94.341176 
+Q 211.447059 94.341176 211.447059 92.181176 
+L 211.447059 85.701176 
+Q 211.447059 83.541176 213.607059 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_139">
+    <path d="M 226.312941 83.541176 
+L 232.792941 83.541176 
+Q 234.952941 83.541176 234.952941 85.701176 
+L 234.952941 92.181176 
+Q 234.952941 94.341176 232.792941 94.341176 
+L 226.312941 94.341176 
+Q 224.152941 94.341176 224.152941 92.181176 
+L 224.152941 85.701176 
+Q 224.152941 83.541176 226.312941 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_140">
+    <path d="M 239.018824 83.541176 
+L 245.498824 83.541176 
+Q 247.658824 83.541176 247.658824 85.701176 
+L 247.658824 92.181176 
+Q 247.658824 94.341176 245.498824 94.341176 
+L 239.018824 94.341176 
+Q 236.858824 94.341176 236.858824 92.181176 
+L 236.858824 85.701176 
+Q 236.858824 83.541176 239.018824 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_141">
+    <path d="M 251.724706 83.541176 
+L 258.204706 83.541176 
+Q 260.364706 83.541176 260.364706 85.701176 
+L 260.364706 92.181176 
+Q 260.364706 94.341176 258.204706 94.341176 
+L 251.724706 94.341176 
+Q 249.564706 94.341176 249.564706 92.181176 
+L 249.564706 85.701176 
+Q 249.564706 83.541176 251.724706 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_142">
+    <path d="M 264.430588 83.541176 
+L 270.910588 83.541176 
+Q 273.070588 83.541176 273.070588 85.701176 
+L 273.070588 92.181176 
+Q 273.070588 94.341176 270.910588 94.341176 
+L 264.430588 94.341176 
+Q 262.270588 94.341176 262.270588 92.181176 
+L 262.270588 85.701176 
+Q 262.270588 83.541176 264.430588 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_143">
+    <path d="M 277.136471 83.541176 
+L 283.616471 83.541176 
+Q 285.776471 83.541176 285.776471 85.701176 
+L 285.776471 92.181176 
+Q 285.776471 94.341176 283.616471 94.341176 
+L 277.136471 94.341176 
+Q 274.976471 94.341176 274.976471 92.181176 
+L 274.976471 85.701176 
+Q 274.976471 83.541176 277.136471 83.541176 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_144">
+    <path d="M 162.783529 96.247059 
+L 169.263529 96.247059 
+Q 171.423529 96.247059 171.423529 98.407059 
+L 171.423529 104.887059 
+Q 171.423529 107.047059 169.263529 107.047059 
+L 162.783529 107.047059 
+Q 160.623529 107.047059 160.623529 104.887059 
+L 160.623529 98.407059 
+Q 160.623529 96.247059 162.783529 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_145">
+    <path d="M 175.489412 96.247059 
+L 181.969412 96.247059 
+Q 184.129412 96.247059 184.129412 98.407059 
+L 184.129412 104.887059 
+Q 184.129412 107.047059 181.969412 107.047059 
+L 175.489412 107.047059 
+Q 173.329412 107.047059 173.329412 104.887059 
+L 173.329412 98.407059 
+Q 173.329412 96.247059 175.489412 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_146">
+    <path d="M 188.195294 96.247059 
+L 194.675294 96.247059 
+Q 196.835294 96.247059 196.835294 98.407059 
+L 196.835294 104.887059 
+Q 196.835294 107.047059 194.675294 107.047059 
+L 188.195294 107.047059 
+Q 186.035294 107.047059 186.035294 104.887059 
+L 186.035294 98.407059 
+Q 186.035294 96.247059 188.195294 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_147">
+    <path d="M 200.901176 96.247059 
+L 207.381176 96.247059 
+Q 209.541176 96.247059 209.541176 98.407059 
+L 209.541176 104.887059 
+Q 209.541176 107.047059 207.381176 107.047059 
+L 200.901176 107.047059 
+Q 198.741176 107.047059 198.741176 104.887059 
+L 198.741176 98.407059 
+Q 198.741176 96.247059 200.901176 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e0662b"/>
+   </g>
+   <g id="patch_148">
+    <path d="M 213.607059 96.247059 
+L 220.087059 96.247059 
+Q 222.247059 96.247059 222.247059 98.407059 
+L 222.247059 104.887059 
+Q 222.247059 107.047059 220.087059 107.047059 
+L 213.607059 107.047059 
+Q 211.447059 107.047059 211.447059 104.887059 
+L 211.447059 98.407059 
+Q 211.447059 96.247059 213.607059 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_149">
+    <path d="M 226.312941 96.247059 
+L 232.792941 96.247059 
+Q 234.952941 96.247059 234.952941 98.407059 
+L 234.952941 104.887059 
+Q 234.952941 107.047059 232.792941 107.047059 
+L 226.312941 107.047059 
+Q 224.152941 107.047059 224.152941 104.887059 
+L 224.152941 98.407059 
+Q 224.152941 96.247059 226.312941 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_150">
+    <path d="M 239.018824 96.247059 
+L 245.498824 96.247059 
+Q 247.658824 96.247059 247.658824 98.407059 
+L 247.658824 104.887059 
+Q 247.658824 107.047059 245.498824 107.047059 
+L 239.018824 107.047059 
+Q 236.858824 107.047059 236.858824 104.887059 
+L 236.858824 98.407059 
+Q 236.858824 96.247059 239.018824 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_151">
+    <path d="M 251.724706 96.247059 
+L 258.204706 96.247059 
+Q 260.364706 96.247059 260.364706 98.407059 
+L 260.364706 104.887059 
+Q 260.364706 107.047059 258.204706 107.047059 
+L 251.724706 107.047059 
+Q 249.564706 107.047059 249.564706 104.887059 
+L 249.564706 98.407059 
+Q 249.564706 96.247059 251.724706 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_152">
+    <path d="M 264.430588 96.247059 
+L 270.910588 96.247059 
+Q 273.070588 96.247059 273.070588 98.407059 
+L 273.070588 104.887059 
+Q 273.070588 107.047059 270.910588 107.047059 
+L 264.430588 107.047059 
+Q 262.270588 107.047059 262.270588 104.887059 
+L 262.270588 98.407059 
+Q 262.270588 96.247059 264.430588 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_153">
+    <path d="M 277.136471 96.247059 
+L 283.616471 96.247059 
+Q 285.776471 96.247059 285.776471 98.407059 
+L 285.776471 104.887059 
+Q 285.776471 107.047059 283.616471 107.047059 
+L 277.136471 107.047059 
+Q 274.976471 107.047059 274.976471 104.887059 
+L 274.976471 98.407059 
+Q 274.976471 96.247059 277.136471 96.247059 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_154">
+    <path d="M 162.783529 108.952941 
+L 169.263529 108.952941 
+Q 171.423529 108.952941 171.423529 111.112941 
+L 171.423529 117.592941 
+Q 171.423529 119.752941 169.263529 119.752941 
+L 162.783529 119.752941 
+Q 160.623529 119.752941 160.623529 117.592941 
+L 160.623529 111.112941 
+Q 160.623529 108.952941 162.783529 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_155">
+    <path d="M 175.489412 108.952941 
+L 181.969412 108.952941 
+Q 184.129412 108.952941 184.129412 111.112941 
+L 184.129412 117.592941 
+Q 184.129412 119.752941 181.969412 119.752941 
+L 175.489412 119.752941 
+Q 173.329412 119.752941 173.329412 117.592941 
+L 173.329412 111.112941 
+Q 173.329412 108.952941 175.489412 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_156">
+    <path d="M 188.195294 108.952941 
+L 194.675294 108.952941 
+Q 196.835294 108.952941 196.835294 111.112941 
+L 196.835294 117.592941 
+Q 196.835294 119.752941 194.675294 119.752941 
+L 188.195294 119.752941 
+Q 186.035294 119.752941 186.035294 117.592941 
+L 186.035294 111.112941 
+Q 186.035294 108.952941 188.195294 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_157">
+    <path d="M 200.901176 108.952941 
+L 207.381176 108.952941 
+Q 209.541176 108.952941 209.541176 111.112941 
+L 209.541176 117.592941 
+Q 209.541176 119.752941 207.381176 119.752941 
+L 200.901176 119.752941 
+Q 198.741176 119.752941 198.741176 117.592941 
+L 198.741176 111.112941 
+Q 198.741176 108.952941 200.901176 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_158">
+    <path d="M 213.607059 108.952941 
+L 220.087059 108.952941 
+Q 222.247059 108.952941 222.247059 111.112941 
+L 222.247059 117.592941 
+Q 222.247059 119.752941 220.087059 119.752941 
+L 213.607059 119.752941 
+Q 211.447059 119.752941 211.447059 117.592941 
+L 211.447059 111.112941 
+Q 211.447059 108.952941 213.607059 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_159">
+    <path d="M 226.312941 108.952941 
+L 232.792941 108.952941 
+Q 234.952941 108.952941 234.952941 111.112941 
+L 234.952941 117.592941 
+Q 234.952941 119.752941 232.792941 119.752941 
+L 226.312941 119.752941 
+Q 224.152941 119.752941 224.152941 117.592941 
+L 224.152941 111.112941 
+Q 224.152941 108.952941 226.312941 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_160">
+    <path d="M 239.018824 108.952941 
+L 245.498824 108.952941 
+Q 247.658824 108.952941 247.658824 111.112941 
+L 247.658824 117.592941 
+Q 247.658824 119.752941 245.498824 119.752941 
+L 239.018824 119.752941 
+Q 236.858824 119.752941 236.858824 117.592941 
+L 236.858824 111.112941 
+Q 236.858824 108.952941 239.018824 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_161">
+    <path d="M 251.724706 108.952941 
+L 258.204706 108.952941 
+Q 260.364706 108.952941 260.364706 111.112941 
+L 260.364706 117.592941 
+Q 260.364706 119.752941 258.204706 119.752941 
+L 251.724706 119.752941 
+Q 249.564706 119.752941 249.564706 117.592941 
+L 249.564706 111.112941 
+Q 249.564706 108.952941 251.724706 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_162">
+    <path d="M 264.430588 108.952941 
+L 270.910588 108.952941 
+Q 273.070588 108.952941 273.070588 111.112941 
+L 273.070588 117.592941 
+Q 273.070588 119.752941 270.910588 119.752941 
+L 264.430588 119.752941 
+Q 262.270588 119.752941 262.270588 117.592941 
+L 262.270588 111.112941 
+Q 262.270588 108.952941 264.430588 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_163">
+    <path d="M 277.136471 108.952941 
+L 283.616471 108.952941 
+Q 285.776471 108.952941 285.776471 111.112941 
+L 285.776471 117.592941 
+Q 285.776471 119.752941 283.616471 119.752941 
+L 277.136471 119.752941 
+Q 274.976471 119.752941 274.976471 117.592941 
+L 274.976471 111.112941 
+Q 274.976471 108.952941 277.136471 108.952941 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_164">
+    <path d="M 162.783529 121.658824 
+L 169.263529 121.658824 
+Q 171.423529 121.658824 171.423529 123.818824 
+L 171.423529 130.298824 
+Q 171.423529 132.458824 169.263529 132.458824 
+L 162.783529 132.458824 
+Q 160.623529 132.458824 160.623529 130.298824 
+L 160.623529 123.818824 
+Q 160.623529 121.658824 162.783529 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_165">
+    <path d="M 175.489412 121.658824 
+L 181.969412 121.658824 
+Q 184.129412 121.658824 184.129412 123.818824 
+L 184.129412 130.298824 
+Q 184.129412 132.458824 181.969412 132.458824 
+L 175.489412 132.458824 
+Q 173.329412 132.458824 173.329412 130.298824 
+L 173.329412 123.818824 
+Q 173.329412 121.658824 175.489412 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_166">
+    <path d="M 188.195294 121.658824 
+L 194.675294 121.658824 
+Q 196.835294 121.658824 196.835294 123.818824 
+L 196.835294 130.298824 
+Q 196.835294 132.458824 194.675294 132.458824 
+L 188.195294 132.458824 
+Q 186.035294 132.458824 186.035294 130.298824 
+L 186.035294 123.818824 
+Q 186.035294 121.658824 188.195294 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_167">
+    <path d="M 200.901176 121.658824 
+L 207.381176 121.658824 
+Q 209.541176 121.658824 209.541176 123.818824 
+L 209.541176 130.298824 
+Q 209.541176 132.458824 207.381176 132.458824 
+L 200.901176 132.458824 
+Q 198.741176 132.458824 198.741176 130.298824 
+L 198.741176 123.818824 
+Q 198.741176 121.658824 200.901176 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_168">
+    <path d="M 213.607059 121.658824 
+L 220.087059 121.658824 
+Q 222.247059 121.658824 222.247059 123.818824 
+L 222.247059 130.298824 
+Q 222.247059 132.458824 220.087059 132.458824 
+L 213.607059 132.458824 
+Q 211.447059 132.458824 211.447059 130.298824 
+L 211.447059 123.818824 
+Q 211.447059 121.658824 213.607059 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_169">
+    <path d="M 226.312941 121.658824 
+L 232.792941 121.658824 
+Q 234.952941 121.658824 234.952941 123.818824 
+L 234.952941 130.298824 
+Q 234.952941 132.458824 232.792941 132.458824 
+L 226.312941 132.458824 
+Q 224.152941 132.458824 224.152941 130.298824 
+L 224.152941 123.818824 
+Q 224.152941 121.658824 226.312941 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_170">
+    <path d="M 239.018824 121.658824 
+L 245.498824 121.658824 
+Q 247.658824 121.658824 247.658824 123.818824 
+L 247.658824 130.298824 
+Q 247.658824 132.458824 245.498824 132.458824 
+L 239.018824 132.458824 
+Q 236.858824 132.458824 236.858824 130.298824 
+L 236.858824 123.818824 
+Q 236.858824 121.658824 239.018824 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_171">
+    <path d="M 251.724706 121.658824 
+L 258.204706 121.658824 
+Q 260.364706 121.658824 260.364706 123.818824 
+L 260.364706 130.298824 
+Q 260.364706 132.458824 258.204706 132.458824 
+L 251.724706 132.458824 
+Q 249.564706 132.458824 249.564706 130.298824 
+L 249.564706 123.818824 
+Q 249.564706 121.658824 251.724706 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_172">
+    <path d="M 264.430588 121.658824 
+L 270.910588 121.658824 
+Q 273.070588 121.658824 273.070588 123.818824 
+L 273.070588 130.298824 
+Q 273.070588 132.458824 270.910588 132.458824 
+L 264.430588 132.458824 
+Q 262.270588 132.458824 262.270588 130.298824 
+L 262.270588 123.818824 
+Q 262.270588 121.658824 264.430588 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_173">
+    <path d="M 277.136471 121.658824 
+L 283.616471 121.658824 
+Q 285.776471 121.658824 285.776471 123.818824 
+L 285.776471 130.298824 
+Q 285.776471 132.458824 283.616471 132.458824 
+L 277.136471 132.458824 
+Q 274.976471 132.458824 274.976471 130.298824 
+L 274.976471 123.818824 
+Q 274.976471 121.658824 277.136471 121.658824 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_174">
+    <path d="M 162.783529 134.364706 
+L 169.263529 134.364706 
+Q 171.423529 134.364706 171.423529 136.524706 
+L 171.423529 143.004706 
+Q 171.423529 145.164706 169.263529 145.164706 
+L 162.783529 145.164706 
+Q 160.623529 145.164706 160.623529 143.004706 
+L 160.623529 136.524706 
+Q 160.623529 134.364706 162.783529 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_175">
+    <path d="M 175.489412 134.364706 
+L 181.969412 134.364706 
+Q 184.129412 134.364706 184.129412 136.524706 
+L 184.129412 143.004706 
+Q 184.129412 145.164706 181.969412 145.164706 
+L 175.489412 145.164706 
+Q 173.329412 145.164706 173.329412 143.004706 
+L 173.329412 136.524706 
+Q 173.329412 134.364706 175.489412 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_176">
+    <path d="M 188.195294 134.364706 
+L 194.675294 134.364706 
+Q 196.835294 134.364706 196.835294 136.524706 
+L 196.835294 143.004706 
+Q 196.835294 145.164706 194.675294 145.164706 
+L 188.195294 145.164706 
+Q 186.035294 145.164706 186.035294 143.004706 
+L 186.035294 136.524706 
+Q 186.035294 134.364706 188.195294 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_177">
+    <path d="M 200.901176 134.364706 
+L 207.381176 134.364706 
+Q 209.541176 134.364706 209.541176 136.524706 
+L 209.541176 143.004706 
+Q 209.541176 145.164706 207.381176 145.164706 
+L 200.901176 145.164706 
+Q 198.741176 145.164706 198.741176 143.004706 
+L 198.741176 136.524706 
+Q 198.741176 134.364706 200.901176 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_178">
+    <path d="M 213.607059 134.364706 
+L 220.087059 134.364706 
+Q 222.247059 134.364706 222.247059 136.524706 
+L 222.247059 143.004706 
+Q 222.247059 145.164706 220.087059 145.164706 
+L 213.607059 145.164706 
+Q 211.447059 145.164706 211.447059 143.004706 
+L 211.447059 136.524706 
+Q 211.447059 134.364706 213.607059 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_179">
+    <path d="M 226.312941 134.364706 
+L 232.792941 134.364706 
+Q 234.952941 134.364706 234.952941 136.524706 
+L 234.952941 143.004706 
+Q 234.952941 145.164706 232.792941 145.164706 
+L 226.312941 145.164706 
+Q 224.152941 145.164706 224.152941 143.004706 
+L 224.152941 136.524706 
+Q 224.152941 134.364706 226.312941 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_180">
+    <path d="M 239.018824 134.364706 
+L 245.498824 134.364706 
+Q 247.658824 134.364706 247.658824 136.524706 
+L 247.658824 143.004706 
+Q 247.658824 145.164706 245.498824 145.164706 
+L 239.018824 145.164706 
+Q 236.858824 145.164706 236.858824 143.004706 
+L 236.858824 136.524706 
+Q 236.858824 134.364706 239.018824 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_181">
+    <path d="M 251.724706 134.364706 
+L 258.204706 134.364706 
+Q 260.364706 134.364706 260.364706 136.524706 
+L 260.364706 143.004706 
+Q 260.364706 145.164706 258.204706 145.164706 
+L 251.724706 145.164706 
+Q 249.564706 145.164706 249.564706 143.004706 
+L 249.564706 136.524706 
+Q 249.564706 134.364706 251.724706 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_182">
+    <path d="M 264.430588 134.364706 
+L 270.910588 134.364706 
+Q 273.070588 134.364706 273.070588 136.524706 
+L 273.070588 143.004706 
+Q 273.070588 145.164706 270.910588 145.164706 
+L 264.430588 145.164706 
+Q 262.270588 145.164706 262.270588 143.004706 
+L 262.270588 136.524706 
+Q 262.270588 134.364706 264.430588 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_183">
+    <path d="M 277.136471 134.364706 
+L 283.616471 134.364706 
+Q 285.776471 134.364706 285.776471 136.524706 
+L 285.776471 143.004706 
+Q 285.776471 145.164706 283.616471 145.164706 
+L 277.136471 145.164706 
+Q 274.976471 145.164706 274.976471 143.004706 
+L 274.976471 136.524706 
+Q 274.976471 134.364706 277.136471 134.364706 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_184">
+    <path d="M 162.783529 147.070588 
+L 169.263529 147.070588 
+Q 171.423529 147.070588 171.423529 149.230588 
+L 171.423529 155.710588 
+Q 171.423529 157.870588 169.263529 157.870588 
+L 162.783529 157.870588 
+Q 160.623529 157.870588 160.623529 155.710588 
+L 160.623529 149.230588 
+Q 160.623529 147.070588 162.783529 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_185">
+    <path d="M 175.489412 147.070588 
+L 181.969412 147.070588 
+Q 184.129412 147.070588 184.129412 149.230588 
+L 184.129412 155.710588 
+Q 184.129412 157.870588 181.969412 157.870588 
+L 175.489412 157.870588 
+Q 173.329412 157.870588 173.329412 155.710588 
+L 173.329412 149.230588 
+Q 173.329412 147.070588 175.489412 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_186">
+    <path d="M 188.195294 147.070588 
+L 194.675294 147.070588 
+Q 196.835294 147.070588 196.835294 149.230588 
+L 196.835294 155.710588 
+Q 196.835294 157.870588 194.675294 157.870588 
+L 188.195294 157.870588 
+Q 186.035294 157.870588 186.035294 155.710588 
+L 186.035294 149.230588 
+Q 186.035294 147.070588 188.195294 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_187">
+    <path d="M 200.901176 147.070588 
+L 207.381176 147.070588 
+Q 209.541176 147.070588 209.541176 149.230588 
+L 209.541176 155.710588 
+Q 209.541176 157.870588 207.381176 157.870588 
+L 200.901176 157.870588 
+Q 198.741176 157.870588 198.741176 155.710588 
+L 198.741176 149.230588 
+Q 198.741176 147.070588 200.901176 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_188">
+    <path d="M 213.607059 147.070588 
+L 220.087059 147.070588 
+Q 222.247059 147.070588 222.247059 149.230588 
+L 222.247059 155.710588 
+Q 222.247059 157.870588 220.087059 157.870588 
+L 213.607059 157.870588 
+Q 211.447059 157.870588 211.447059 155.710588 
+L 211.447059 149.230588 
+Q 211.447059 147.070588 213.607059 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_189">
+    <path d="M 226.312941 147.070588 
+L 232.792941 147.070588 
+Q 234.952941 147.070588 234.952941 149.230588 
+L 234.952941 155.710588 
+Q 234.952941 157.870588 232.792941 157.870588 
+L 226.312941 157.870588 
+Q 224.152941 157.870588 224.152941 155.710588 
+L 224.152941 149.230588 
+Q 224.152941 147.070588 226.312941 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_190">
+    <path d="M 239.018824 147.070588 
+L 245.498824 147.070588 
+Q 247.658824 147.070588 247.658824 149.230588 
+L 247.658824 155.710588 
+Q 247.658824 157.870588 245.498824 157.870588 
+L 239.018824 157.870588 
+Q 236.858824 157.870588 236.858824 155.710588 
+L 236.858824 149.230588 
+Q 236.858824 147.070588 239.018824 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_191">
+    <path d="M 251.724706 147.070588 
+L 258.204706 147.070588 
+Q 260.364706 147.070588 260.364706 149.230588 
+L 260.364706 155.710588 
+Q 260.364706 157.870588 258.204706 157.870588 
+L 251.724706 157.870588 
+Q 249.564706 157.870588 249.564706 155.710588 
+L 249.564706 149.230588 
+Q 249.564706 147.070588 251.724706 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_192">
+    <path d="M 264.430588 147.070588 
+L 270.910588 147.070588 
+Q 273.070588 147.070588 273.070588 149.230588 
+L 273.070588 155.710588 
+Q 273.070588 157.870588 270.910588 157.870588 
+L 264.430588 157.870588 
+Q 262.270588 157.870588 262.270588 155.710588 
+L 262.270588 149.230588 
+Q 262.270588 147.070588 264.430588 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_193">
+    <path d="M 277.136471 147.070588 
+L 283.616471 147.070588 
+Q 285.776471 147.070588 285.776471 149.230588 
+L 285.776471 155.710588 
+Q 285.776471 157.870588 283.616471 157.870588 
+L 277.136471 157.870588 
+Q 274.976471 157.870588 274.976471 155.710588 
+L 274.976471 149.230588 
+Q 274.976471 147.070588 277.136471 147.070588 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_194">
+    <path d="M 162.783529 159.776471 
+L 169.263529 159.776471 
+Q 171.423529 159.776471 171.423529 161.936471 
+L 171.423529 168.416471 
+Q 171.423529 170.576471 169.263529 170.576471 
+L 162.783529 170.576471 
+Q 160.623529 170.576471 160.623529 168.416471 
+L 160.623529 161.936471 
+Q 160.623529 159.776471 162.783529 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_195">
+    <path d="M 175.489412 159.776471 
+L 181.969412 159.776471 
+Q 184.129412 159.776471 184.129412 161.936471 
+L 184.129412 168.416471 
+Q 184.129412 170.576471 181.969412 170.576471 
+L 175.489412 170.576471 
+Q 173.329412 170.576471 173.329412 168.416471 
+L 173.329412 161.936471 
+Q 173.329412 159.776471 175.489412 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_196">
+    <path d="M 188.195294 159.776471 
+L 194.675294 159.776471 
+Q 196.835294 159.776471 196.835294 161.936471 
+L 196.835294 168.416471 
+Q 196.835294 170.576471 194.675294 170.576471 
+L 188.195294 170.576471 
+Q 186.035294 170.576471 186.035294 168.416471 
+L 186.035294 161.936471 
+Q 186.035294 159.776471 188.195294 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_197">
+    <path d="M 200.901176 159.776471 
+L 207.381176 159.776471 
+Q 209.541176 159.776471 209.541176 161.936471 
+L 209.541176 168.416471 
+Q 209.541176 170.576471 207.381176 170.576471 
+L 200.901176 170.576471 
+Q 198.741176 170.576471 198.741176 168.416471 
+L 198.741176 161.936471 
+Q 198.741176 159.776471 200.901176 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_198">
+    <path d="M 213.607059 159.776471 
+L 220.087059 159.776471 
+Q 222.247059 159.776471 222.247059 161.936471 
+L 222.247059 168.416471 
+Q 222.247059 170.576471 220.087059 170.576471 
+L 213.607059 170.576471 
+Q 211.447059 170.576471 211.447059 168.416471 
+L 211.447059 161.936471 
+Q 211.447059 159.776471 213.607059 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_199">
+    <path d="M 226.312941 159.776471 
+L 232.792941 159.776471 
+Q 234.952941 159.776471 234.952941 161.936471 
+L 234.952941 168.416471 
+Q 234.952941 170.576471 232.792941 170.576471 
+L 226.312941 170.576471 
+Q 224.152941 170.576471 224.152941 168.416471 
+L 224.152941 161.936471 
+Q 224.152941 159.776471 226.312941 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_200">
+    <path d="M 239.018824 159.776471 
+L 245.498824 159.776471 
+Q 247.658824 159.776471 247.658824 161.936471 
+L 247.658824 168.416471 
+Q 247.658824 170.576471 245.498824 170.576471 
+L 239.018824 170.576471 
+Q 236.858824 170.576471 236.858824 168.416471 
+L 236.858824 161.936471 
+Q 236.858824 159.776471 239.018824 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_201">
+    <path d="M 251.724706 159.776471 
+L 258.204706 159.776471 
+Q 260.364706 159.776471 260.364706 161.936471 
+L 260.364706 168.416471 
+Q 260.364706 170.576471 258.204706 170.576471 
+L 251.724706 170.576471 
+Q 249.564706 170.576471 249.564706 168.416471 
+L 249.564706 161.936471 
+Q 249.564706 159.776471 251.724706 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #e4e8eb"/>
+   </g>
+   <g id="patch_202">
+    <path d="M 264.430588 159.776471 
+L 270.910588 159.776471 
+Q 273.070588 159.776471 273.070588 161.936471 
+L 273.070588 168.416471 
+Q 273.070588 170.576471 270.910588 170.576471 
+L 264.430588 170.576471 
+Q 262.270588 170.576471 262.270588 168.416471 
+L 262.270588 161.936471 
+Q 262.270588 159.776471 264.430588 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #a4c0d6"/>
+   </g>
+   <g id="patch_203">
+    <path d="M 277.136471 159.776471 
+L 283.616471 159.776471 
+Q 285.776471 159.776471 285.776471 161.936471 
+L 285.776471 168.416471 
+Q 285.776471 170.576471 283.616471 170.576471 
+L 277.136471 170.576471 
+Q 274.976471 170.576471 274.976471 168.416471 
+L 274.976471 161.936471 
+Q 274.976471 159.776471 277.136471 159.776471 
+z
+" clip-path="url(#clip1)" style="fill: #1b6298"/>
+   </g>
+   <g id="patch_204">
+    <path d="M 188.258824 69.882353 
+L 220.023529 69.882353 
+Q 223.2 69.882353 223.2 73.058824 
+L 223.2 104.823529 
+Q 223.2 108 220.023529 108 
+L 188.258824 108 
+Q 185.082353 108 185.082353 104.823529 
+L 185.082353 73.058824 
+Q 185.082353 69.882353 188.258824 69.882353 
+L 188.258824 69.882353 
+z
+" clip-path="url(#clip1)" style="fill: none; stroke-dasharray: 3.7,1.6; stroke-dashoffset: 0; stroke: #14212b; stroke-linejoin: miter"/>
+   </g>
+  </g>
+  <g id="patch_205">
+   <path d="M 138.800391 108 
+Q 143.99969 108 146.962921 108 
+" style="fill: none; stroke: #8a949c; stroke-width: 2; stroke-linecap: round"/>
+   <path d="M 142.162921 105.6 
+L 146.962921 108 
+L 142.162921 110.4 
+z
+" style="fill: #8a949c; stroke: #8a949c; stroke-width: 2; stroke-linecap: round"/>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="clip0">
+   <rect x="0" y="43.2" width="129.6" height="129.6"/>
+  </clipPath>
+  <clipPath id="clip1">
+   <rect x="158.4" y="43.2" width="129.6" height="129.6"/>
+  </clipPath>
+ </defs>
 </svg>

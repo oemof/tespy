@@ -66,21 +66,33 @@ def _working_directory(path):
         os.chdir(previous)
 
 
+def _quiet(verbose):
+    output = contextlib.ExitStack()
+    if not verbose:
+        output.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        output.enter_context(contextlib.redirect_stderr(io.StringIO()))
+    return output
+
+
 def render(name, verbose=False):
     """Run a figure job with both styles and write its figures."""
+    func, prepare = JOBS[name]
+    if prepare is not None:
+        with (
+            tempfile.TemporaryDirectory() as folder, _working_directory(folder),
+            matplotlib.rc_context(), _quiet(verbose)
+        ):
+            data = prepare()
+            plt.close("all")
     written = []
     for style_name, suffix in VARIANTS.items():
         set_defaults(style=style_name)
         style = get_style(style_name)
-        output = contextlib.ExitStack()
-        if not verbose:
-            output.enter_context(contextlib.redirect_stdout(io.StringIO()))
-            output.enter_context(contextlib.redirect_stderr(io.StringIO()))
         with (
             tempfile.TemporaryDirectory() as folder, _working_directory(folder),
-            matplotlib.rc_context(style.rc_params()), output
+            matplotlib.rc_context(style.rc_params()), _quiet(verbose)
         ):
-            figures = JOBS[name](style)
+            figures = func(style) if prepare is None else func(data, style)
             for target, figure in figures.items():
                 path = IMAGES / f"{target}{suffix}.svg"
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -47,7 +47,7 @@ def run_notebook(notebook):
     return namespace
 
 
-def thumbnail(figure):
+def thumbnail(figure, axis_lines=True):
     """Turn a figure into a thumbnail: the data with the x and y axis lines,
     without ticks, text, logo, color bar and background, in the size of the
     thumbnails."""
@@ -70,7 +70,7 @@ def thumbnail(figure):
             artist.remove()
         ax.set_facecolor("none")
         for side, spine in ax.spines.items():
-            spine.set_visible(side in ("left", "bottom"))
+            spine.set_visible(axis_lines and side in ("left", "bottom"))
     figure.suptitle("")
     for legend in list(figure.legends):
         legend.remove()

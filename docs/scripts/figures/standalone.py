@@ -1,17 +1,26 @@
 """Figures without a tutorial script, one function per figure."""
 import CoolProp.CoolProp as CP
 import numpy as np
+from matplotlib import pyplot as plt
+from matplotlib.patches import FancyArrowPatch
 
 from tespy.components import Compressor
 from tespy.components import CycleCloser
 from tespy.components import HeatExchanger
+from tespy.components import Motor
+from tespy.components import MovingBoundaryHeatExchanger
+from tespy.components import PowerSource
+from tespy.components import Pump
 from tespy.components import SectionedHeatExchanger
 from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
 from tespy.components import Source
 from tespy.components import Valve
 from tespy.connections import Connection
+from tespy.connections import PowerConnection
 from tespy.networks import Network
+from tespy.plotting import draw_matplotlib
+from tespy.plotting import incidence_matrix_data
 from tespy.plotting import plot_characteristic
 from tespy.plotting import plot_property_diagram
 from tespy.plotting import plot_QT_diagram
@@ -19,6 +28,7 @@ from tespy.tools.characteristics import CharMap
 from tespy.tools.characteristics import load_default_char
 
 from . import job
+from .common import THUMBNAIL_SIZE
 from .common import new_figure
 from .common import run_notebook
 from .common import thumbnail
@@ -42,9 +52,8 @@ def fluid_property_backends(style):
     return {"thumbnails/extend/fluid_property_backends": thumbnail(fig)}
 
 
-@job("fluid_property_libraries")
-def fluid_property_libraries(style):
-    """Property diagram of an R290 heat pump drawn by CoolPlot."""
+def _r290_heat_pump():
+    """Simple R290 heat pump cycle."""
     nw = Network(iterinfo=False)
     nw.units.set_defaults(temperature="°C", pressure="bar")
     closer, compressor = CycleCloser("cycle closer"), Compressor("compressor")
@@ -63,6 +72,12 @@ def fluid_property_libraries(style):
     condenser.set_attr(dp=0)
     nw.solve("design")
     nw.assert_convergence()
+    return nw
+
+
+@job("fluid_property_libraries", prepare=_r290_heat_pump)
+def fluid_property_libraries(nw, style):
+    """Property diagram of an R290 heat pump drawn by CoolPlot."""
     ax = plot_property_diagram(nw, "1", "ph", logo=False, title="")
     return {"thumbnails/extend/custom_eos": thumbnail(ax.figure)}
 
@@ -94,21 +109,26 @@ def _steam_condenser(heat_exchanger):
     return c1, c2, d1, d2
 
 
-@job("sectioned_vs_heat_exchanger")
-def sectioned_vs_heat_exchanger(style):
-    """Q-T diagram of the sectioned heat exchanger with the straight lines a
-    heat exchanger without sections assumes."""
+def _sectioned_and_plain_condenser():
     sectioned = SectionedHeatExchanger("condenser")
     _steam_condenser(sectioned)
+    c1, c2, d1, d2 = _steam_condenser(HeatExchanger("condenser"))
+    Q = [0, abs(c1.m.val_SI * (c1.h.val_SI - c2.h.val_SI)) / 1e3]
+    return sectioned, Q, [c2.T.val, c1.T.val], [d1.T.val, d2.T.val]
+
+
+@job("sectioned_vs_heat_exchanger", prepare=_sectioned_and_plain_condenser)
+def sectioned_vs_heat_exchanger(data, style):
+    """Q-T diagram of the sectioned heat exchanger with the straight lines a
+    heat exchanger without sections assumes."""
+    sectioned, Q, T_hot, T_cold = data
     ax = plot_QT_diagram(sectioned, logo=False, title="")
     # the boundaries of all sections are too dense for a thumbnail
     for line in list(ax.lines):
         if line.get_linestyle() == "None":
             line.remove()
-    c1, c2, d1, d2 = _steam_condenser(HeatExchanger("condenser"))
-    Q = [0, abs(c1.m.val_SI * (c1.h.val_SI - c2.h.val_SI)) / 1e3]
-    ax.plot(Q, [c2.T.val, c1.T.val], color=style.muted, linestyle="--")
-    ax.plot(Q, [d1.T.val, d2.T.val], color=style.muted, linestyle="--")
+    ax.plot(Q, T_hot, color=style.muted, linestyle="--")
+    ax.plot(Q, T_cold, color=style.muted, linestyle="--")
     return {
         "thumbnails/how_to_guides/SectionedHeatExchanger_vs_HeatExchanger": thumbnail(ax.figure)
     }
@@ -136,11 +156,15 @@ def zeotropic_heat_pump(style):
     return {"thumbnails/how_to_guides/zeotropic_heat_pump": thumbnail(fig)}
 
 
-@job("co2_cycle")
-def co2_cycle(style):
-    """COP over the gas cooler pressure of the CO2 booster system."""
+def _co2_cycle_results():
     names = run_notebook("model_library/co2_cycle.ipynb")
-    sweep, log = names["sweep"], names["log"]
+    return names["sweep"], names["log"]
+
+
+@job("co2_cycle", prepare=_co2_cycle_results)
+def co2_cycle(data, style):
+    """COP over the gas cooler pressure of the CO2 booster system."""
+    sweep, log = data
     best = log.loc[log["COP"].idxmax()]
     fig, ax = new_figure()
     ax.plot(sweep["gas_cooler_pressure_bar"], sweep["COP"], color=style.muted)
@@ -155,16 +179,20 @@ def co2_cycle(style):
     return {"thumbnails/model_library/co2_cycle": thumbnail(fig)}
 
 
-@job("heat_pump_partload")
-def heat_pump_partload(style):
-    """Isentropic efficiency map of the compressor with the design point."""
+def _partload_map():
     names = run_notebook("model_library/heat_pump_partload.ipynb")
     T_evap, T_cond = names["T_evap"], names["T_cond"]
     eta_s = names["calc_EN12900"](
         names["interpolate_polys"](names["eta_s_polys"], names["F_DESIGN"]),
         T_evap, T_cond
     )
-    design = names["results_map"]
+    return T_evap, T_cond, eta_s, names["results_map"]
+
+
+@job("heat_pump_partload", prepare=_partload_map)
+def heat_pump_partload(data, style):
+    """Isentropic efficiency map of the compressor with the design point."""
+    T_evap, T_cond, eta_s, design = data
     fig, ax = new_figure()
     filled = ax.contourf(T_evap, T_cond, eta_s, levels=12, cmap=style.colormap())
     ax.contour(
@@ -177,3 +205,72 @@ def heat_pump_partload(style):
     )
     ax.grid(False)
     return {"thumbnails/model_library/heat_pump_partload": thumbnail(fig)}
+
+
+def _heat_pump_with_internal_heat_exchanger():
+    """R290 heat pump with an internal heat exchanger and pumps in the water
+    circuits of heat source and heat sink and a motor driving the
+    compressor: ten equations in small blocks and one coupled block."""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="°C", pressure="bar", heat="kW")
+    closer, compressor = CycleCloser("cycle closer"), Compressor("compressor")
+    valve = Valve("valve")
+    condenser = MovingBoundaryHeatExchanger("condenser")
+    evaporator = MovingBoundaryHeatExchanger("evaporator")
+    internal = HeatExchanger("internal heat exchanger")
+    sink_pump, source_pump = Pump("sink pump"), Pump("source pump")
+    c1 = Connection(closer, "out1", condenser, "in1", label="1")
+    c2 = Connection(condenser, "out1", internal, "in1", label="2")
+    c3 = Connection(internal, "out1", valve, "in1", label="3")
+    c4 = Connection(valve, "out1", evaporator, "in2", label="4")
+    c5 = Connection(evaporator, "out2", internal, "in2", label="5")
+    c6 = Connection(internal, "out2", compressor, "in1", label="6")
+    c7 = Connection(compressor, "out1", closer, "in1", label="7")
+    a0 = Connection(Source("sink in"), "out1", sink_pump, "in1", label="a0")
+    a1 = Connection(sink_pump, "out1", condenser, "in2", label="a1")
+    a2 = Connection(condenser, "out2", Sink("sink out"), "in1", label="a2")
+    b0 = Connection(Source("source in"), "out1", source_pump, "in1", label="b0")
+    b1 = Connection(source_pump, "out1", evaporator, "in1", label="b1")
+    b2 = Connection(evaporator, "out1", Sink("source out"), "in1", label="b2")
+    nw.add_conns(c1, c2, c3, c4, c5, c6, c7, a0, a1, a2, b0, b1, b2)
+    motor = Motor("motor")
+    e1 = PowerConnection(PowerSource("grid"), "power", motor, "power_in", label="e1")
+    e2 = PowerConnection(motor, "power_out", compressor, "power", label="e2")
+    nw.add_conns(e1, e2)
+    motor.set_attr(eta=0.95)
+    condenser.set_attr(dp1=0, dp2=0, Q=-1e3, td_pinch=5)
+    evaporator.set_attr(dp1=0, dp2=0)
+    internal.set_attr(dp1=0, dp2=0)
+    compressor.set_attr(eta_s=0.8)
+    sink_pump.set_attr(eta_s=0.7)
+    source_pump.set_attr(eta_s=0.7)
+    c1.set_attr(fluid={"R290": 1})
+    c2.set_attr(td_bubble=2)
+    c5.set_attr(T_dew=5, td_dew=2)
+    c6.set_attr(td_dew=10)
+    a0.set_attr(fluid={"water": 1}, p=1, T=50)
+    a1.set_attr(p=2)
+    a2.set_attr(T=65)
+    b0.set_attr(fluid={"water": 1}, p=1, T=15)
+    b1.set_attr(p=2)
+    b2.set_attr(T=10)
+    nw.solve("design")
+    nw.assert_convergence()
+    return nw
+
+
+@job("solver", prepare=_heat_pump_with_internal_heat_exchanger)
+def solver(nw, style):
+    """Incidence matrix of a small heat pump and its block lower triangular
+    form, with an arrow in between."""
+    fig = plt.figure(figsize=THUMBNAIL_SIZE)
+    for position, block_order in (([0.0, 0.05, 0.45, 0.9], False), ([0.55, 0.05, 0.45, 0.9], True)):
+        draw_matplotlib(
+            incidence_matrix_data(nw, block_order=block_order),
+            ax=fig.add_axes(position), logo=False
+        )
+    fig.add_artist(FancyArrowPatch(
+        (0.475, 0.5), (0.525, 0.5), transform=fig.transFigure,
+        arrowstyle="-|>", mutation_scale=12, linewidth=2, color=style.muted
+    ))
+    return {"thumbnails/building_blocks/solver": thumbnail(fig, axis_lines=False)}

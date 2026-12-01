@@ -110,3 +110,4 @@ def optimization(style):
         "tutorials/optimization/optimization_result": "optimization_result.svg",
         "thumbnails/integrate/optimization_result": thumbnail(fig),
     }
+

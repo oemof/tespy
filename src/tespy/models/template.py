@@ -218,6 +218,13 @@ class ModelTemplate():
         -------
         fluprodia.FluidPropertyDiagram
             Diagram with calculated isolines.
+
+        Note
+        ----
+        Only the deprecated fluprodia based plot methods use this diagram,
+        it will be removed together with them in version 0.14. Customize the
+        diagrams of :py:meth:`plot_property_diagram` with its
+        :code:`diagram_hook`.
         """
         from fluprodia import FluidPropertyDiagram
 
@@ -292,6 +299,12 @@ class ModelTemplate():
         -------
         bool
         """
+        msg = (
+            "supports_fluid_diagram is deprecated and will be removed in "
+            "version 0.14, plot_property_diagram raises a ValueError for fluids "
+            "it cannot draw."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
         if connection_label not in self.nw.conns.index:
             return False
         fluid_name = single_fluid(self.nw.get_conn(connection_label).fluid_data)

@@ -20,9 +20,8 @@ for fluid in ["NH3", "R290"]:
 
     # %% log(p)-h diagram
 
-    fig, ax = hp.plot_logph_diagram_matplotlib("c1")
-    plt.tight_layout()
-    fig.savefig(f"{fluid}_logph.svg")
+    ax = hp.plot_property_diagram("c1", "ph")
+    ax.figure.savefig(f"{fluid}_logph.svg")
     plt.close()
 
     # %% exergy analysis at design point

@@ -64,3 +64,8 @@ def test_old_QT_plot_is_deprecated(model):
 def test_register_diagram_is_deprecated(model):
     with pytest.warns(FutureWarning, match="0.14"):
         model.register_diagram("R290", MagicMock())
+
+
+def test_supports_fluid_diagram_is_deprecated(model):
+    with pytest.warns(FutureWarning, match="plot_property_diagram"):
+        model.supports_fluid_diagram("1")

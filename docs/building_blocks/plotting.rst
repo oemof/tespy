@@ -449,6 +449,11 @@ deprecated and will be removed in version 0.14.
       - :code:`plot_QT_diagram(label)`
     * - :code:`register_diagram(fluid, diagram)`
       - :code:`diagram_hook` argument of :code:`plot_property_diagram`
+    * - :code:`create_diagram(fluid)` (overridden in a model)
+      - :code:`diagram_hook` argument of :code:`plot_property_diagram`
+    * - :code:`supports_fluid_diagram(label)`
+      - :code:`plot_property_diagram` raises a :code:`ValueError` for fluids
+        it cannot draw
     * - :code:`CharLine.plot(path, ...)`, :code:`CharMap.plot(path, ...)`
       - :py:func:`tespy.plotting.plot_characteristic`
     * - :code:`IncompressibleFluidWrapper.get_fitting_report()`

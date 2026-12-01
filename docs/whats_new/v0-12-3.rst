@@ -49,6 +49,10 @@ Deprecations
         - :code:`plot_QT_diagram(label)`
       * - :code:`register_diagram(fluid, diagram)`
         - :code:`diagram_hook` of :code:`plot_property_diagram`
+      * - :code:`create_diagram(fluid)`
+        - :code:`diagram_hook` of :code:`plot_property_diagram`
+      * - :code:`supports_fluid_diagram(label)`
+        - :code:`plot_property_diagram` raises for unsupported fluids
       * - :code:`CharLine.plot`, :code:`CharMap.plot`
         - :code:`tespy.plotting.plot_characteristic`
       * - :code:`IncompressibleFluidWrapper.get_fitting_report`

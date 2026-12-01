@@ -377,23 +377,22 @@ TESPY = Style(
     surface="#ffffff",
     ink="#14212b",
     ink_secondary="#4d5a64",
-    muted="#8a949c",
+    muted="#b0b7bd",
     grid="#e4e8eb",
     frame="#b9c1c7",
     categorical=(
-        "#1b6298", "#e0662b", "#1f9d8d", "#b98900", "#8a4fa3", "#c8375a",
-        "#3b4fc4", "#5a8a00"
+        "#1f567d", "#b97800", "#00876b", "#b4568c", "#3a8fc4", "#6b6b6b"
     ),
-    hot="#d1492e",
-    cold="#1b6298",
+    hot="#c64b0c",
+    cold="#1f567d",
     cycle="#1f567d",
     invalid="#d03b3b",
-    sequential=("#eaf1f7", "#a9c6dd", "#5f94bd", "#1f567d", "#0e2f47"),
-    scale=("#26215c", "#1b5e96", "#178f8b", "#58ad55", "#c7cb3a", "#f6e14b"),
-    diverging=("#1b6298", "#8fb3d1", "#ecebe8", "#e6a189", "#b8321f"),
+    sequential=("#dde8f2", "#a9c6dd", "#5f94bd", "#1f567d", "#0e2f47"),
+    scale=("#26215c", "#1f567d", "#13757a", "#2f8a4c", "#7a8a14", "#a88400"),
+    diverging=("#1f567d", "#8fb3d1", "#efefef", "#d9956a", "#a14a00"),
     isolines={
-        "T": "#d1492e", "p": "#8a4fa3", "h": "#b98900", "s": "#1b6298",
-        "rho": "#1f9d8d", "u": "#c8375a"
+        "T": "#e3a597", "p": "#c3aad3", "h": "#d6bd84", "s": "#9fb8d6",
+        "rho": "#8fc7bf", "u": "#c4c4c4"
     },
 )
 
@@ -402,23 +401,22 @@ TESPY_DARK = Style(
     surface="#161b1f",
     ink="#f1f4f6",
     ink_secondary="#c2cad0",
-    muted="#87929a",
+    muted="#5c656c",
     grid="#272e34",
     frame="#465058",
     categorical=(
-        "#3f8fd0", "#dd6a35", "#1fa797", "#b88a0c", "#9f6fd0", "#e0506e",
-        "#5f78e8", "#6aa31a"
+        "#5f9fd6", "#e69f00", "#1fb58a", "#d98cb5", "#7cc4ef", "#9a9a9a"
     ),
     hot="#e2674a",
-    cold="#3f8fd0",
-    cycle="#6fb3e8",
+    cold="#5f9fd6",
+    cycle="#5f9fd6",
     invalid="#e66767",
-    sequential=("#eaf1f7", "#a9c6dd", "#6fa3cc", "#3f7fb3", "#2a6290"),
-    scale=("#2e2a6e", "#2f72b4", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
-    diverging=("#3f8fd0", "#2a4d6b", "#3a3c3e", "#6e3b2c", "#e2674a"),
+    sequential=("#d0dfec", "#a9c6dd", "#6fa3cc", "#3f7fb3", "#1e5585"),
+    scale=("#6a6fd0", "#3f8fd0", "#1fa597", "#69b95a", "#cfd246", "#fbe960"),
+    diverging=("#3f8fd0", "#2f5478", "#3a3d40", "#7a4a2a", "#e2674a"),
     isolines={
-        "T": "#e2674a", "p": "#9f6fd0", "h": "#b88a0c", "s": "#3f8fd0",
-        "rho": "#1fa797", "u": "#e0506e"
+        "T": "#8a5a50", "p": "#6e5c80", "h": "#7d6c45", "s": "#4f6680",
+        "rho": "#3f706a", "u": "#5c5c5c"
     },
     logo="dark",
 )
@@ -428,17 +426,17 @@ TESPY_PAPER = Style(
     surface="#ffffff",
     ink="#000000",
     ink_secondary="#333333",
-    muted="#7a7a7a",
+    muted="#b3b3b3",
     grid="#d9d9d9",
     frame="#000000",
-    categorical=("#000000", "#1f567d", "#6b6b6b", "#9a9a9a"),
+    categorical=("#000000", "#1f567d", "#555555", "#959595"),
     hot="#000000",
     cold="#1f567d",
     cycle="#1f567d",
     invalid="#7a7a7a",
     sequential=("#f4f4f4", "#bdbdbd", "#737373", "#252525"),
-    scale=("#252525", "#4f4f4f", "#787878", "#a1a1a1", "#c8c8c8"),
-    diverging=("#1f567d", "#8fa9bf", "#f1f1f1", "#a3a3a3", "#252525"),
+    scale=("#a0a0a0", "#7a7a7a", "#555555", "#333333", "#1a1a1a"),
+    diverging=("#1f567d", "#8fa9bf", "#f7f7f7", "#d9956a", "#a14a00"),
     isolines=None,
     dashes=("solid", "dash", "dashdot", "dot"),
     font_family=(

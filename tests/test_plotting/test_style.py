@@ -65,15 +65,22 @@ def test_sequential_colormap_ends_apart_from_a_dark_surface():
     assert _luminance(style.sequential[-1]) > 2 * _luminance(style.surface)
 
 
-@pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])
+@pytest.mark.parametrize("name", ["tespy", "tespy-dark"])
 def test_scale_colormap_rises_in_lightness(name):
     """Points and lines colored by a value: perceptually ordered like
-    viridis, no step is close to the surface color."""
+    viridis, in the same orientation in light and dark mode."""
     style = get_style(name)
     lightness = [_luminance(c) for c in style.scale]
     assert lightness == sorted(lightness)
     assert style.surface not in style.scale
     assert style.colormap("scale").name == f"{style.name}_scale"
+
+
+def test_paper_scale_follows_its_sequential_colormap():
+    """In print, grays from light to dark like the filled areas."""
+    style = get_style("tespy-paper")
+    lightness = [_luminance(c) for c in style.scale]
+    assert lightness == sorted(lightness, reverse=True)
 
 
 @pytest.mark.parametrize("name", ["tespy", "tespy-paper", "tespy-dark"])

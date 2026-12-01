@@ -105,7 +105,8 @@ def optimization(style):
     )
     ax.scatter(
         best["extraction pressure 1"], best["extraction pressure 2"],
-        color=style.hot, marker="x", s=150, linewidths=3
+        color=style.cycle, marker="X", s=240, edgecolors=style.surface,
+        linewidths=1.5, zorder=5
     )
     return {
         "tutorials/optimization/optimization_result": "optimization_result.svg",

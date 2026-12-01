@@ -104,7 +104,7 @@ L 3.00024 6.559554
 L 3.00024 10.118868 
 L 3.00024 12.194736 
 z
-" clip-path="url(#clip0)" style="fill: #e0eaf3"/>
+" clip-path="url(#clip0)" style="fill: #d5e3ef"/>
     <path d="M 7.779893 27.92604 
 L 7.796503 27.915437 
 L 12.559546 24.855521 
@@ -142,7 +142,7 @@ L 3.00024 24.356123
 L 3.00024 27.915437 
 L 3.00024 30.997795 
 z
-" clip-path="url(#clip0)" style="fill: #cadcea"/>
+" clip-path="url(#clip0)" style="fill: #c4d7e8"/>
     <path d="M 3.318331 49.271321 
 L 7.779893 46.479359 
 L 9.013065 45.712007 
@@ -204,7 +204,7 @@ L 3.00024 45.712007
 L 3.00024 49.271321 
 L 3.00024 49.46982 
 z
-" clip-path="url(#clip0)" style="fill: #b4cde1"/>
+" clip-path="url(#clip0)" style="fill: #b2cce1"/>
     <path d="M 4.580568 67.06789 
 L 7.779893 65.090464 
 L 10.351907 63.508576 
@@ -2444,7 +2444,7 @@ L 284.99976 173.796307
    </g>
    <g id="line2d_17">
     <defs>
-     <path id="m199f8ec3a8" d="M 0 -8 
+     <path id="mf79ef6035c" d="M 0 -8 
 L -1.796112 -2.472136 
 L -7.608452 -2.472136 
 L -2.90617 0.944272 
@@ -2458,7 +2458,7 @@ z
 " style="stroke: #ffffff; stroke-linejoin: bevel"/>
     </defs>
     <g clip-path="url(#clip0)">
-     <use xlink:href="#m199f8ec3a8" x="172.199952" y="120.343477" style="fill: #d1492e; stroke: #ffffff; stroke-linejoin: bevel"/>
+     <use xlink:href="#mf79ef6035c" x="172.199952" y="120.343477" style="fill: #c64b0c; stroke: #ffffff; stroke-linejoin: bevel"/>
     </g>
    </g>
    <g id="patch_3">

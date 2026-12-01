@@ -104,7 +104,7 @@ L 3.00024 6.559554
 L 3.00024 10.118868 
 L 3.00024 12.194736 
 z
-" clip-path="url(#clip0)" style="fill: #e0eaf3"/>
+" clip-path="url(#clip0)" style="fill: #cadbea"/>
     <path d="M 7.779893 27.92604 
 L 7.796503 27.915437 
 L 12.559546 24.855521 
@@ -142,7 +142,7 @@ L 3.00024 24.356123
 L 3.00024 27.915437 
 L 3.00024 30.997795 
 z
-" clip-path="url(#clip0)" style="fill: #cadcea"/>
+" clip-path="url(#clip0)" style="fill: #bdd3e5"/>
     <path d="M 3.318331 49.271321 
 L 7.779893 46.479359 
 L 9.013065 45.712007 
@@ -204,7 +204,7 @@ L 3.00024 45.712007
 L 3.00024 49.271321 
 L 3.00024 49.46982 
 z
-" clip-path="url(#clip0)" style="fill: #b4cde1"/>
+" clip-path="url(#clip0)" style="fill: #b0cae0"/>
     <path d="M 4.580568 67.06789 
 L 7.779893 65.090464 
 L 10.351907 63.508576 
@@ -1410,7 +1410,7 @@ L 256.321843 211.415573
 L 251.54219 212.483644 
 L 249.188854 212.99976 
 z
-" clip-path="url(#clip0)" style="fill: #3b7aad"/>
+" clip-path="url(#clip0)" style="fill: #3978ab"/>
     <path d="M 74.695033 210.181508 
 L 77.006775 212.99976 
 L 79.474686 212.99976 
@@ -1640,7 +1640,7 @@ L 71.672122 202.321818
 L 72.478843 205.881132 
 L 74.154073 209.440446 
 z
-" clip-path="url(#clip0)" style="fill: #3470a1"/>
+" clip-path="url(#clip0)" style="fill: #2e699b"/>
     <path d="M 198.966008 181.002723 
 L 203.745661 181.805233 
 L 208.525314 182.327059 
@@ -1734,7 +1734,7 @@ L 189.406702 177.454724
 L 194.186355 179.551959 
 L 198.801226 180.965935 
 z
-" clip-path="url(#clip0)" style="fill: #2d6795"/>
+" clip-path="url(#clip0)" style="fill: #235c8c"/>
    </g>
    <g id="QuadContourSet_2">
     <path clip-path="url(#clip0)" style="fill: none; stroke: #161b1f; stroke-width: 0.6"/>

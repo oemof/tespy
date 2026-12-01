@@ -218,10 +218,13 @@ best = data.loc[data["efficiency"].values == data["efficiency"].max()]
 ax.scatter(
     x=best["extraction pressure 1"],
     y=best["extraction pressure 2"],
-    color=style.hot,
-    marker="x",
-    s=150,
-    linewidths=3,
+    # the optimum: a large mark with a halo of the background color
+    color=style.cycle,
+    marker="X",
+    s=240,
+    edgecolors=style.surface,
+    linewidths=1.5,
+    zorder=5,
 )
 cbar = plt.colorbar(sc)
 cbar.set_label("Thermal efficiency in %")

@@ -53,13 +53,14 @@ Deprecations
         - :code:`diagram_hook` of :code:`plot_property_diagram`
       * - :code:`supports_fluid_diagram(label)`
         - :code:`plot_property_diagram` raises for unsupported fluids
-      * - :code:`CharLine.plot`, :code:`CharMap.plot`
-        - :code:`tespy.plotting.plot_characteristic`
       * - :code:`IncompressibleFluidWrapper.get_fitting_report`
         - :code:`tespy.plotting.plot_fitting_report`
 
 API Changes
 ###########
+- The :code:`plot` methods of :code:`CharLine` and :code:`CharMap` are
+  removed, use :code:`tespy.plotting.plot_characteristic` instead
+  (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
 - :code:`Subsystem.get_conn` and :code:`Subsystem.get_comp` raise a
   :code:`KeyError` for unknown labels instead of returning :code:`None`.
 - Subsystem labels must not contain :code:`/` and cannot be changed after the

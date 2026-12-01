@@ -15,7 +15,6 @@ SPDX-License-Identifier: MIT
 """
 import json
 import os
-import warnings
 from typing import NamedTuple
 
 import numpy as np
@@ -262,46 +261,6 @@ class CharLine:
             if getattr(self, key) is not None:
                 export[key] = getattr(self, key)
         return export
-
-    def plot(self, path, title, xlabel, ylabel):
-        """Plot the data points of the line and save the figure.
-
-        Parameters
-        ----------
-        path : str
-            File path to save the figure to.
-
-        title : str
-            Title of the plot.
-
-        xlabel : str
-            Label of the x-axis.
-
-        ylabel : str
-            Label of the y-axis.
-        """
-        msg = (
-            "The plot method of characteristics is deprecated and will be "
-            "removed in version 0.14, use "
-            "tespy.plotting.plot_characteristic instead."
-        )
-        warnings.warn(msg, FutureWarning, stacklevel=2)
-
-        from matplotlib import pyplot as plt
-
-        # plotting
-        fig = plt.figure()
-        ax = plt.subplot()
-        ax.plot(self.x, self.y, 'x', mew=2)
-        plt.grid(linestyle='dotted')
-        # formatting
-        plt.tight_layout()
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        ax.set_title(title)
-        # export
-        fig.savefig(path, bbox_inches='tight')
-        plt.close(fig)
 
 
 class CharMap:
@@ -633,47 +592,6 @@ class CharMap:
             if getattr(self, key) is not None:
                 export[key] = getattr(self, key)
         return export
-
-    def plot(self, path, title, xlabel, ylabel):
-        """Plot z over y for every x value and save the figure.
-
-        Parameters
-        ----------
-        path : str
-            File path to save the figure to.
-
-        title : str
-            Title of the plot.
-
-        xlabel : str
-            Label of the x-axis.
-
-        ylabel : str
-            Label of the y-axis.
-        """
-        msg = (
-            "The plot method of characteristics is deprecated and will be "
-            "removed in version 0.14, use "
-            "tespy.plotting.plot_characteristic instead."
-        )
-        warnings.warn(msg, FutureWarning, stacklevel=2)
-
-        from matplotlib import pyplot as plt
-
-        # plotting
-        fig = plt.figure()
-        ax = plt.subplot()
-        for datapoint in range(len(self.x)):
-            ax.plot(self.y[datapoint], self.z[datapoint], 'x', mew=2)
-        plt.grid(linestyle='dotted')
-        # formatting
-        plt.tight_layout()
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        ax.set_title(title)
-        # export
-        fig.savefig(path, bbox_inches='tight')
-        plt.close(fig)
 
 
 class Polynomial:

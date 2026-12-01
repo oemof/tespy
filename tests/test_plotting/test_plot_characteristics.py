@@ -158,15 +158,6 @@ def test_plotly_plot_hover():
     assert "x = " in point.hovertemplate
 
 
-@pytest.mark.parametrize("char", [
-    CharLine([0, 1], [1, 1]),
-    CharMap(x=[0, 1], y=[[0, 1], [0, 1]], z=[[1, 1], [1, 1]]),
-])
-def test_old_plot_methods_are_deprecated(char, tmp_path):
-    with pytest.warns(FutureWarning, match="0.14"):
-        char.plot(str(tmp_path / "char.png"), "title", "x", "y")
-
-
 def test_polynomial_contour_is_drawn_by_both_renderers():
     polynomial = EN12900Polynomial([1000, 20, -5, 0, 0, 0, 0, 0, 0, 0])
     kwargs = {"ranges": [(-20, 10), (30, 60)], "operating_points": [(-5, 45)]}

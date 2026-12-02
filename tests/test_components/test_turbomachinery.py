@@ -244,19 +244,31 @@ def turbine_offdesign(turbine_design) -> SimpleNamespace:
     return net
 
 
-class TestTurbomachinery:
+@fixture
+def steamturbine_design(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(SteamTurbine("turbine"))
+    # start in gas, end in gas
+    net.c1.set_attr(fluid={"H2O": 1}, m=15, p=100, T=500)
+    net.c2.set_attr(td_dew=0.5)
+    net.eta_s_dry = 0.9
+    net.instance.set_attr(eta_s_dry=net.eta_s_dry, alpha=1)
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    return net
 
-    def setup_network(self, instance):
-        self.nw = Network()
-        self.nw.units.set_defaults(**{
-            "pressure": "bar", "pressure_difference": "bar",
-            "temperature": "degC", "volumetric_flow": "m3/s"
-        })
-        self.source = Source("source")
-        self.sink = Sink("sink")
-        self.c1 = Connection(self.source, "out1", instance, "in1")
-        self.c2 = Connection(instance, "out1", self.sink, "in1")
-        self.nw.add_conns(self.c1, self.c2)
+
+@fixture
+def turbomachine_design(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Turbomachine("turbomachine"))
+    fl = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
+    net.c1.set_attr(fluid=fl, m=10, p=1, h=1e5)
+    net.c2.set_attr(p=3, h=2e5)
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    return net
+
+
+class TestTurbomachinery:
 
     def test_eta_s_design(self, turbocompressor_design):
         net: SimpleNamespace = turbocompressor_design
@@ -514,96 +526,58 @@ class TestTurbomachinery:
         net.nw.solve("design")
         net.nw.assert_convergence()
 
-    def test_SteamTurbine(self, tmp_path):
-        instance = SteamTurbine("turbine")
-        self.setup_network(instance)
-        fl = {"H2O": 1}
-        # start in gas, end in gas
-        self.c1.set_attr(fluid=fl, m=15, p=100, T=500)
-        self.c2.set_attr(td_dew=0.5)
+    def test_steamturbine_dry_expansion(self, steamturbine_design):
+        net: SimpleNamespace = steamturbine_design
+        assert net.instance.eta_s.val == approx(net.eta_s_dry, abs=1e-4)
 
-        eta_s_dry = 0.9
-        instance.set_attr(eta_s_dry=eta_s_dry, alpha=1)
+    def test_steamturbine_outlet_wet(self, steamturbine_design):
+        net: SimpleNamespace = steamturbine_design
+        net.c2.set_attr(td_dew=None, x=0.9)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        assert net.instance.eta_s.val != approx(net.eta_s_dry, abs=1e-4)
 
-        self.nw.solve("design")
-        self.nw.assert_convergence()
+    def test_steamturbine_inlet_and_outlet_wet(self, steamturbine_design):
+        net: SimpleNamespace = steamturbine_design
+        net.c1.set_attr(T=None, x=0.99)
+        net.c2.set_attr(td_dew=None, x=0.9)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        assert net.instance.eta_s.val != approx(net.eta_s_dry, abs=1e-4)
 
-        eta_s = round(instance.eta_s.val, 4)
-        msg = (
-            f"In gas expansion isentropic ({eta_s}) and dry "
-            f"efficiency ({eta_s_dry}) have to be identical."
-        )
-        assert eta_s_dry == eta_s, msg
-
-        # end in two phase
-        self.c2.set_attr(td_dew=None, x=0.9)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-        eta_s = round(instance.eta_s.val, 4)
-        msg = (
-            f"In gas expansion isentropic ({eta_s}) and dry "
-            f"efficiency ({eta_s_dry}) cannot be identical."
-        )
-        assert eta_s_dry != eta_s, msg
-
-        # start in two phase
-        self.c1.set_attr(T=None, x=0.99)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-        eta_s = round(instance.eta_s.val, 4)
-        msg = (
-            f"In gas expansion isentropic ({eta_s}) and dry "
-            f"efficiency ({eta_s_dry}) cannot be identical."
-        )
-        assert eta_s_dry != eta_s, msg
-
-    def test_SteamTurbine_outlet_near_saturation(self):
+    @mark.parametrize("T", [191.5, 191.55, 192.0])
+    def test_steamturbine_outlet_near_saturation(self, build_network, T):
         """Expansion ending marginally wet or marginally superheated must
         converge, see https://github.com/oemof/tespy/pull/1065."""
-        for T in [191.5, 191.55, 192.0]:
-            instance = SteamTurbine("turbine")
-            self.setup_network(instance)
-            instance.set_attr(eta_s_dry=0.9, alpha=1)
-            self.c1.set_attr(fluid={"H2O": 1}, m=1, p=8.763839, T=T)
-            self.c2.set_attr(p=6.307527)
-            self.nw.solve("design")
-            self.nw.assert_convergence()
+        net: SimpleNamespace = build_network(SteamTurbine("turbine"))
+        net.instance.set_attr(eta_s_dry=0.9, alpha=1)
+        net.c1.set_attr(fluid={"H2O": 1}, m=1, p=8.763839, T=T)
+        net.c2.set_attr(p=6.307527)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
 
-    def test_Turbomachine(self):
-        """Test component properties of turbomachines."""
-        instance = Turbomachine("turbomachine")
-        self.setup_network(instance)
-        fl = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
-        self.c1.set_attr(fluid=fl, m=10, p=1, h=1e5)
-        self.c2.set_attr(p=3, h=2e5)
+    # pressure ratio and power are the basic functions for turbomachines,
+    # these are inherited by all children, thus only tested here
+    def test_turbomachine_design(self, turbomachine_design):
+        net: SimpleNamespace = turbomachine_design
+        power = net.c1.m.val_SI * (net.c2.h.val_SI - net.c1.h.val_SI)
+        pr = net.c2.p.val_SI / net.c1.p.val_SI
+        assert net.instance.P.val == approx(power)
+        assert net.instance.pr.val == approx(pr)
 
-        # pressure ratio and power are the basic functions for turbomachines,
-        # these are inherited by all children, thus only tested here
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        power = self.c1.m.val_SI * (self.c2.h.val_SI - self.c1.h.val_SI)
-        pr = self.c2.p.val_SI / self.c1.p.val_SI
-        msg = f"Value of power must be {power}, is {instance.P.val}."
-        assert approx(power) == instance.P.val, msg
-        msg = f"Value of pressure ratio must be {pr}, is {instance.pr.val}."
-        assert pr == instance.pr.val, msg
+    def test_turbomachine_pressure_ratio_specified(self, turbomachine_design):
+        net: SimpleNamespace = turbomachine_design
+        net.c2.set_attr(p=None)
+        net.instance.set_attr(pr=5)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        assert net.c2.p.val_SI / net.c1.p.val_SI == approx(5)
 
-        # test pressure ratio specification
-        self.c2.set_attr(p=None)
-        instance.set_attr(pr=5)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        pr = self.c2.p.val_SI / self.c1.p.val_SI
-        msg = f"Value of pressure ratio must be {pr}, is {instance.pr.val}."
-        assert pr == instance.pr.val, msg
-
-        # test power specification
-        self.c2.set_attr(h=None)
-        instance.set_attr(P=1e5)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        power = self.c1.m.val_SI * (self.c2.h.val_SI - self.c1.h.val_SI)
-        msg = f"Value of power must be {power}, is {instance.P.val}."
-        assert approx(power) == instance.P.val, msg
+    def test_turbomachine_power_specified(self, turbomachine_design):
+        net: SimpleNamespace = turbomachine_design
+        net.c2.set_attr(p=None, h=None)
+        net.instance.set_attr(pr=5, P=1e5)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        power = net.c1.m.val_SI * (net.c2.h.val_SI - net.c1.h.val_SI)
+        assert power == approx(1e5)

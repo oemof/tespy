@@ -57,6 +57,28 @@ def calc_eta_expansion(c1: Connection, c2: Connection) -> float:
     return  (c2.h.val_SI - c1.h.val_SI) / (h_s - c1.h.val_SI)
 
 
+def calc_P(c1: Connection, c2: Connection) -> float:
+    return c1.m.val_SI * (c2.h.val_SI - c1.h.val_SI)
+
+
+def calc_pr(c1: Connection, c2: Connection) -> float:
+    return c2.p.val_SI / c1.p.val_SI
+
+
+def calc_dp(c1: Connection, c2: Connection) -> float:
+    return c1.p.val_SI - c2.p.val_SI
+
+
+def calc_eta_pump(c1: Connection, c2: Connection) -> float:
+    return c1.v.val_SI / c1.m.val_SI * (c2.p.val_SI - c1.p.val_SI) / (
+        c2.h.val_SI - c1.h.val_SI
+    )
+
+
+def calc_head(c1: Connection, c2: Connection) -> float:
+    return (c2.p.val_SI - c1.p.val_SI) * c1.v.val_SI / c1.m.val_SI / 9.80665
+
+
 @fixture
 def build_network() -> Callable[[Component], SimpleNamespace]:
     def _build(instance: Component) -> SimpleNamespace:
@@ -659,3 +681,45 @@ class TestTurbomachinery:
         setup.nw.assert_convergence()
         power = setup.c1.m.val_SI * (setup.c2.h.val_SI - setup.c1.h.val_SI)
         assert power == approx(1e5)
+
+    @mark.parametrize(
+        "design",
+        [
+            "turbomachine_design",
+            "compressor_design",
+            "turbocompressor_design",
+            "pump_design",
+            "turbine_design",
+            "steamturbine_design",
+        ],
+    )
+    def test_postprocessing(self, design, request):
+        setup: SimpleNamespace = request.getfixturevalue(design)
+        assert setup.instance.P.val_SI == approx(calc_P(setup.c1, setup.c2))
+        assert setup.instance.pr.val_SI == approx(calc_pr(setup.c1, setup.c2))
+        assert setup.instance.dp.val_SI == approx(calc_dp(setup.c1, setup.c2))
+
+    @mark.parametrize(
+        "design, calc_eta_s",
+        [
+            ("compressor_design", calc_eta_compression),
+            ("turbocompressor_design", calc_eta_compression),
+            ("pump_design", calc_eta_compression),
+            ("turbine_design", calc_eta_expansion),
+            ("steamturbine_design", calc_eta_expansion),
+        ],
+    )
+    def test_postprocessing_eta_s(self, design, calc_eta_s, request):
+        setup: SimpleNamespace = request.getfixturevalue(design)
+        assert setup.instance.eta_s.val_SI == approx(
+            calc_eta_s(setup.c1, setup.c2)
+        )
+
+    def test_pump_postprocessing(self, pump_design):
+        setup: SimpleNamespace = pump_design
+        assert setup.instance.eta.val_SI == approx(
+            calc_eta_pump(setup.c1, setup.c2)
+        )
+        assert setup.instance.head.val_SI == approx(
+            calc_head(setup.c1, setup.c2)
+        )

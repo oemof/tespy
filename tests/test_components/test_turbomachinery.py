@@ -173,8 +173,20 @@ def pump_offdesign(pump_design) -> SimpleNamespace:
 
 
 @fixture
-def pump_flow_char_design(pump_offdesign) -> SimpleNamespace:
-    setup: SimpleNamespace = pump_offdesign
+def pump_flow_char_design(pump_design) -> SimpleNamespace:
+    setup: SimpleNamespace = pump_design
+    setup.c2.set_attr(p=None)
+    # pressure rise vs. volumetric flow
+    x = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4]
+    y = np.array([14, 13.5, 12.5, 11, 9, 6.5, 3.5, 0]) * 1e5
+    setup.instance.set_attr(
+        flow_char={"char_func": CharLine(x, y), "is_set": True},
+        eta_s=None,
+        eta_s_char={
+            "char_func": ldc("Pump", "eta_s_char", "DEFAULT", CharLine),
+            "is_set": True,
+        },
+    )
     setup.instance.eta_s_char.is_set = False
     setup.instance.set_attr(eta_s=0.8)
     return setup

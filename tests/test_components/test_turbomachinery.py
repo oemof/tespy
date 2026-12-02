@@ -130,6 +130,93 @@ def compressor_offdesign(compressor_design) -> SimpleNamespace:
     return net
 
 
+@fixture
+def pump_design(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Pump("pump"))
+    net.c1.set_attr(fluid={"INCOMP::DowQ": 1}, v=1, p=5, T=50)
+    net.c2.set_attr(p=7)
+    net.instance.set_attr(eta_s=0.8)
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    net.design_state = net.nw.save()
+    net.eta_s_design = calc_eta_s(net.c1, net.c2)
+    return net
+
+
+@fixture
+def pump_offdesign(pump_design) -> SimpleNamespace:
+    net: SimpleNamespace = pump_design
+    net.c2.set_attr(p=None)
+    # pressure rise vs. volumetric flow
+    x = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4]
+    y = np.array([14, 13.5, 12.5, 11, 9, 6.5, 3.5, 0]) * 1e5
+    net.instance.set_attr(
+        flow_char={"char_func": CharLine(x, y), "is_set": True},
+        eta_s=None,
+        eta_s_char={
+            "char_func": ldc("Pump", "eta_s_char", "DEFAULT", CharLine),
+            "is_set": True,
+        },
+    )
+    return net
+
+
+@fixture
+def pump_flow_char_design(pump_offdesign) -> SimpleNamespace:
+    net: SimpleNamespace = pump_offdesign
+    net.instance.eta_s_char.is_set = False
+    net.instance.set_attr(eta_s=0.8)
+    return net
+
+
+@fixture
+def pump_maps(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Pump("pump"))
+    net.c1.set_attr(fluid={"INCOMP::Water": 1}, v=0.715, p=5, T=50)
+
+    frequencies = np.array([1500, 1750, 2000, 2250]) / 60  # SI units!
+    flows = np.array([
+        [0.   , 0.715, 1.431],  # corresponds to 1500
+        [0.   , 1.141, 2.284],  # corresponds to 1750...
+        [0.   , 1.568, 3.137],
+        [0.   , 1.995, 3.772]
+    ])
+    head = np.array([
+        [ 3.229,  3.023,  1.786],
+        [ 8.239,  7.712,  4.559],
+        [15.554, 14.558,  8.602],
+        [20.   , 20.   , 12.431]
+    ])
+    efficiency = np.array([
+        [0. , 0.45, 0.4 ],
+        [0. , 0.5 , 0.45],
+        [0. , 0.52, 0.5 ],
+        [0. , 0.5 , 0.45]
+    ])
+    pump_H_map = CharMap(x=frequencies, y=flows, z=head)
+    pump_eta_map = CharMap(x=frequencies, y=flows, z=efficiency)
+
+    net.instance.set_attr(
+        head_flow_map={"char_func": pump_H_map, "is_set": True},
+        eta_flow_map={"char_func": pump_eta_map, "is_set": True},
+        frequency=1500 / 60
+    )
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    return net
+
+
+@fixture
+def pump_eta(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Pump("pump"))
+    net.c1.set_attr(fluid={"INCOMP::LiBr[0.05]|mass": 1}, v=1, p=5, T=50)
+    net.c2.set_attr(p=7)
+    net.instance.set_attr(eta=0.75)
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    return net
+
+
 class TestTurbomachinery:
 
     def setup_network(self, instance):
@@ -237,189 +324,94 @@ class TestTurbomachinery:
         )
         assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
-    def test_Pump(self):
-        """Test component properties of pumps."""
-        instance = Pump("pump")
-        self.setup_network(instance)
-        self.c1.set_attr(fluid={"INCOMP::DowQ": 1}, v=1, p=5, T=50)
-        self.c2.set_attr(p=7)
-        instance.set_attr(eta_s=1)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
+    def test_pump_eta_s_design(self, pump_design):
+        net: SimpleNamespace = pump_design
+        assert net.nw.status == 0
+        assert net.instance.eta_s.val == approx(net.eta_s_design, abs=1e-3)
 
-        # test calculated value for efficiency
-        eta_s = calc_eta_s(self.c1, self.c2)
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s}, is "
-            f"{instance.eta_s.val}."
+    def test_pump_eta_s_one_is_isentropic(self, pump_design):
+        net: SimpleNamespace = pump_design
+        net.instance.set_attr(eta_s=1)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+
+        assert net.instance.eta_s.val == approx(calc_eta_s(net.c1, net.c2))
+        assert net.c1.calc_s() == approx(net.c2.calc_s(), abs=1e-4)
+
+    def test_pump_offdesign_at_design_point(self, pump_offdesign):
+        net: SimpleNamespace = pump_offdesign
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        dp = net.c2.p.val_SI - net.c1.p.val_SI
+        assert dp == approx(650000.0, abs=1)
+
+    def test_pump_offdesign_partload(self, pump_offdesign):
+        net: SimpleNamespace = pump_offdesign
+        net.c1.set_attr(v=0.9)
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        dp = net.c2.p.val_SI - net.c1.p.val_SI
+        assert dp == approx(775000.0, abs=1)
+
+        expr = net.c1.v.val_SI / net.c1.v.design
+        eta_s = net.eta_s_design * net.instance.eta_s_char.char_func.evaluate(
+            expr
         )
-        assert eta_s == instance.eta_s.val, msg
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
-        # isentropic efficiency of 1 means inlet and outlet entropy are
-        # identical
-        s1 = round(self.c1.calc_s(), 4)
-        s2 = round(self.c2.calc_s(), 4)
-        msg = (
-            f"Value of entropy must be identical for inlet ({s1}) and outlet "
-            f"({s2}) at 100 % isentropic efficiency."
-        )
-        assert s1 == s2, msg
+    def test_pump_flow_char_lower_boundary(self, pump_flow_char_design):
+        net: SimpleNamespace = pump_flow_char_design
+        net.c1.set_attr(m=0, v=None)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        dp = net.c2.p.val_SI - net.c1.p.val_SI
+        assert dp == approx(14e5, abs=1)
 
-        # specify realistic value for efficiency, outlet pressure from flow
-        # char
-        eta_s_d = 0.8
-        instance.set_attr(eta_s=eta_s_d)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        design_state = self.nw.save()
-        self.c2.set_attr(p=None)
+    def test_pump_flow_char_upper_boundary(self, pump_flow_char_design):
+        net: SimpleNamespace = pump_flow_char_design
+        net.c1.set_attr(v=1.5, m=None)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        dp = net.c2.p.val_SI - net.c1.p.val_SI
+        assert dp == approx(0, abs=1)
 
-        # flow char (pressure rise vs. volumetric flow)
-        x = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4]
-        y = np.array([14, 13.5, 12.5, 11, 9, 6.5, 3.5, 0]) * 1e5
-        char = {"char_func": CharLine(x, y), "is_set": True}
-        # apply flow char and eta_s char
-        instance.set_attr(
-            flow_char=char, eta_s=None, eta_s_char={
-                "char_func": ldc("Pump", "eta_s_char", "DEFAULT", CharLine),
-                "is_set": True
-            }
-        )
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
+    def test_pump_maps_design_frequency(self, pump_maps):
+        net: SimpleNamespace = pump_maps
+        assert net.instance.eta.val == approx(0.45)
+        assert net.instance.head.val == approx(3.023)
 
-        # value for difference pressure
-        dp = 650000.0
-        msg = (
-            f"Value of pressure rise must be {dp}, is "
-            f"{self.c2.p.val_SI - self.c1.p.val_SI}."
-        )
-        assert round(self.c2.p.val_SI - self.c1.p.val_SI, 0) == dp, msg
-
-        # test ohter volumetric flow on flow char
-        self.c1.set_attr(v=0.9)
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        dp = 775000.0
-        msg = (
-            f"Value of pressure rise must be {dp}, is "
-            f"{self.c2.p.val_SI - self.c1.p.val_SI}."
-        )
-        assert round(self.c2.p.val_SI - self.c1.p.val_SI, 0) == dp, msg
-
-        # test value of isentropic efficiency
-        eta_s = round(eta_s_d * instance.eta_s_char.char_func.evaluate(
-            self.c1.v.val_SI / self.c1.v.design), 3)
-        msg = (
-            f"Value of isentropic efficiency must be {eta_s}, is "
-            f"{instance.eta_s.val}."
-        )
-        assert eta_s == round(instance.eta_s.val, 3), msg
-        instance.eta_s_char.is_set = False
-
-        # test boundaries of characteristic line:
-        # lower boundary
-        instance.set_attr(eta_s=0.8)
-        self.c1.set_attr(m=0, v=None)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        delta_p = round(self.c2.p.val_SI - self.c1.p.val_SI, 0)
-        msg = f"Value of power must be {14e5}, is {delta_p}."
-        assert delta_p == 14e5, msg
-
-        # upper boundary
-        self.c1.set_attr(v=1.5, m=None)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        delta_p = round(self.c2.p.val_SI - self.c1.p.val_SI, 0)
-        msg = f"Value of power must be 0, is {delta_p}."
-        assert delta_p == 0, msg
-
-    def test_Pump_maps(self):
-        instance = Pump("pump")
-        self.setup_network(instance)
-        self.c1.set_attr(fluid={"INCOMP::Water": 1}, v=0.715, p=5, T=50)
-        self.c2.set_attr()
-
-        frequencies = np.array([1500, 1750, 2000, 2250]) / 60  # SI units!
-        flows = np.array([
-            [0.   , 0.715, 1.431],  # corresponds to 1500
-            [0.   , 1.141, 2.284],  # corresponds to 1750...
-            [0.   , 1.568, 3.137],
-            [0.   , 1.995, 3.772]
-        ])
-        head = np.array([
-            [ 3.229,  3.023,  1.786],
-            [ 8.239,  7.712,  4.559],
-            [15.554, 14.558,  8.602],
-            [20.   , 20.   , 12.431]
-        ])
-        efficiency = np.array([
-            [0. , 0.45, 0.4 ],
-            [0. , 0.5 , 0.45],
-            [0. , 0.52, 0.5 ],
-            [0. , 0.5 , 0.45]
-        ])
-        pump_H_map = CharMap(
-            x=frequencies,
-            y=flows,
-            z=head
-        )
-        pump_eta_map = CharMap(
-            x=frequencies,
-            y=flows,
-            z=efficiency
-        )
-
-        instance.set_attr(
-            head_flow_map={"char_func": pump_H_map, "is_set": True},
-            eta_flow_map={"char_func": pump_eta_map, "is_set": True},
-            frequency=1500 / 60
-        )
-
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-        assert approx(instance.eta.val) == 0.45
-        assert approx(instance.head.val) == 3.023
-
-        self.c1.set_attr(v=None)
-        instance.set_attr(head=2.5)
-
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-        assert approx(self.c1.v.val) == 1.017723
-
-        assert instance.characteristics_in_use() == ["eta_flow_map", "head_flow_map"]
-        frequency, flow = instance.get_char_inputs("head_flow_map")
+    def test_pump_maps_characteristics_in_use(self, pump_maps):
+        net: SimpleNamespace = pump_maps
+        assert net.instance.characteristics_in_use() == [
+            "eta_flow_map", "head_flow_map"
+        ]
+        frequency, flow = net.instance.get_char_inputs("head_flow_map")
         assert frequency == approx(1500 / 60)
-        assert flow == approx(self.c1.m.val_SI * self.c1.calc_vol())
-        instance.set_attr(frequency="var")
-        self.c1.set_attr(v=2)
+        assert flow == approx(net.c1.m.val_SI * net.c1.calc_vol())
 
-        self.nw.solve("design")
-        self.nw.assert_convergence()
+    def test_pump_maps_flow_from_head(self, pump_maps):
+        net: SimpleNamespace = pump_maps
+        net.c1.set_attr(v=None)
+        net.instance.set_attr(head=2.5)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        assert net.c1.v.val == approx(1.017723)
 
-        assert approx(instance.frequency.val, rel=1e-3) == 26.07
+    def test_pump_maps_variable_frequency(self, pump_maps):
+        net: SimpleNamespace = pump_maps
+        net.c1.set_attr(v=2)
+        net.instance.set_attr(head=2.5, frequency="var")
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+        assert net.instance.frequency.val == approx(26.07, rel=1e-3)
 
-    def test_Pump_eta(self):
-        """Test eta property of pumps."""
-        instance = Pump("pump")
-        self.setup_network(instance)
-        self.c1.set_attr(fluid={"INCOMP::LiBr[0.05]|mass": 1}, v=1, p=5, T=50)
-        self.c2.set_attr(p=7)
-        instance.set_attr(eta=0.75)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-        # test calculated value for efficiencys
+    def test_pump_eta(self, pump_eta):
+        net: SimpleNamespace = pump_eta
         eta = (
-            self.c1.vol.val_SI * (self.c2.p.val_SI - self.c1.p.val_SI)
-            / (self.c2.h.val_SI - self.c1.h.val_SI)
+            net.c1.vol.val_SI * (net.c2.p.val_SI - net.c1.p.val_SI)
+            / (net.c2.h.val_SI - net.c1.h.val_SI)
         )
-        msg = f"Value of efficiency must be {eta}, is {instance.eta.val}."
-        assert approx(eta) == instance.eta.val, msg
+        assert net.instance.eta.val == approx(eta)
 
     def test_Turbine(self):
         """Test component properties of turbines."""

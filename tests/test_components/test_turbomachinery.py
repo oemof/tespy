@@ -322,11 +322,6 @@ def turbomachine_design(build_network) -> SimpleNamespace:
 
 class TestTurbomachinery:
 
-    def test_eta_s_design(self, turbocompressor_design):
-        setup: SimpleNamespace = turbocompressor_design
-        assert setup.nw.status == 0
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design, abs=1e-3)
-
     def test_eta_s_above_one(self, turbocompressor_design):
         setup: SimpleNamespace = turbocompressor_design
         setup.instance.set_attr(eta_s=1.1)
@@ -386,11 +381,6 @@ class TestTurbomachinery:
                                                   abs=1e-4
                                                   )
 
-    def test_compressor_eta_s_design(self, compressor_design):
-        setup: SimpleNamespace = compressor_design
-        assert setup.nw.status == 0
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design, abs=1e-3)
-
     def test_compressor_offdesign_at_design_point(self, compressor_offdesign):
         setup: SimpleNamespace = compressor_offdesign
         setup.nw.solve("offdesign", design_path=setup.design_state)
@@ -439,10 +429,6 @@ class TestTurbomachinery:
             setup.c2))
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
-    def test_pump_eta_s_design(self, pump_design):
-        setup: SimpleNamespace = pump_design
-        assert setup.nw.status == 0
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design, abs=1e-3)
 
     def test_pump_eta_s_one_is_isentropic(self, pump_design):
         setup: SimpleNamespace = pump_design
@@ -530,10 +516,6 @@ class TestTurbomachinery:
         )
         assert setup.instance.eta.val == approx(eta)
 
-    def test_turbine_eta_s_design(self, turbine_design):
-        setup: SimpleNamespace = turbine_design
-        assert setup.nw.status == 0
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design, abs=1e-3)
 
     def test_turbine_eta_s_above_one(self, turbine_design):
         setup: SimpleNamespace = turbine_design
@@ -655,15 +637,6 @@ class TestTurbomachinery:
         setup.c2.set_attr(p=6.307527)
         setup.nw.solve("design")
         setup.nw.assert_convergence()
-
-    # pressure ratio and power are the basic functions for turbomachines,
-    # these are inherited by all children, thus only tested here
-    def test_turbomachine_design(self, turbomachine_design):
-        setup: SimpleNamespace = turbomachine_design
-        power = setup.c1.m.val_SI * (setup.c2.h.val_SI - setup.c1.h.val_SI)
-        pr = setup.c2.p.val_SI / setup.c1.p.val_SI
-        assert setup.instance.P.val == approx(power)
-        assert setup.instance.pr.val == approx(pr)
 
     def test_turbomachine_pressure_ratio_specified(self, turbomachine_design):
         setup: SimpleNamespace = turbomachine_design

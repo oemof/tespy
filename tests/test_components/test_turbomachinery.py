@@ -16,6 +16,7 @@ from typing import Callable
 import numpy as np
 from pytest import approx
 from pytest import fixture
+from pytest import mark
 
 from tespy.components import Compressor
 from tespy.components import Pump
@@ -217,6 +218,32 @@ def pump_eta(build_network) -> SimpleNamespace:
     return net
 
 
+@fixture
+def turbine_design(build_network) -> SimpleNamespace:
+    net: SimpleNamespace = build_network(Turbine("turbine"))
+    fl = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
+    net.c1.set_attr(fluid=fl, m=15, p=10)
+    net.c2.set_attr(p=1, T=25)
+    net.instance.set_attr(eta_s=0.85)
+    net.nw.solve("design")
+    net.nw.assert_convergence()
+    net.design_state = net.nw.save()
+    # inverse for expansion
+    net.eta_s_design = 1 / calc_eta_s(net.c1, net.c2)
+    return net
+
+
+@fixture
+def turbine_offdesign(turbine_design) -> SimpleNamespace:
+    net: SimpleNamespace = turbine_design
+    # inlet pressure from cone law, eta_s from characteristic
+    net.c1.set_attr(p=None)
+    net.instance.cone.is_set = True
+    net.instance.eta_s_char.is_set = True
+    net.instance.eta_s.is_set = False
+    return net
+
+
 class TestTurbomachinery:
 
     def setup_network(self, instance):
@@ -413,114 +440,79 @@ class TestTurbomachinery:
         )
         assert net.instance.eta.val == approx(eta)
 
-    def test_Turbine(self):
-        """Test component properties of turbines."""
-        instance = Turbine("turbine")
-        self.setup_network(instance)
-        fl = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
-        self.c1.set_attr(fluid=fl, m=15, p=10)
-        self.c2.set_attr(p=1, T=25)
-        instance.set_attr(eta_s=0.85)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        design_state = self.nw.save()
+    def test_turbine_eta_s_design(self, turbine_design):
+        net: SimpleNamespace = turbine_design
+        assert net.nw.status == 0
+        assert net.instance.eta_s.val == approx(net.eta_s_design, abs=1e-3)
 
-        # design value of isentropic efficiency (inverse for expansion)
-        eta_s_d = 1 / calc_eta_s(self.c1, self.c2)
-        msg = (
-            f"Value of isentropic efficiency must be {round(eta_s_d, 3)}, is "
-            f"{instance.eta_s.val}."
+    def test_turbine_eta_s_above_one(self, turbine_design):
+        net: SimpleNamespace = turbine_design
+        net.instance.set_attr(eta_s=1.1)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
+
+        eta_s = 1 / calc_eta_s(net.c1, net.c2)
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
+
+    def test_turbine_offdesign_at_design_point(self, turbine_offdesign):
+        net: SimpleNamespace = turbine_offdesign
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        assert net.instance.eta_s.val == approx(net.eta_s_design, abs=1e-2)
+        assert net.c1.p.val_SI == approx(net.c1.p.design, abs=1)
+
+    def test_turbine_offdesign_cone_law(self, turbine_offdesign):
+        net: SimpleNamespace = turbine_offdesign
+        net.c1.set_attr(m=net.c1.m.val * 0.8)
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        assert net.instance.pr.val == approx(0.128, abs=1e-3)
+
+    def test_turbine_offdesign_eta_s_char_volumetric_flow(
+        self,
+        turbine_offdesign
+    ):
+        net: SimpleNamespace = turbine_offdesign
+        net.c1.set_attr(m=10)
+        net.instance.eta_s_char.param = "v"
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
+        expr = net.c1.v.val_SI / net.c1.v.design
+        eta_s = net.eta_s_design * net.instance.eta_s_char.char_func.evaluate(
+            expr
         )
-        assert round(eta_s_d, 3) == round(instance.eta_s.val, 3), msg
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
-        # trigger invalid value for isentropic efficiency
-        instance.set_attr(eta_s=1.1)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-        eta_s = 1 / calc_eta_s(self.c1, self.c2)
-        msg = (
-            f"Value of isentropic efficiency must be {round(eta_s, 3)}, is "
-            f"{instance.eta_s.val}."
-        )
-        assert round(eta_s, 3) == round(instance.eta_s.val, 3), msg
-
-        # unset isentropic efficiency and inlet pressure,
-        # use characteristcs and cone law instead, parameters have to be in
-        # design state
-        self.c1.set_attr(p=None)
-        instance.cone.is_set = True
-        instance.eta_s_char.is_set = True
-        instance.eta_s.is_set = False
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        # check efficiency
-        msg = (
-            f"Value of isentropic efficiency ({instance.eta_s.val}) must be "
-            f"identical to design case ({eta_s_d})."
-        )
-        assert round(eta_s_d, 2) == round(instance.eta_s.val, 2), msg
-        # check pressure
-        msg = (
-            f"Value of inlet pressure ({round(self.c1.p.val_SI)}) must be "
-            f"identical to design case ({round(self.c1.p.design)})."
-        )
-        assert round(self.c1.p.design) == round(self.c1.p.val_SI), msg
-
-        # lowering mass flow, inlet pressure must sink according to cone law
-        self.c1.set_attr(m=self.c1.m.val * 0.8)
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        msg = f"Value of pressure ratio ({instance.pr.val}) must be at 0.128."
-        assert 0.128 == round(instance.pr.val, 3), msg
-
-        # testing more parameters for eta_s_char
-        # test parameter specification v
-        self.c1.set_attr(m=10)
-        instance.eta_s_char.param = "v"
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
-        expr = self.c1.v.val_SI / self.c1.v.design
-        eta_s = round(eta_s_d * instance.eta_s_char.char_func.evaluate(expr), 3)
-        msg = (
-            f"Value of isentropic efficiency ({round(instance.eta_s.val, 3)}) "
-            f"must be {eta_s}."
-        )
-        assert eta_s == round(instance.eta_s.val, 3), msg
-
-        # test parameter specification pr
-        instance.eta_s_char.param = "pr"
-        self.nw.solve("offdesign", design_path=design_state)
-        self.nw.assert_convergence()
+    def test_turbine_offdesign_eta_s_char_pressure_ratio(
+        self,
+        turbine_offdesign
+    ):
+        net: SimpleNamespace = turbine_offdesign
+        net.c1.set_attr(m=10)
+        net.instance.eta_s_char.param = "pr"
+        net.nw.solve("offdesign", design_path=net.design_state)
+        net.nw.assert_convergence()
         expr = (
-            self.c2.p.val_SI * self.c1.p.design
-            / (self.c2.p.design * self.c1.p.val_SI)
+            net.c2.p.val_SI * net.c1.p.design
+            / (net.c2.p.design * net.c1.p.val_SI)
         )
-        eta_s = round(eta_s_d * instance.eta_s_char.char_func.evaluate(expr), 3)
-        msg = (
-            f"Value of isentropic efficiency ({round(instance.eta_s.val, 3)}) "
-            f"must be {eta_s}."
+        eta_s = net.eta_s_design * net.instance.eta_s_char.char_func.evaluate(
+            expr
         )
-        assert eta_s == round(instance.eta_s.val, 3), msg
+        assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
-    def test_Turbine_supercritical_outlet_guess(self):
-        instance = Turbine("turbine")
-        self.setup_network(instance)
-        fl = {"H2O": 1}
-        self.c1.set_attr(fluid=fl, m=1, p=300, T=600)
-        self.c2.set_attr(p=250)
-        instance.set_attr(eta_s=0.9)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
-
-    def test_Turbine_supercritical_inlet_guess(self):
-        instance = Turbine("turbine")
-        self.setup_network(instance)
-        fl = {"H2O": 1}
-        self.c1.set_attr(fluid=fl, m=1, p=300)
-        self.c2.set_attr(p=250, T=500)
-        instance.set_attr(eta_s=0.9)
-        self.nw.solve("design")
-        self.nw.assert_convergence()
+    @mark.parametrize(
+        "T_in, T_out",
+        [(600, None), (None, 500)],
+        ids=["outlet_guess", "inlet_guess"],
+    )
+    def test_turbine_supercritical(self, build_network, T_in, T_out):
+        net: SimpleNamespace = build_network(Turbine("turbine"))
+        net.c1.set_attr(fluid={"H2O": 1}, m=1, p=300, T=T_in)
+        net.c2.set_attr(p=250, T=T_out)
+        net.instance.set_attr(eta_s=0.9)
+        net.nw.solve("design")
+        net.nw.assert_convergence()
 
     def test_SteamTurbine(self, tmp_path):
         instance = SteamTurbine("turbine")

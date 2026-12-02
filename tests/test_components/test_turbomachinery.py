@@ -528,7 +528,7 @@ class TestTurbomachinery:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
-        assert setup.instance.eta_s.val == approx(calc_eta_compression(
+        assert setup.instance.eta_s.val == approx(calc_eta_expansion(
             setup.c1,
             setup.c2))
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
@@ -596,6 +596,17 @@ class TestTurbomachinery:
     def test_steamturbine_dry_expansion(self, steamturbine_design):
         setup: SimpleNamespace = steamturbine_design
         assert setup.instance.eta_s.val == approx(setup.eta_s_dry, abs=1e-4)
+
+    def test_steamturbine_eta_s_one_is_isentropic(self, steamturbine_design):
+        setup: SimpleNamespace = steamturbine_design
+        setup.instance.set_attr(eta_s_dry=1)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.eta_s.val == approx(calc_eta_expansion(
+            setup.c1,
+            setup.c2))
+        assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
     def test_steamturbine_outlet_wet(self, steamturbine_design):
         setup: SimpleNamespace = steamturbine_design

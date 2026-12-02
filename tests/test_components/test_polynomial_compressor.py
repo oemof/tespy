@@ -248,6 +248,19 @@ class TestPolynomialCompressor:
 
         assert round(instance.eta_s.val, 2) == 0.8
 
+    def test_eta_s_one_is_isentropic(self):
+        instance = PolynomialCompressor('compressor')
+        self.setup_network(instance)
+
+        self.c1.set_attr(fluid={'R134a': 1}, m=1, x=1, T=5)
+        self.c2.set_attr(p=6)
+        instance.set_attr(eta_s=1, dissipation_ratio=0)
+        self.nw.solve('design')
+        self.nw.assert_convergence()
+
+        assert instance.eta_s.val == pytest.approx(1)
+        assert self.c1.calc_s() == pytest.approx(self.c2.calc_s(), abs=1e-4)
+
     def test_eta_vol(self, reference_state):
         """Test component properties of compressors."""
         instance = PolynomialCompressor('compressor')

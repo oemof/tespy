@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 from tabulate import tabulate
 
+from tespy import config
 from tespy.components.basics.subsystem_interface import SubsystemInterface
 from tespy.components.component import component_registry
 from tespy.components.subsystem import PATH_SEPARATOR
@@ -95,7 +96,8 @@ class Network:
     Parameters
     ----------
     iterinfo : boolean
-        Print convergence progress to console.
+        Print convergence progress to console. Default: the value of an
+        applied configuration (:py:mod:`tespy.config`), else :code:`True`.
 
     units : tespy.tools.units.Units
         Default units of the network, default: SI units.
@@ -129,7 +131,8 @@ class Network:
     Basic example for a setting up a :code:`tespy.networks.network.Network`
     object.
 
-    Standard value for iterinfo is :code:`True`. This will print out
+    Standard value for iterinfo is :code:`True`, unless a configuration
+    applied another default (:py:mod:`tespy.config`). This will print out
     convergence progress to the console. You can stop the printouts by setting
     this property to :code:`False`.
 
@@ -179,9 +182,9 @@ class Network:
     >>> nw.print_results()
     """
 
-    def __init__(self, iterinfo=True, units=None, m_range=None, p_range=None, h_range=None):
+    def __init__(self, iterinfo=None, units=None, m_range=None, p_range=None, h_range=None):
         self._set_defaults()
-        self.iterinfo = iterinfo
+        self.iterinfo = config._iterinfo(iterinfo)
 
         if units is not None:
             self.units = units

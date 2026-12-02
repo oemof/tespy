@@ -56,6 +56,7 @@ def calc_eta_expansion(c1: Connection, c2: Connection) -> float:
     )
     return  (c2.h.val_SI - c1.h.val_SI) / (h_s - c1.h.val_SI)
 
+
 @fixture
 def build_network() -> Callable[[Component], SimpleNamespace]:
     def _build(instance: Component) -> SimpleNamespace:
@@ -91,6 +92,7 @@ def turbocompressor_design(build_network) -> SimpleNamespace:
     setup.design_state = setup.nw.save()
     setup.eta_s_design = calc_eta_compression(setup.c1, setup.c2)
     return setup
+
 
 @fixture
 def turbocompressor_offdesign(turbocompressor_design) -> SimpleNamespace:
@@ -312,6 +314,19 @@ class TestTurbomachinery:
         eta_s = calc_eta_compression(setup.c1, setup.c2)
         assert setup.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
+    def test_turbocompressor_eta_s_one_is_isentropic(
+            self,
+            turbocompressor_design):
+        setup: SimpleNamespace = turbocompressor_design
+        setup.instance.set_attr(eta_s=1)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.eta_s.val == approx(calc_eta_compression(
+            setup.c1,
+            setup.c2))
+        assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
+
     def test_offdesign_at_design_point(
         self,
         turbocompressor_offdesign
@@ -331,8 +346,8 @@ class TestTurbomachinery:
         setup.nw.assert_convergence()
         z = setup.instance.char_map_eta_s.char_func.z
         assert setup.instance.eta_s.val == approx(setup.eta_s_design * z[6, 0],
-                                                abs=1e-4
-                                                )
+                                                  abs=1e-4
+                                                  )
 
     def test_offdesign_lowest_speedline_high_mass_flow(
         self,
@@ -341,13 +356,13 @@ class TestTurbomachinery:
         setup: SimpleNamespace = turbocompressor_offdesign
         setup.c1.set_attr(v=None, m=setup.c1.m.val * 0.8, T=175)
         setup.nw.solve("offdesign", design_path=setup.design_state,
-                     init_path=setup.design_state
-                     )
+                       init_path=setup.design_state
+                       )
         setup.nw.assert_convergence()
         z = setup.instance.char_map_eta_s.char_func.z
         assert setup.instance.eta_s.val == approx(setup.eta_s_design * z[0, 9],
-                                                abs=1e-4
-                                                )
+                                                  abs=1e-4
+                                                  )
 
     def test_compressor_eta_s_design(self, compressor_design):
         setup: SimpleNamespace = compressor_design
@@ -391,6 +406,17 @@ class TestTurbomachinery:
         )
         assert setup.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
+    def test_compressor_eta_s_one_is_isentropic(self, compressor_design):
+        setup: SimpleNamespace = compressor_design
+        setup.instance.set_attr(eta_s=1)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.eta_s.val == approx(calc_eta_compression(
+            setup.c1,
+            setup.c2))
+        assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
+
     def test_pump_eta_s_design(self, pump_design):
         setup: SimpleNamespace = pump_design
         assert setup.nw.status == 0
@@ -402,7 +428,9 @@ class TestTurbomachinery:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
-        assert setup.instance.eta_s.val == approx(calc_eta_compression(setup.c1, setup.c2))
+        assert setup.instance.eta_s.val == approx(calc_eta_compression(
+            setup.c1,
+            setup.c2))
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
     def test_pump_offdesign_at_design_point(self, pump_offdesign):
@@ -493,6 +521,17 @@ class TestTurbomachinery:
 
         eta_s = calc_eta_expansion(setup.c1, setup.c2)
         assert setup.instance.eta_s.val == approx(eta_s, abs=1e-3)
+
+    def test_turbine_eta_s_one_is_isentropic(self, turbine_design):
+        setup: SimpleNamespace = turbine_design
+        setup.instance.set_attr(eta_s=1)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.eta_s.val == approx(calc_eta_compression(
+            setup.c1,
+            setup.c2))
+        assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
     def test_turbine_offdesign_at_design_point(self, turbine_offdesign):
         setup: SimpleNamespace = turbine_offdesign

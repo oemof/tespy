@@ -688,6 +688,40 @@ class TestTurbomachinery:
             calc_eta_s(setup.c1, setup.c2)
         )
 
+    @mark.parametrize(
+        "design, param, value, conn, attr, unset",
+        [
+            ("turbomachine_design", "pr", 3, "c2", "p", {}),
+            ("turbomachine_design", "P", 1e6, "c2", "h", {}),
+            ("compressor_design", "eta_s", 0.8, "c2", "h", {}),
+            ("turbocompressor_design", "eta_s", 0.8, "c2", "h", {}),
+            ("pump_design", "eta_s", 0.8, "c2", "h", {}),
+            ("turbine_design", "eta_s", 0.85, "c1", "T", {}),
+            (
+                "steamturbine_design", "eta_s", 0.9, "c2", "h",
+                {"eta_s_dry": None, "alpha": None}
+            ),
+        ],
+    )
+    def test_round_trip(
+        self, design, param, value, conn, attr, unset, request
+    ):
+        setup: SimpleNamespace = request.getfixturevalue(design)
+        connection: Connection = getattr(setup, conn)
+
+        connection.set_attr(**{attr: None})
+        setup.instance.set_attr(**unset, **{param: value})
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        result = getattr(connection, attr).val
+
+        setup.instance.set_attr(**{param: None})
+        connection.set_attr(**{attr: result})
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert getattr(setup.instance, param).val == approx(value)
+
     def test_pump_postprocessing(self, pump_design):
         setup: SimpleNamespace = pump_design
         assert setup.instance.eta.val_SI == approx(

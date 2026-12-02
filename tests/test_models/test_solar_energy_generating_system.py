@@ -56,7 +56,8 @@ class TestSEGS:
         self.nw = Network()
         self.nw.units.set_defaults(**{
             "pressure": "bar", "pressure_difference": "bar",
-            "temperature": "degC", "enthalpy": "kJ/kg", "entropy": "kJ/kgK"
+            "temperature": "degC", "enthalpy": "kJ/kg", "entropy": "kJ/kgK",
+            "power": "MW"
         })
 
         # components definition
@@ -371,53 +372,35 @@ class TestSEGS:
         c26.set_attr(x=0)
 
         # subcoolers
-        c38.set_attr(td_bubble=10)
-        c43.set_attr(td_bubble=10)
-        c48.set_attr(td_bubble=10)
-        c53.set_attr(td_bubble=10)
-        c58.set_attr(td_bubble=10)
+        lppre1_sub.set_attr(pr1=1, pr2=1, ttd_l=10)
+        lppre2_sub.set_attr(pr1=1, pr2=1, ttd_l=10)
+        lppre3_sub.set_attr(pr1=1, pr2=1, ttd_l=10)
+        hppre1_sub.set_attr(pr1=1, pr2=1, ttd_l=10)
+        hppre2_sub.set_attr(pr1=1, pr2=1, ttd_l=10)
 
-        lppre1_sub.set_attr(pr1=1, pr2=1)
-        lppre2_sub.set_attr(pr1=1, pr2=1)
-        lppre3_sub.set_attr(pr1=1, pr2=1)
-        hppre1_sub.set_attr(pr1=1, pr2=1)
-        hppre2_sub.set_attr(pr1=1, pr2=1)
-
-        # solve inital state
         self.nw.solve(mode="design")
         self.nw.assert_convergence()
 
-        c38.set_attr(td_bubble=None)
-        c43.set_attr(td_bubble=None)
-        c48.set_attr(td_bubble=None)
-        c53.set_attr(td_bubble=None)
-        c58.set_attr(td_bubble=None)
-        lppre1_sub.set_attr(ttd_l=10)
-        lppre2_sub.set_attr(ttd_l=10)
-        lppre3_sub.set_attr(ttd_l=10)
-        hppre1_sub.set_attr(ttd_l=10)
-        hppre2_sub.set_attr(ttd_l=10)
-
-        self.nw.solve(mode="design")
-
     def test_model(self):
         """Test the thermodynamic model."""
+        # tolerances account for differences in the fluid property data of
+        # the heat transfer fluid between CoolProp versions
         power_ebsilon = 31.769
-        power_tespy = round(self.nw.get_conn("e25").E.val_SI / 1e6, 3)
+        power_tespy = self.nw.get_conn("e25").E.val
         msg = (
             f"The total power calculated ({power_tespy}) does not match the "
             f"power calculated with the EBSILON model ({power_ebsilon})."
         )
-        assert power_tespy == power_ebsilon, msg
+        assert power_tespy == pytest.approx(power_ebsilon, rel=5e-4), msg
 
         T_c79_ebsilon = 296.254
-        T_c79_tespy = round(self.nw.get_conn("79").T.val, 3)
+        T_c79_tespy = self.nw.get_conn("79").T.val
         msg = (
             f"The temperature at connection 79 calculated ({T_c79_tespy}) "
             "does not match the temperature calculated with the EBSILON model "
             f"({T_c79_ebsilon})."
         )
-        assert T_c79_tespy == T_c79_ebsilon, msg
+        assert T_c79_tespy == pytest.approx(T_c79_ebsilon, abs=0.05), msg
 
     # this test sometimes fails on gh actions and simetimes passes, and I
     # cannot reproduce that behavior locally, there it may be just skipped.
@@ -433,7 +416,9 @@ class TestSEGS:
         ean = ExergyAnalysis.from_tespy(
             self.nw, self.Tamb + 273.15, self.pamb * 1e5
         )
-        E_F = {"inputs": ["h_solar"], "outputs": []}
+        # exerpy carries the exergy of the solar input on the collector's own
+        # heat stream, the HeatConnection from the HeatSource has none
+        E_F = {"inputs": ["Parabolic trough"], "outputs": []}
         E_P = {"inputs": ["e25"], "outputs": []}
         E_L = {"inputs": ["66"], "outputs": ["64"]}
         ean.analyse(E_F=E_F, E_P=E_P, E_L=E_L)
@@ -445,3 +430,5 @@ class TestSEGS:
             f"power on the grid connection ({power_grid})."
         )
         assert power_exergy == power_grid, msg
+        assert ean.E_F > ean.E_P
+        assert ean.E_D > 0

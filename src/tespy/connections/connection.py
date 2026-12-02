@@ -9,17 +9,25 @@ available from its original location tespy/connections/connection.py
 SPDX-License-Identifier: MIT
 """
 
+import warnings
+
 import numpy as np
+import pint
+from tabulate import tabulate
 
 from tespy.components import Subsystem
 from tespy.components.component import Component
 from tespy.tools import fluid_properties as fp
 from tespy.tools import logger
-from tespy.tools.data_containers import DataContainer as dc
-from tespy.tools.data_containers import FluidComposition as dc_flu
-from tespy.tools.data_containers import FluidProperties as dc_prop
-from tespy.tools.data_containers import ReferencedFluidProperties as dc_ref
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import ConnectionParameter
+from tespy.tools.data_containers import DataContainer
+from tespy.tools.data_containers import FluidComposition
+from tespy.tools.data_containers import OptionalEquation
+from tespy.tools.data_containers import OptionalResult
+from tespy.tools.data_containers import ReferenceEquation
+from tespy.tools.data_containers import _display_repr
+from tespy.tools.data_containers import _format_value
 from tespy.tools.data_containers import _is_numeric
 from tespy.tools.fluid_properties import CoolPropWrapper
 from tespy.tools.fluid_properties import Q_mix_ph
@@ -36,11 +44,12 @@ from tespy.tools.fluid_properties import phase_mix_ph
 from tespy.tools.fluid_properties import s_mix_ph
 from tespy.tools.fluid_properties import v_mix_ph
 from tespy.tools.fluid_properties import viscosity_mix_ph
+from tespy.tools.fluid_properties.functions import _MIXING_RULE_PHASE
 from tespy.tools.fluid_properties.functions import T_bubble_p
 from tespy.tools.fluid_properties.functions import T_dew_p
 from tespy.tools.fluid_properties.functions import p_bubble_T
 from tespy.tools.fluid_properties.functions import p_dew_T
-from tespy.tools.fluid_properties.functions import p_sat_T
+from tespy.tools.fluid_properties.functions import p_sat_TQ
 from tespy.tools.fluid_properties.helpers import get_mixture_temperature_range
 from tespy.tools.fluid_properties.helpers import single_fluid
 from tespy.tools.fluid_properties.wrappers import wrapper_registry
@@ -52,8 +61,14 @@ from tespy.tools.helpers import _get_vector_dependents
 from tespy.tools.helpers import _is_variable
 from tespy.tools.helpers import _partial_derivative
 from tespy.tools.helpers import _partial_derivative_vecvar
+from tespy.tools.helpers import _topological_sort
 from tespy.tools.helpers import seeded_random
 from tespy.tools.units import SI_UNITS
+
+# offset of phase based starting values from the phase boundaries: it must
+# dominate the numeric derivative step so perturbations never straddle the
+# saturation kink, and it keeps starts off residual plateau edges
+PHASE_MARGIN = 1e4
 
 
 def connection_registry(type):
@@ -64,21 +79,30 @@ def connection_registry(type):
 connection_registry.items = {}
 
 
+def _deserialize_ref_delta(data, units=None):
+    if data.get("delta_unit") is not None and units is not None:
+        return units.ureg.Quantity(data["delta"], data["delta_unit"])
+    return data["delta"]
+
+
 class ConnectionBase:
+
+    _state_specifications = ()
+
+    _has_fluid_vector = False
 
     def __init__(self):
         pass
 
-    def _remap_if_subsystem(self, source, target):
-        # If the connected source or target is a subsystem we must
-        # remap the source and target to its outlet/inlet
+    def _remap_if_subsystem(self, source, outlet_id, target, inlet_id):
+        # a subsystem is connected through the component behind its port
         if isinstance(source, Subsystem):
-            source = source.outlet
+            source, outlet_id = source._resolve_port(outlet_id)
 
         if isinstance(target, Subsystem):
-            target = target.inlet
+            target, inlet_id = target._resolve_port(inlet_id)
 
-        return source, target
+        return source, outlet_id, target, inlet_id
 
     def _check_types(self, source, target):
         # check input parameters
@@ -114,8 +138,16 @@ class ConnectionBase:
     def _parameter_specification(self, key, value):
         # Starting-value key (e.g. 'm0') - route to the base container's val0
         if key in self.property_data0:
+            container = self.get_attr(key.replace('0', ''))
+            if value is not None and container.result_only:
+                msg = (
+                    f"The parameter {key[:-1]} of Connection {self.label} is "
+                    "result-only and cannot have a starting value."
+                )
+                logger.error(msg)
+                raise TypeError(msg)
             if _is_numeric(value) or value is None:
-                self.get_attr(key.replace('0', '')).set_attr(val0=value)
+                container.set_attr(val0=value)
                 return
             else:
                 msg = (
@@ -125,26 +157,26 @@ class ConnectionBase:
                 logger.error(msg)
                 raise TypeError(msg)
 
-        ref_key = f"{key}_ref"
-        has_ref_sibling = ref_key in self.property_data
+        container = self.get_attr(key)
+        reference = getattr(container, "reference", None)
 
         if value is None:
-            self.get_attr(key).is_set = False
-            if has_ref_sibling:
-                self.get_attr(ref_key).is_set = False
+            container.is_set = False
+            if reference is not None:
+                reference.is_set = False
 
         elif isinstance(value, Ref):
-            if not has_ref_sibling:
+            if reference is None:
                 msg = f"Referencing {key} is not implemented."
                 logger.error(msg)
                 raise NotImplementedError(msg)
-            self.get_attr(key).is_set = False
-            self.get_attr(ref_key).set_attr(ref=value, is_set=True)
+            container.is_set = False
+            reference.accept(value)
 
         else:
-            if has_ref_sibling:
-                self.get_attr(ref_key).is_set = False
-            self.get_attr(key).accept(value)
+            if reference is not None:
+                reference.is_set = False
+            container.accept(value)
 
     def get_attr(self, key):
         r"""
@@ -162,12 +194,95 @@ class ConnectionBase:
         """
         if key in self.__dict__:
             return self.__dict__[key]
-        else:
-            msg = 'Connection has no attribute \"' + key + '\".'
-            logger.error(msg)
-            raise KeyError(msg)
+        reference = self._deprecated_reference(key)
+        if reference is not None:
+            return reference
+        msg = f"Connection has no attribute '{key}'."
+        logger.error(msg)
+        raise KeyError(msg)
 
-    def _serialize(self):
+    def _deprecated_reference(self, key):
+        """The reference equation of a parameter addressed by the former
+        :code:`<parameter>_ref` name."""
+        if not key.endswith("_ref"):
+            return None
+        container = self.__dict__.get("property_data", {}).get(key[:-4])
+        reference = getattr(container, "reference", None)
+        if reference is None:
+            return None
+        warnings.warn(
+            f"The attribute '{key}' is deprecated and will be removed in "
+            f"version 0.13, use '{key[:-4]}.reference' instead.",
+            FutureWarning, stacklevel=3
+        )
+        return reference
+
+    def __getattr__(self, key):
+        reference = self._deprecated_reference(key)
+        if reference is None:
+            raise AttributeError(
+                f"'{type(self).__name__}' object has no attribute '{key}'"
+            )
+        return reference
+
+    def __repr__(self):
+        return _display_repr(self)
+
+    __str__ = __repr__
+
+    def _repr_compact(self):
+        return (
+            f"{type(self).__name__}({self.label!r}, "
+            f"{self.source.label}:{self.source_id} -> "
+            f"{self.target.label}:{self.target_id})"
+        )
+
+    def _repr_extensive(self):
+        title = self._repr_compact()
+        rows = []
+        for key, data in self.property_data.items():
+            if isinstance(data, ConnectionParameter):
+                reference = data.reference
+                if reference is not None and reference.is_set:
+                    ref = reference.ref
+                    rows.append([
+                        key,
+                        f"{ref.factor} * {key}({ref.obj.label!r}) "
+                        f"+ {ref.delta}",
+                        "", "", "set"
+                    ])
+                    continue
+                if not data.is_set and np.isnan(data.val):
+                    # only prints specified values before first solve
+                    continue
+                rows.append([
+                    key,
+                    _format_value(data.val),
+                    data._display_unit(),
+                    f"{data.val_SI:.4e}",
+                    "set" if data.is_set else ""
+                ])
+            elif isinstance(data, FluidComposition):
+                for fluid, x in data.val.items():
+                    rows.append([
+                        f"{key}[{fluid}]",
+                        _format_value(x),
+                        "", "",
+                        "set" if fluid in data.is_set else ""
+                    ])
+            elif isinstance(data, OptionalEquation):
+                if data.is_set:
+                    rows.append([key, "equation", "", "", "set"])
+        if not rows:
+            return f"{title}\nno specifications or results"
+        table = tabulate(
+            rows, headers=["property", "value", "unit", "SI value", "spec"],
+            tablefmt="simple", disable_numparse=True,
+            colalign=("left", "right", "left", "right", "left")
+        )
+        return "\n".join([title, "", table])
+
+    def _serialize(self, units=None):
         export = {}
         export.update({"source": self.source.label})
         export.update({"target": self.target.label})
@@ -175,27 +290,48 @@ class ConnectionBase:
             export.update({k: self.get_attr(k)})
         for k in self.property_data:
             data = self.get_attr(k)
-            export.update({k: data._serialize()})
+            export.update({k: data._serialize(units)})
+            reference = getattr(data, "reference", None)
+            if reference is not None:
+                export.update({f"{k}_ref": reference._serialize(units)})
 
         return {self.label: export}
+
+    def _references(self):
+        """Reference equations of the parameters by the parameter name."""
+        return {
+            k: v.reference for k, v in self.property_data.items()
+            if getattr(v, "reference", None) is not None
+        }
 
     @staticmethod
     def _serializable():
         return [
             "source_id", "target_id",
             "design_path", "design", "offdesign",
-            "local_design", "local_design",
+            "local_design", "local_offdesign",
             "printout"
         ]
 
     def get_variables(self):
         return {}
 
+    def _mark_consumed_parameters(self):
+        """State specifications and variables accept specifications although
+        they carry no equation of their own."""
+        for name in set(self._state_specifications) | set(self.get_variables()):
+            if name in self.property_data:
+                self.property_data[name]._consumed = True
+
     def _build_parameters(self):
-        return {
-            k: v for k, v in self.get_parameters().items()
-            if hasattr(v, "func") and v.func is not None
-        }
+        parameters = {}
+        for k, v in self.property_data.items():
+            if v.func is not None or v.structure_matrix is not None:
+                parameters[k] = v
+            reference = getattr(v, "reference", None)
+            if reference is not None:
+                parameters[f"{k}_ref"] = reference
+        return parameters
 
     def _init_common(self, source, outlet_id, target, inlet_id, label, **kwargs):
         self.label = f"{source.label}:{outlet_id}_{target.label}:{inlet_id}"
@@ -220,9 +356,11 @@ class ConnectionBase:
         self.printout = True
 
         self.property_data = self.get_parameters()
-        self.property_data0 = [x + '0' for x in self.property_data.keys()]
+        self.property_data0 = [f"{x}0" for x in self.property_data.keys()]
+        self._optional_results_stale = False
         self.parameters = self._build_parameters()
         self.__dict__.update(self.property_data)
+        self._mark_consumed_parameters()
         logger.debug(
             f"Created connection from {self.source.label} ({self.source_id}) "
             f"to {self.target.label} ({self.target_id})."
@@ -268,9 +406,34 @@ class ConnectionBase:
                 self.get_attr(var).is_set = False
 
     def _presolve(self):
+        self._presolve_determinations = []
         return []
 
-    def _guess_starting_values(self, units):
+    def _debug_state(self):
+        """Properties reported in the solver debugging output.
+
+        Returns a list of tuples of property name, SI value and the
+        container in case the property is part of the variable space,
+        None for derived values.
+        """
+        return [
+            (prop, container.val_SI, container)
+            for prop, container in self.get_variables().items()
+        ]
+
+    def _seed_starting_values(self, units):
+        return []
+
+    def _temperature_hint(self):
+        return None
+
+    def _apply_temperature_field(self, field, covered, seeded):
+        return []
+
+    def _guess_starting_values(self, units, covered):
+        return []
+
+    def _finalize_starting_values(self, units, covered, seeded, nw):
         pass
 
     def _precalc_guess_values_for_references(self):
@@ -279,17 +442,50 @@ class ConnectionBase:
         """
         pass
 
+    def _calc_result_parameters(self):
+        """Calculate the parameters with a calc method in dependency order.
+        Called right after the temperature so that the pressure enthalpy
+        state of the property back end is reused from its cache."""
+        calc_items = {
+            k: p for k, p in self.property_data.items()
+            if getattr(p, "calc", None) is not None
+        }
+        for k in _topological_sort(calc_items):
+            p = calc_items[k]
+            p.val_SI = p.calc(**p.calc_params)
+
+    def primary_ref_structure_matrix(self, k, **kwargs):
+        r"""Create a linear relationship between two variables
+
+        .. math::
+
+            0 = var - \left(
+            var_\text{ref} \cdot \text{factor} + \text{delta}
+            \right)
+
+        Parameters
+        ----------
+        k : int
+            equation set number to create the structure matrix for Network
+            preprocessing
+        """
+        variable = kwargs["variable"]
+        ref = self.get_attr(variable).reference.ref
+        self._structure_matrix[k, self.get_attr(variable).sm_col] = 1
+        self._structure_matrix[k, ref.obj.get_attr(variable).sm_col] = -ref.factor
+        self._rhs[k] = ref.delta_SI
+
     def _preprocess(self, row_idx):
         self.num_eq = 0
+        self._pressure_from_saturation = False
 
         self._structure_matrix = {}
         self._rhs = {}
         self._equation_set_lookup = {}
 
-        for parameter in self.parameters:
-            container = self.get_attr(parameter)
+        for parameter, container in self.parameters.items():
             if container.is_set and (container.func is not None or container.structure_matrix is not None):
-                num_eq = self.parameters[parameter].num_eq
+                num_eq = container.num_eq
                 # the row index matches the location in the network's rhs
                 # and matrix
                 for i in range(self.num_eq, self.num_eq + num_eq):
@@ -305,7 +501,6 @@ class ConnectionBase:
 
     def _prepare_for_solver(self, system_dependencies, eq_counter):
         self.num_eq = 0
-        self.it = 0
         self.equations = {}
         self._equation_lookup = {}
         self._equation_scalar_dependents_lookup = {}
@@ -347,6 +542,7 @@ class ConnectionBase:
                     vector_dependents = [{} for _ in range(data.num_eq)]
 
         eq_dict[value]._scalar_dependents = scalar_dependents
+        eq_dict[value]._sorted_scalar_dependents = None
         eq_dict[value]._vector_dependents = vector_dependents
         eq_dict[value]._first_eq_index = eq_counter
 
@@ -359,6 +555,9 @@ class ConnectionBase:
         result = _partial_derivative(var, value, increment_filter, **kwargs)
         if result is not None:
             self.jacobian[eq_num, var.J_col] = result
+
+    def _property_bounds(self, prop, nw):
+        return None
 
     def _adjust_to_property_limits(self, nw):
         pass
@@ -381,6 +580,30 @@ class ConnectionBase:
     def collect_results(self, all_fluids):
         return None
 
+    def optional_results(self):
+        """The :py:class:`~tespy.tools.data_containers.OptionalResult`
+        containers of the connection by name."""
+        return {
+            key: data for key, data in self.property_data.items()
+            if isinstance(data, OptionalResult)
+        }
+
+    def reset_optional_results(self):
+        """Discard the optional results, e.g. after a new solution."""
+        for data in self.optional_results().values():
+            data.accept(None)
+        self._optional_results_stale = False
+
+    def collect_optional_results(self):
+        """Values and units of the optional results that have been
+        calculated, keyed like the result columns."""
+        self._optional_results_stale = False
+        return {
+            k: v for key, data in self.optional_results().items()
+            if data.is_calculated
+            for k, v in ((key, data.val), (f"{key}_unit", data.unit))
+        }
+
     def _get_design_state_SI(self, data, units):
         state = {}
         for var in self._result_attributes():
@@ -395,9 +618,9 @@ class ConnectionBase:
             elif unit == "-":
                 unit = "1"
             param = self.get_attr(var)
-            state[var] = units.ureg.Quantity(
-                float(data[var]), unit
-            ).to(SI_UNITS[param.quantity]).magnitude
+            state[var] = units.value_to_SI(
+                float(data[var]), unit, param.quantity
+            )
         return state
 
     def _set_design_params(self, data, units):
@@ -412,7 +635,7 @@ class ConnectionBase:
                 data[f"{prop}_unit"]
             )
 
-    def _deserialize(self, data, all_connections):
+    def _deserialize(self, data, all_connections, units=None):
         arglist = [
             _ for _ in data
             if _ not in ["source", "source_id", "target", "target_id", "label", "fluid"]
@@ -429,10 +652,107 @@ class ConnectionBase:
                 logger.warning(msg)
                 continue
             container = self.get_attr(arg)
-            if isinstance(container, dc):
+            if isinstance(container, DataContainer):
                 container.set_attr(**data[arg])
             else:
                 self.set_attr(**{arg: data[arg]})
+
+        for key, reference in self._references().items():
+            ref_data = data.get(f"{key}_ref")
+            if not ref_data:
+                continue
+            ref = Ref(
+                all_connections[ref_data["conn"]],
+                ref_data["factor"],
+                _deserialize_ref_delta(ref_data, units)
+            )
+            # do not use accept here: it would force is_set to True on the
+            # reference and False on the base property, discarding the
+            # serialized flags
+            reference.set_attr(
+                ref=ref,
+                is_set=ref_data.get("is_set", True),
+                unit=ref_data.get("unit")
+            )
+
+    def _save_specifications(self, units):
+        specs = {}
+        for key, reference in self._references().items():
+            if reference.is_set:
+                specs[f"{key}_ref"] = reference._serialize()
+        for key, container in self.property_data.items():
+            data = {}
+            if container.is_set:
+                if isinstance(container, FluidComposition):
+                    data = {
+                        "val": {f: container.val[f] for f in container.is_set},
+                        "is_set": list(container.is_set)
+                    }
+                elif isinstance(container, ConnectionParameter):
+                    data = {
+                        "val": container.val,
+                        "unit": container._unit_for_export(units),
+                        "is_set": True
+                    }
+                else:
+                    data = {"is_set": True}
+            if isinstance(container, ConnectionParameter) and not np.isnan(container._val0):
+                data["val0"] = float(container._val0)
+                if container._val0_unit is None:
+                    data["val0_unit"] = units.canonical(
+                        units.default[container.quantity]
+                    )
+                else:
+                    data["val0_unit"] = container._val0_unit
+            elif isinstance(container, FluidComposition) and container.val0:
+                data["val0"] = {
+                    f: float(x) for f, x in container.val0.items()
+                }
+            if data:
+                specs[key] = data
+        if specs and self.good_starting_values:
+            specs["good_starting_values"] = True
+        return specs
+
+    def _clear_specifications(self):
+        for container in self.property_data.values():
+            if isinstance(container, FluidComposition):
+                container.is_set = set()
+            else:
+                container.is_set = False
+        for reference in self._references().values():
+            reference.is_set = False
+
+    def _restore_specifications(self, data, all_connections, units):
+        self.good_starting_values = data.pop("good_starting_values", False)
+        references = self._references()
+        for key, param_data in data.items():
+            if key.endswith("_ref") and key[:-4] in references:
+                container = references[key[:-4]]
+            else:
+                container = self.get_attr(key)
+            if isinstance(container, ReferenceEquation):
+                ref = Ref(
+                    all_connections[param_data["conn"]],
+                    param_data["factor"],
+                    _deserialize_ref_delta(param_data, units)
+                )
+                container.set_attr(
+                    ref=ref, is_set=True, unit=param_data["unit"]
+                )
+            elif isinstance(container, FluidComposition):
+                if "val" in param_data:
+                    container.val.update(param_data["val"])
+                    container.is_set = set(param_data["is_set"])
+                if "val0" in param_data:
+                    container.val0.update(param_data["val0"])
+            else:
+                val0 = param_data.pop("val0", None)
+                val0_unit = param_data.pop("val0_unit", None)
+                if param_data:
+                    container.set_attr(**param_data)
+                if val0 is not None:
+                    container.val0 = units.ureg.Quantity(val0, val0_unit)
 
 
 @connection_registry
@@ -449,6 +769,30 @@ class Connection(ConnectionBase):
     design_path : str
         Path to the individual design case for this connection.
 
+    e_M : float
+        Specific mechanical exergy. Quantity: :code:`specific_energy`. Optional
+        result - calculated on request only, e.g. by an exergy evaluation.
+
+    E_M : float
+        Mechanical exergy flow. Quantity: :code:`power`. Optional result -
+        calculated on request only, e.g. by an exergy evaluation.
+
+    e_PH : float
+        Specific physical exergy. Quantity: :code:`specific_energy`. Optional
+        result - calculated on request only, e.g. by an exergy evaluation.
+
+    E_PH : float
+        Physical exergy flow. Quantity: :code:`power`. Optional result -
+        calculated on request only, e.g. by an exergy evaluation.
+
+    e_T : float
+        Specific thermal exergy. Quantity: :code:`specific_energy`. Optional
+        result - calculated on request only, e.g. by an exergy evaluation.
+
+    E_T : float
+        Thermal exergy flow. Quantity: :code:`power`. Optional result -
+        calculated on request only, e.g. by an exergy evaluation.
+
     fluid : dict
         Mass fractions of the fluid composition (system variable).
 
@@ -459,6 +803,9 @@ class Connection(ConnectionBase):
 
     h : float, Ref
         Mass specific enthalpy of the fluid (system variable).
+
+    inlet_id : str
+        The inlet of the target component, e.g. :code:`"in1"`.
 
     label : str
         The label of the connection.
@@ -475,31 +822,41 @@ class Connection(ConnectionBase):
     offdesign : list
         List containing offdesign parameters (stated as String).
 
+    outlet_id : str
+        The outlet of the source component, e.g. :code:`"out1"`.
+
     p : float, Ref
         Absolute pressure of the fluid (system variable).
 
     printout : bool
         Include this connection in the network's results printout.
 
-    s : float, Ref
-        Specific entropy of the fluid (output only).
+    s : float
+        Specific entropy of the fluid. Result only - calculated after each
+        solve.
+
+    source : tespy.components.component.Component
+        The component the connection starts from.
 
     T : float, Ref
         Temperature of the fluid.
         Equation: :py:meth:`T_func <tespy.connections.connection.Connection.T_func>`.
 
-    T_bubble : float, Ref
+    T_bubble : float
         Determine pressure based on the provided bubble temperature of the
         fluid.
 
-    T_dew : float, Ref
+    T_dew : float
         Determine pressure based on the provided dew temperature of the fluid.
 
-    td_bubble : float, Ref
+    target : tespy.components.component.Component
+        The component the connection ends at.
+
+    td_bubble : float
         Subcooling temperature difference to bubble line temperature.
         Equation: :py:meth:`td_bubble_func <tespy.connections.connection.Connection.td_bubble_func>`.
 
-    td_dew : float, Ref
+    td_dew : float
         Superheating temperature difference to dew line temperature.
         Equation: :py:meth:`td_dew_func <tespy.connections.connection.Connection.td_dew_func>`.
 
@@ -507,10 +864,10 @@ class Connection(ConnectionBase):
         Volumetric flow of the fluid.
         Equation: :py:meth:`v_func <tespy.connections.connection.Connection.v_func>`.
 
-    vol : float, Ref
-        Specific volume of the fluid (output only).
+    vol : float
+        Specific volume of the fluid. Result only - calculated after each solve.
 
-    x : float, Ref
+    x : float
         Vapor mass fraction/quality of the two-phase fluid.
         Equation: :py:meth:`x_func <tespy.connections.connection.Connection.x_func>`.
 
@@ -570,7 +927,7 @@ class Connection(ConnectionBase):
     information.
 
     >>> type(so_si1.v)
-    <class 'tespy.tools.data_containers.FluidProperties'>
+    <class 'tespy.tools.data_containers.ConnectionParameter'>
     >>> type(so_si1.fluid)
     <class 'tespy.tools.data_containers.FluidComposition'>
 
@@ -583,15 +940,15 @@ class Connection(ConnectionBase):
     False
     >>> so_si1.m.get_attr('is_set')
     False
-    >>> type(so_si2.m_ref.ref)
+    >>> type(so_si2.m.reference.ref)
     <class 'tespy.connections.connection.Ref'>
     >>> so_si2.fluid_balance.is_set
     True
-    >>> so_si2.m_ref.ref.get_attr('delta')
+    >>> so_si2.m.reference.ref.get_attr('delta')
     -5
-    >>> so_si2.m_ref.is_set
+    >>> so_si2.m.reference.is_set
     True
-    >>> type(so_si2.m_ref.ref.get_attr('obj'))
+    >>> type(so_si2.m.reference.ref.get_attr('obj'))
     <class 'tespy.connections.connection.Connection'>
 
     Unset the specified temperature:
@@ -638,26 +995,27 @@ class Connection(ConnectionBase):
     False
     """
 
-    def _build_parameters(self):
-        return {
-            k: v for k, v in self.get_parameters().items()
-            if (
-                (hasattr(v, "func") and v.func is not None)
-                or (hasattr(v, "structure_matrix") and v.structure_matrix is not None)
-            )
-        }
+    _has_fluid_vector = True
+    _state_specifications = (
+        "p", "h", "T", "x", "td_bubble", "td_dew", "T_dew", "T_bubble"
+    )
 
     def __init__(self, source, outlet_id, target, inlet_id,
                  label=None, **kwargs):
 
-        source, target = self._remap_if_subsystem(source, target)
+        source, outlet_id, target, inlet_id = self._remap_if_subsystem(
+            source, outlet_id, target, inlet_id
+        )
         self._check_types(source, target)
         self._check_self_connect(source, target)
         self._check_connector_id(source, outlet_id, source.outlets())
         self._check_connector_id(target, inlet_id, target.inlets())
 
-        self.state = dc_simple(dtype="str")
-        self.phase = dc_simple(dtype="str")
+        self.state = ConfigParameter(
+            dtype="str", options=["l", "g"],
+            description="phase the fluid is kept in, liquid or gas"
+        )
+        self.phase = ConfigParameter(dtype="str")
         self.mixing_rule = None
         self._fluid_data = None
         self._init_common(source, outlet_id, target, inlet_id, label, **kwargs)
@@ -700,13 +1058,26 @@ class Connection(ConnectionBase):
             Fluid balance equation specification.
 
         x : float
-            Gas phase mass fraction specification.
+            Vapor mass fraction specification.
 
         T : float, tespy.connections.connection.Ref
             Temperature specification.
 
-        v : float
+        T0 : float
+            Starting value specification for temperature.
+
+        v : float, tespy.connections.connection.Ref
             Volumetric flow specification.
+
+        td_bubble : float
+            Subcooling to the bubble line temperature.
+
+        td_dew : float
+            Superheating to the dew line temperature.
+
+        **kwargs :
+            Further parameters of the respective connection class, see its
+            class documentation.
 
         state : str
             State of the pure fluid on this connection: liquid ('l') or gaseous
@@ -773,14 +1144,12 @@ class Connection(ConnectionBase):
                 raise KeyError(msg)
 
     def _set_state(self, value):
-        if value in ('l', 'g'):
-            self.state.set_attr(_val=value, is_set=True)
-        elif value is None:
-            self.state.set_attr(is_set=False)
-        else:
-            msg = 'Keyword argument "state" must either be "l" or "g" or be None.'
+        try:
+            self.state.accept(value)
+        except (TypeError, ValueError) as e:
+            msg = f"Bad value for state of connection {self.label}: {e}"
             logger.error(msg)
-            raise TypeError(msg)
+            raise type(e)(msg) from e
 
     def _fluid_specification(self, key, value):
 
@@ -835,31 +1204,19 @@ class Connection(ConnectionBase):
                 logger.error(msg)
                 raise TypeError(msg)
 
-    def _serialize(self):
-        export = super()._serialize()
+    def _serialize(self, units=None):
+        export = super()._serialize(units)
         export[self.label].update({"state": self.state._serialize()})
         return export
 
-    def _deserialize(self, data, all_connections):
-        super()._deserialize(data, all_connections)
+    def _deserialize(self, data, all_connections, units=None):
+        super()._deserialize(data, all_connections, units)
 
         for f, engine in data["fluid"]["engine"].items():
             data["fluid"]["engine"][f] = wrapper_registry.items[engine]
 
         self.fluid.set_attr(**data["fluid"])
         self._create_fluid_wrapper()
-
-        arglist_ref = [_ for _ in data if "ref" in _]
-
-        for arg in arglist_ref:
-            if len(data[arg]) > 0:
-                param = arg.replace("_ref", "")
-                ref = Ref(
-                    all_connections[data[arg]["conn"]],
-                    data[arg]["factor"],
-                    data[arg]["delta"]
-                )
-                self.set_attr(**{param: ref})
 
     def _serializable(self):
         return super()._serializable() + ["mixing_rule"]
@@ -894,7 +1251,344 @@ class Connection(ConnectionBase):
             for fluid in self.fluid.val
         }
 
-    def _guess_starting_values(self, units):
+    def _seed_starting_values(self, units):
+        """Impose user provided or previous solution starting values.
+
+        Returns the reference containers seeded this way: they act as the
+        fixed points of the starting value propagation.
+        """
+        seeded = []
+        for key, variable in self.get_variables().items():
+            if variable.is_var:
+                if self.good_starting_values or not np.isnan(variable.val0):
+                    variable.set_SI_from_val0(units)
+                    variable.set_reference_val_SI(variable._val_SI)
+                    seeded.append(variable._reference_container)
+        # temperature and quality guesses are consumed by the automatic
+        # starting value machinery, the unit system is only at hand here;
+        # an explicitly set guess is newer information than a previous
+        # solution and overrides it until unset
+        for name in ("T", "x"):
+            prop = self.property_data.get(name)
+            if prop is not None and not prop.is_set and not np.isnan(prop.val0):
+                prop.set_SI_from_val0(units)
+        return seeded
+
+    def _declared_state(self):
+        """Resolve the state expectation of the adjacent components."""
+        source_state = self.source.initial_state(self.source_id)
+        target_state = self.target.initial_state(self.target_id)
+        if source_state is None:
+            return target_state
+        if target_state is None:
+            return source_state
+        if source_state["phase"] == target_state["phase"]:
+            merged = dict(target_state)
+            merged.update(source_state)
+            return merged
+        msg = (
+            "Conflicting phase expectations on connection "
+            f"{self.label}: {self.source.label}:{self.source_id} declares "
+            f"{source_state['phase']}, {self.target.label}:{self.target_id} "
+            f"declares {target_state['phase']}."
+        )
+        logger.debug(msg)
+        return None
+
+    def _h_for_state(self, state):
+        """Enthalpy value and phase region bounds for a state expectation.
+
+        Returns a tuple (value, lower, upper) with None entries where
+        unavailable or unbounded, or None if no value can be derived. The
+        phase refers to the dome sides below the critical pressure and to
+        the sides of the critical isotherm above it; for mixtures and
+        backends without a two phase dome only a temperature hint can
+        provide a value and there is no region to project into.
+        """
+        phase = state["phase"]
+        T_hint = state.get("T")
+        p = self.p.val_SI
+        fluid = fp.single_fluid(self.fluid_data)
+        try:
+            if fluid is None or self.fluid.wrapper[fluid]._T_crit is None:
+                expected = _MIXING_RULE_PHASE.get(self.mixing_rule)
+                token = {"liquid": "l", "gas": "g"}.get(phase)
+                if (
+                        fluid is None and expected is not None
+                        and token is not None and expected != token
+                    ):
+                    msg = (
+                        f"The phase expectation {phase} on connection "
+                        f"{self.label} does not match the mixing rule "
+                        f"{self.mixing_rule}."
+                    )
+                    logger.debug(msg)
+                    return None
+                if T_hint is None:
+                    return None
+                value = fp.h_mix_pT(
+                    p, T_hint, self.fluid_data, self.mixing_rule
+                )
+                return value, None, None
+
+            wrapper = self.fluid.wrapper[fluid]
+            if p < wrapper._p_crit:
+                if phase == "liquid":
+                    lower = None
+                    upper = wrapper.h_pQ(p, 0) - PHASE_MARGIN
+                    value = upper
+                elif phase == "gas":
+                    lower = wrapper.h_pQ(p, 1) + PHASE_MARGIN
+                    upper = None
+                    value = lower
+                else:
+                    lower = wrapper.h_pQ(p, 0) + PHASE_MARGIN
+                    upper = wrapper.h_pQ(p, 1) - PHASE_MARGIN
+                    value = wrapper.h_pQ(p, 0.5)
+            else:
+                if phase == "two-phase":
+                    return None
+                divider = wrapper.h_pT(p, wrapper._T_crit)
+                if phase == "liquid":
+                    lower = None
+                    upper = divider - PHASE_MARGIN
+                    value = min(wrapper.h_pT(p, wrapper._T_crit * 0.9), upper)
+                else:
+                    lower = divider + PHASE_MARGIN
+                    upper = None
+                    value = max(wrapper.h_pT(p, wrapper._T_crit * 1.2), lower)
+
+            if T_hint is not None:
+                try:
+                    value = wrapper.h_pT(p, T_hint)
+                except ValueError:
+                    pass
+                if lower is not None:
+                    value = max(value, lower)
+                if upper is not None:
+                    value = min(value, upper)
+        except (ValueError, NotImplementedError):
+            return None
+        return value, lower, upper
+
+    def _temperature_hint(self):
+        """Temperature of this connection as far as the specifications,
+        presolved values or a user provided guess determine it, or None."""
+        if self.T.is_set:
+            return self.T.val_SI
+        if not np.isnan(self.T.val0):
+            # holds the SI converted temperature guess from the seed pass
+            return self.T.val_SI
+        try:
+            if not self.h.is_var and not self.p.is_var:
+                return self.calc_T()
+            if not self.p.is_var:
+                p = self.p.val_SI
+                if self.td_bubble.is_set:
+                    return T_bubble_p(p, self.fluid_data, self.mixing_rule) - self.td_bubble.val_SI
+                if self.td_dew.is_set:
+                    return T_dew_p(p, self.fluid_data, self.mixing_rule) + self.td_dew.val_SI
+                if self.x.is_set:
+                    return T_dew_p(p, self.fluid_data, self.mixing_rule)
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return None
+        return None
+
+    def _p_sat_for_T(self, T):
+        """Saturation pressure at the given temperature, or None."""
+        fluid = fp.single_fluid(self.fluid_data)
+        if fluid is None:
+            return None
+        wrapper = self.fluid.wrapper[fluid]
+        if wrapper._T_crit is None or T >= wrapper._T_crit:
+            return None
+        try:
+            return p_dew_T(T, self.fluid_data, self.mixing_rule)
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return None
+
+    def _apply_temperature_field(self, field, covered, seeded):
+        """Apply the reconciled temperature of this connection.
+
+        Two phase positions receive their saturation pressure, single phase
+        positions with a declared phase the enthalpy at the reconciled
+        temperature. The assigned enthalpies are returned as sources of the
+        enthalpy propagation.
+        """
+        if self not in field:
+            return []
+        T = field[self]
+        state = self._declared_state()
+        p_on_saturation = False
+
+        two_phase = (
+            (state is not None and state["phase"] == "two-phase")
+            or self.x.is_set or self.td_bubble.is_set or self.td_dew.is_set
+            or self.state.is_set or not np.isnan(self.x.val0)
+        )
+        if two_phase and self.p.is_var:
+            reference = self.p._reference_container
+            if reference not in seeded:
+                # a subcooled or superheated port sits at its specified
+                # distance from the saturation temperature
+                T_sat = T
+                if self.td_dew.is_set:
+                    T_sat = T - self.td_dew.val_SI
+                elif self.td_bubble.is_set:
+                    T_sat = T + self.td_bubble.val_SI
+                p_sat = self._p_sat_for_T(T_sat)
+                if p_sat is not None:
+                    self.p.set_reference_val_SI(p_sat)
+                    covered.add(reference)
+        elif (
+                state is not None and state["phase"] in ("liquid", "gas")
+                and self.p.is_var
+            ):
+            reference = self.p._reference_container
+            if state.get("saturated") and reference not in seeded:
+                # the port sits on the saturation line by a component
+                # equation, so the pressure is determined by the reconciled
+                # temperature - stronger information than any propagated
+                # guess, and it keeps the side subcritical by construction.
+                # The cap holds the affine linked neighbors below the
+                # critical pressure when the field temperature approaches
+                # the critical point
+                p_sat = self._p_sat_for_T(T)
+                if p_sat is not None:
+                    fluid = fp.single_fluid(self.fluid_data)
+                    p_sat = min(p_sat, self.fluid.wrapper[fluid]._p_crit * 0.9)
+                    self.p.set_reference_val_SI(p_sat)
+                    covered.add(reference)
+                    p_on_saturation = True
+            elif reference not in covered:
+                # nothing anchored this pressure - the saturation level a
+                # few Kelvin into the declared phase region is the best
+                # information available
+                if state["phase"] == "liquid":
+                    p_sat = self._p_sat_for_T(T + 5)
+                else:
+                    p_sat = self._p_sat_for_T(T - 5)
+                if p_sat is not None:
+                    self.p.set_reference_val_SI(p_sat)
+                    covered.add(reference)
+            elif reference not in seeded:
+                # when the reconciled temperature contradicts the declared
+                # phase at the current pressure guess, the pressure is the
+                # guessed quantity and moves to the consistent saturation
+                # level
+                fluid = fp.single_fluid(self.fluid_data)
+                p_crit = (
+                    self.fluid.wrapper[fluid]._p_crit
+                    if fluid is not None else None
+                )
+                if (
+                        state["phase"] == "liquid" and p_crit is not None
+                        and self.p.val_SI >= p_crit
+                    ):
+                    # a declared liquid at supercritical pressure with a
+                    # subcritical field temperature: the propagated pressure
+                    # overshot the dome
+                    p_sat = self._p_sat_for_T(T + 5)
+                    if p_sat is not None:
+                        self.p.set_reference_val_SI(p_sat)
+                        covered.add(reference)
+                else:
+                    try:
+                        T_sat = T_dew_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
+                    except (ValueError, KeyError, IndexError, NotImplementedError):
+                        T_sat = None
+                    if T_sat is not None:
+                        p_sat = None
+                        if state["phase"] == "gas" and T < T_sat:
+                            p_sat = self._p_sat_for_T(T - 5)
+                        elif state["phase"] == "liquid" and T > T_sat:
+                            p_sat = self._p_sat_for_T(T + 5)
+                        if p_sat is not None:
+                            self.p.set_reference_val_SI(p_sat)
+                            covered.add(reference)
+
+        h_sources = []
+        if self.h.is_var:
+            reference = self.h._reference_container
+            declared = (
+                state is not None and state["phase"] in ("liquid", "gas")
+            )
+            if reference not in covered and (
+                    declared or self._unambiguous_single_phase(T)
+                ):
+                if p_on_saturation:
+                    # the pressure was just anchored at the saturation line
+                    # of this very temperature, so h(p, T) is ill defined -
+                    # the value comes from the saturation properties instead
+                    result = self._h_for_state(state)
+                    if result is not None:
+                        self.h.set_reference_val_SI(result[0])
+                        covered.add(reference)
+                        h_sources.append(reference)
+                    return h_sources
+                try:
+                    value = fp.h_mix_pT(
+                        self.p.val_SI, T, self.fluid_data, self.mixing_rule
+                    )
+                except (ValueError, KeyError, IndexError, NotImplementedError):
+                    if not (declared and state.get("saturated")):
+                        return h_sources
+                    # a saturated port with an externally set pressure can
+                    # still sit numerically on the line for some back ends
+                    result = self._h_for_state(state)
+                    if result is None:
+                        return h_sources
+                    value = result[0]
+                if declared:
+                    result = self._h_for_state(state)
+                    if result is not None:
+                        _, lower, upper = result
+                        if lower is not None:
+                            value = max(value, lower)
+                        if upper is not None:
+                            value = min(value, upper)
+                self.h.set_reference_val_SI(value)
+                covered.add(reference)
+                h_sources.append(reference)
+        return h_sources
+
+    def _unambiguous_single_phase(self, T):
+        """Whether pressure and temperature determine the phase without
+        ambiguity: supercritical, clear of the two phase dome, or a fluid
+        without one."""
+        fluid = fp.single_fluid(self.fluid_data)
+        if fluid is None:
+            return self.mixing_rule in _MIXING_RULE_PHASE
+        wrapper = self.fluid.wrapper[fluid]
+        if wrapper._T_crit is None:
+            return True
+        try:
+            p = self.p.val_SI
+            if p >= wrapper._p_crit:
+                return True
+            return abs(T - T_dew_p(p, self.fluid_data, self.mixing_rule)) > 5
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return False
+
+    def _state_prior(self):
+        """Enthalpy prior from the declared phase expectation, or None."""
+        state = self._declared_state()
+        if state is None:
+            return None
+        result = self._h_for_state(state)
+        if result is None:
+            return None
+        return result[0]
+
+    def _guess_starting_values(self, units, covered):
+        """Fill starting values into uncovered variables.
+
+        Mass flow gets its random value, pressure the anchors of the
+        adjacent components. Enthalpies assigned from the temperature and
+        quality precalculation and from the two phase specifications are
+        returned as sources of the enthalpy propagation; everything else
+        stays open for it.
+        """
         # the below part does not work for PowerConnection right now
         if sum(self.fluid.val.values()) == 0:
             msg = (
@@ -906,49 +1600,30 @@ class Connection(ConnectionBase):
             )
             logger.warning(msg)
 
+        h_sources = []
         for key, variable in self.get_variables().items():
             # for connections variables can be presolved and not be var anymore
-            if variable.is_var:
-                if not self.good_starting_values:
-                    self._guess_starting_value_from_connected_components(key, units)
+            if not variable.is_var:
+                continue
+            reference = variable._reference_container
+            if reference in covered:
+                continue
 
-                variable.set_SI_from_val0(units)
-                # variable.set_SI_from_val0()
-                variable.set_reference_val_SI(variable._val_SI)
-
-        self._precalc_guess_values()
-
-    def _guess_starting_value_from_connected_components(self, key, units):
-        r"""
-        Set starting values for fluid properties.
-
-        The component classes provide generic starting values for their inlets
-        and outlets.
-
-        Parameters
-        ----------
-        c : tespy.connections.connection.Connection
-            Connection to initialise.
-        """
-        if np.isnan(self.get_attr(key).val0):
             # starting value for mass flow is random between 1 and 2 kg/s
             # (should be generated based on some hash maybe?)
             if key == 'm':
                 rndm = seeded_random(self.label)
-                value = float(rndm + 1)
+                variable.set_reference_val_SI(float(rndm + 1))
+                covered.add(reference)
 
-            # generic starting values for pressure and enthalpy
-            elif key in ['p', 'h']:
-                # retrieve starting values from component information
+            # generic starting values for pressure and enthalpy from
+            # component information
+            elif key == 'p':
                 val_s = self.source.initialise_source(self, key)
                 val_t = self.target.initialise_target(self, key)
 
                 if val_s == 0 and val_t == 0:
-                    if key == 'p':
-                        value = 1e5
-                    elif key == 'h':
-                        value = 1e6
-
+                    value = 1e5
                 elif val_s == 0:
                     value = val_t
                 elif val_t == 0:
@@ -956,94 +1631,254 @@ class Connection(ConnectionBase):
                 else:
                     value = (val_s + val_t) / 2
 
-            # these values are SI, so they are set to the respective variable
-            self.get_attr(key).set_reference_val_SI(value)
-            self.get_attr(key).set_val0_from_SI(units)
+                variable.set_reference_val_SI(value)
+                covered.add(reference)
+
+
+        if self.h.is_var:
+            reference = self.h._reference_container
+            if self._precalc_guess_values():
+                covered.add(reference)
+                if reference not in h_sources:
+                    h_sources.append(reference)
+            # with a known pressure the two phase specifications generate
+            # an enthalpy at the dome on their own
+            seeded = (
+                self.good_starting_values or not np.isnan(self.h.val0)
+            )
+            if self._refine_two_phase_guess(seeded=seeded):
+                covered.add(reference)
+                if reference not in h_sources:
+                    h_sources.append(reference)
+
+        return h_sources
 
     def _precalc_guess_values(self):
         """
-        Precalculate enthalpy values for connections.
+        Precalculate the enthalpy value of the connection.
 
-        Precalculation is performed only if temperature, vapor mass fraction,
-        temperature difference to boiling point or phase is specified.
+        Precalculation is performed only if temperature or vapor mass
+        fraction is specified or provided as a guess (:code:`T0`,
+        :code:`x0`). Returns whether a value was assigned, the assigned
+        enthalpy acts as a source of the enthalpy propagation.
+        """
+        if not self.h.is_var:
+            return False
+
+        # specifications only generate a value on cold starts, an explicit
+        # guess overrides the enthalpy of a previous solution as well
+        x_active = (
+            (self.x.is_set and not self.good_starting_values)
+            or not np.isnan(self.x.val0)
+        )
+        T_active = (
+            (self.T.is_set and not self.good_starting_values)
+            or not np.isnan(self.T.val0)
+        )
+
+        assigned = False
+        if x_active:
+            fluid = fp.single_fluid(self.fluid_data)
+            if fluid is not None:
+                # a specified quality forces the solution below the critical
+                # pressure, so a supercritical guess is corrected; a quality
+                # guess must not override a user provided pressure guess -
+                # the property call below fails and the guess is dropped
+                if (
+                        self.p.is_var
+                        and (self.x.is_set or np.isnan(self.p.val0))
+                        and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit
+                    ):
+                    self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
+                try:
+                    self.h.set_reference_val_SI(
+                        fp.h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule)
+                    )
+                    assigned = True
+                except ValueError:
+                    pass
+        if T_active:
+            try:
+                self.h.set_reference_val_SI(
+                    fp.h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data, self.mixing_rule)
+                )
+                assigned = True
+            except ValueError:
+                pass
+        return assigned
+
+    def _finalize_starting_values(self, units, covered, seeded, nw):
+        """Assign generic values to whatever no information reached.
+
+        Every cold guess - anything not seeded from user input or a
+        previous solution - is clamped into the valid property range and
+        the enthalpy additionally projected into the phase region the
+        adjacent components declare, so no starting value contradicts the
+        expected phase or sits on a phase boundary. Also applies the two
+        phase refinement for state and subcooling/overheating
+        specifications and backfills the user facing starting values of
+        all variables.
+        """
+        generic = {'m': 1.0, 'p': 1e5, 'h': 1e6}
+        for key, variable in self.get_variables().items():
+            if variable.is_var:
+                reference = variable._reference_container
+                if reference not in covered:
+                    variable.set_reference_val_SI(generic.get(key, 1.0))
+                    covered.add(reference)
+
+        for key, variable in self.get_variables().items():
+            if not variable.is_var or variable._reference_container in seeded:
+                continue
+            try:
+                bounds = self._property_bounds(key, nw)
+            except ValueError:
+                continue
+            if bounds is None:
+                continue
+            lower, upper = bounds
+            if lower is not None and variable.val_SI < lower:
+                variable.set_reference_val_SI(lower)
+            elif upper is not None and variable.val_SI > upper:
+                variable.set_reference_val_SI(upper)
+
+        if self.h.is_var and self.h._reference_container not in seeded:
+            state = self._declared_state()
+            if state is not None:
+                result = self._h_for_state(state)
+                if result is not None:
+                    _, lower, upper = result
+                    if lower is not None and self.h.val_SI < lower:
+                        self.h.set_reference_val_SI(lower)
+                    elif upper is not None and self.h.val_SI > upper:
+                        self.h.set_reference_val_SI(upper)
+
+        if self.h.is_var:
+            self._refine_two_phase_guess(
+                seeded=self.h._reference_container in seeded
+            )
+
+        for key, variable in self.get_variables().items():
+            if variable.is_var and np.isnan(variable.val0):
+                variable.set_val0_from_SI(units)
+
+    def _refine_two_phase_guess(self, seeded=False):
+        """Enthalpy starting value from a specification relative to
+        saturation (:code:`td_dew`, :code:`td_bubble`, :code:`state`).
+
+        The specification determines a target state at the current pressure:
+        at the specified distance from the saturation temperature for a non
+        zero temperature difference, just outside the two phase region on the
+        implied side otherwise. A seeded enthalpy (user value, previous
+        solution, :code:`init_path`) is kept while it lies on the implied side
+        of the two phase region, every other enthalpy is set to the target.
+        This is recalculated on every start, so a changed specification takes
+        effect even with good starting values.
 
         Parameters
         ----------
-        c : tespy.connections.connection.Connection
-            Connection to precalculate values for.
+        seeded : bool
+            Whether the enthalpy comes from a user value or a previous
+            solution.
+
+        Returns
+        -------
+        bool
+            Whether a value was assigned.
         """
-        # starting values for specified vapour content or temperature
         if not self.h.is_var:
-            return
+            return False
+        side = self._saturation_side()
+        if side is None:
+            return False
 
-        if not self.good_starting_values:
-            if self.x.is_set:
-                fluid = fp.single_fluid(self.fluid_data)
-                if self.p.is_var and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit:
-                    self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
-                self.h.set_reference_val_SI(
-                    fp.h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule)
-                )
-            if self.T.is_set:
-                try:
-                    self.h.set_reference_val_SI(
-                        fp.h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data, self.mixing_rule)
-                    )
-                except ValueError:
-                    pass
+        fluid = fp.single_fluid(self.fluid_data)
+        if self.p.is_var and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit:
+            self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
 
-        # starting values for specified quality, specified subcooling/overheating
-        # and state specification. These should be recalculated even with
-        # good starting values, for example, when one exchanges enthalpy
-        # with boiling point temperature difference.
-        if (self.state.is_set or self.td_dew.is_set or self.td_bubble.is_set):
-            fluid = fp.single_fluid(self.fluid_data)
-            if self.p.is_var and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit:
-                self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
-            if (
-                    (self.state.val == 'g' and self.state.is_set)
-                    or (self.td_dew.val_SI >= 0 and self.td_dew.is_set)
-                    or (self.td_bubble.val_SI < 0 and self.td_bubble.is_set)
-                ):
-                h = fp.h_mix_pQ(self.p.val_SI, 1, self.fluid_data)
-                if self.h.val_SI < h:
-                    self.h.set_reference_val_SI(h + 1e3)
+        p = self.p.val_SI
+        try:
+            h_edge = fp.h_mix_pQ(p, 1 if side == "gas" else 0, self.fluid_data, self.mixing_rule)
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return False
 
-            elif (
-                    (self.state.val == 'l' and self.state.is_set)
-                    or (self.td_bubble.val_SI >= 0 and self.td_bubble.is_set)
-                    or (self.td_dew.val_SI < 0 and self.td_dew.is_set)
-                ):
-                h = fp.h_mix_pQ(self.p.val_SI, 0, self.fluid_data)
-                if self.h.val_SI > h:
-                    self.h.set_reference_val_SI(h - 1e3)
+        def on_side(h):
+            return h > h_edge if side == "gas" else h < h_edge
+
+        if seeded and on_side(self.h.val_SI):
+            return False
+
+        target = self._h_from_td_specification()
+        if target is None or not on_side(target):
+            target = h_edge + 1e3 if side == "gas" else h_edge - 1e3
+        self.h.set_reference_val_SI(target)
+        return True
+
+    def _saturation_side(self):
+        """Side of the two phase region a saturation relative specification
+        implies, :code:`"gas"`, :code:`"liquid"` or None."""
+        if self.state.is_set:
+            return "gas" if self.state.val == "g" else "liquid"
+        if self.td_dew.is_set:
+            return "gas" if self.td_dew.val_SI >= 0 else "liquid"
+        if self.td_bubble.is_set:
+            return "liquid" if self.td_bubble.val_SI >= 0 else "gas"
+        return None
+
+    def _h_from_td_specification(self):
+        """Enthalpy at the specified temperature difference to the dew or
+        bubble temperature at the current pressure guess, or None for a zero
+        difference, no such specification or a failed property call."""
+        p = self.p.val_SI
+        try:
+            if self.td_dew.is_set and self.td_dew.val_SI != 0:
+                T = T_dew_p(p, self.fluid_data, self.mixing_rule) + self.td_dew.val_SI
+            elif self.td_bubble.is_set and self.td_bubble.val_SI != 0:
+                T = T_bubble_p(p, self.fluid_data, self.mixing_rule) - self.td_bubble.val_SI
+            else:
+                return None
+            return fp.h_mix_pT(p, T, self.fluid_data, self.mixing_rule)
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return None
 
     def _precalc_guess_values_for_references(self):
         """precalculate starting values for specified temperature
         references
         """
-        if self.T_ref.is_set:
-            ref = self.T_ref.ref
+        if self.T.reference.is_set:
+            ref = self.T.reference.ref
             T_target = ref.obj.calc_T() * ref.factor + ref.delta_SI
             h = h_mix_pT(self.p.val_SI, T_target, self.fluid_data, self.mixing_rule)
             self.h.set_reference_val_SI(h)
 
     def _presolve(self):
+        self._presolve_determinations = []
         if len(self.fluid.is_var) > 0:
+            saturation = [
+                name for name in ("T_dew", "T_bubble", "x", "td_dew", "td_bubble")
+                if self.get_attr(name).is_set
+            ]
+            if saturation:
+                msg = (
+                    f"The specification of {', '.join(saturation)} at "
+                    f"connection {self.label} is not available for a variable "
+                    "fluid composition, the saturation properties of the "
+                    "mixture are unknown while its composition is a variable. "
+                    "Fix the composition or specify the state differently."
+                )
+                logger.error(msg)
+                raise TESPyNetworkError(msg)
             return []
 
-        specifications = []
-        for name, container in self.property_data.items():
-            if name in ["p", "h", "T", "x", "td_bubble", "td_dew", "T_dew", "T_bubble"]:
-                if container.is_set:
-                    specifications += [name]
+        specifications = [
+            name for name in self._state_specifications
+            if self.property_data[name].is_set
+        ]
 
-        num_specs = len(specifications)
-
-        if num_specs > 2:
+        if len(specifications) > 2:
             msg = (
-                "You have specified more than 2 parameters for the connection "
-                f"{self.label} with a known fluid composition: "
+                "You have specified more than 2 state properties for the "
+                f"connection {self.label} with a known fluid composition: "
                 f"{', '.join(specifications)}. This overdetermines the state "
                 "of the fluid."
             )
@@ -1062,20 +1897,42 @@ class Connection(ConnectionBase):
 
         elif self.p.is_var:
             if self.T_dew.is_set:
-                self.p.set_reference_val_SI(p_dew_T(self.T_dew.val_SI, self.fluid_data))
+                self._pressure_from_saturation = True
+                self.p.set_reference_val_SI(p_dew_T(self.T_dew.val_SI, self.fluid_data, self.mixing_rule))
                 self.p._potential_var = False
                 if "T_dew" in self._equation_set_lookup.values():
                     presolved_equations += ["T_dew"]
+                self._presolve_determinations.append(
+                    {"property": "p", "via": ['T_dew'], "requires": []}
+                )
                 msg = f"Determined p by specified T_dew at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.T_bubble.is_set:
-                self.p.set_reference_val_SI(p_bubble_T(self.T_bubble.val_SI, self.fluid_data))
+                self._pressure_from_saturation = True
+                self.p.set_reference_val_SI(p_bubble_T(self.T_bubble.val_SI, self.fluid_data, self.mixing_rule))
                 self.p._potential_var = False
                 if "T_bubble" in self._equation_set_lookup.values():
                     presolved_equations += ["T_bubble"]
+                self._presolve_determinations.append(
+                    {"property": "p", "via": ['T_bubble'], "requires": []}
+                )
                 msg = f"Determined p by specified T_bubble at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
+
+        elif (
+                (self.T_dew.is_set or self.T_bubble.is_set)
+                and not self._pressure_from_saturation
+        ):
+            # the pressure is fixed through another connection or equation
+            saturation = "T_dew" if self.T_dew.is_set else "T_bubble"
+            msg = (
+                f"The pressure at connection {self.label} is already "
+                "determined through other specifications, the "
+                f"{saturation} specification overdetermines it."
+            )
+            logger.error(msg)
+            raise TESPyNetworkError(msg)
 
         if self.h.is_var and not self.p.is_var:
             if self.T.is_set:
@@ -1083,87 +1940,117 @@ class Connection(ConnectionBase):
                 self.h._potential_var = False
                 if "T" in self._equation_set_lookup.values():
                     presolved_equations += ["T"]
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['T'], "requires": ['p']}
+                )
                 msg = f"Determined h by known p and T at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.td_bubble.is_set:
-                T_bubble = T_bubble_p(self.p.val_SI, self.fluid_data)
+                T_bubble = T_bubble_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
                 # fix for pure fluids: T cannot be too close to saturation
                 if abs(self.td_bubble.val_SI) <= 1e-3:
                     # at saturation we can use h_mix_pQ
-                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 0, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 0, self.fluid_data, self.mixing_rule))
                 else:
-                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, T_bubble - self.td_bubble.val_SI, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, T_bubble - self.td_bubble.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "td_bubble" in self._equation_set_lookup.values():
                     presolved_equations += ["td_bubble"]
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['td_bubble'], "requires": ['p']}
+                )
                 msg = f"Determined h by known p and td_bubble at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.td_dew.is_set:
-                T_dew = T_dew_p(self.p.val_SI, self.fluid_data)
+                T_dew = T_dew_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
                 # fix for pure fluids: T cannot be too close to saturation
                 if abs(self.td_dew.val_SI) <= 1e-3:
                     # at saturation we can use h_mix_pQ
-                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 1, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 1, self.fluid_data, self.mixing_rule))
                 else:
-                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, T_dew + self.td_dew.val_SI, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, T_dew + self.td_dew.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "td_dew" in self._equation_set_lookup.values():
                     presolved_equations += ["td_dew"]
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['td_dew'], "requires": ['p']}
+                )
                 msg = f"Determined h by known p and td_dew at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.x.is_set:
-                self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data))
+                self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "x" in self._equation_set_lookup.values():
                     presolved_equations += ["x"]
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['x'], "requires": ['p']}
+                )
                 msg = f"Determined h by known p and x at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
         elif self.h.is_var and self.p.is_var:
             if self.T.is_set and self.x.is_set:
-                self.p.set_reference_val_SI(p_sat_T(self.T.val_SI, self.fluid_data))
+                self.p.set_reference_val_SI(p_sat_TQ(self.T.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule))
                 self.p._potential_var = False
-                self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data))
+                self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "T" in self._equation_set_lookup.values():
                     presolved_equations += ["T"]
                 if "x" in self._equation_set_lookup.values():
                     presolved_equations += ["x"]
+                self._presolve_determinations.append(
+                    {"property": "p", "via": ['T', 'x'], "requires": []}
+                )
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['T', 'x'], "requires": []}
+                )
                 msg = f"Determined h and p by known T and x at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.T.is_set and self.td_bubble.is_set:
-                self.p.set_reference_val_SI(p_bubble_T(self.T.val_SI + self.td_bubble.val_SI, self.fluid_data))
+                self.p.set_reference_val_SI(p_bubble_T(self.T.val_SI + self.td_bubble.val_SI, self.fluid_data, self.mixing_rule))
                 self.p._potential_var = False
                 if round(self.td_bubble.val_SI, 6) == 0:
-                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 0, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 0, self.fluid_data, self.mixing_rule))
                 else:
-                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "T" in self._equation_set_lookup.values():
                     presolved_equations += ["T"]
                 if "td_bubble" in self._equation_set_lookup.values():
                     presolved_equations += ["td_bubble"]
+                self._presolve_determinations.append(
+                    {"property": "p", "via": ['T', 'td_bubble'], "requires": []}
+                )
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['T', 'td_bubble'], "requires": []}
+                )
                 msg = f"Determined h and p by known T and td_bubble at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
             elif self.T.is_set and self.td_dew.is_set:
-                self.p.set_reference_val_SI(p_dew_T(self.T.val_SI - self.td_dew.val_SI, self.fluid_data))
+                self.p.set_reference_val_SI(p_dew_T(self.T.val_SI - self.td_dew.val_SI, self.fluid_data, self.mixing_rule))
                 self.p._potential_var = False
                 if round(self.td_dew.val_SI, 6) == 0:
-                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 1, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pQ(self.p.val_SI, 1, self.fluid_data, self.mixing_rule))
                 else:
-                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data))
+                    self.h.set_reference_val_SI(h_mix_pT(self.p.val_SI, self.T.val_SI, self.fluid_data, self.mixing_rule))
                 self.h._potential_var = False
                 if "T" in self._equation_set_lookup.values():
                     presolved_equations += ["T"]
                 if "td_dew" in self._equation_set_lookup.values():
                     presolved_equations += ["td_dew"]
+                self._presolve_determinations.append(
+                    {"property": "p", "via": ['T', 'td_dew'], "requires": []}
+                )
+                self._presolve_determinations.append(
+                    {"property": "h", "via": ['T', 'td_dew'], "requires": []}
+                )
                 msg = f"Determined h and p by known T and td_dew at {self.label}."
-                logger.info(msg)
+                logger.debug(msg)
 
         presolved_equations = [
             key for parameter in presolved_equations
@@ -1178,125 +2065,137 @@ class Connection(ConnectionBase):
             self.jacobian[eq_num, var.J_col[dx]] = result
 
     def reset_fluid_vector(self):
-        self.fluid = dc_flu(
+        self.fluid = FluidComposition(
             d=1e-5, description="Mass fractions of the fluid composition"
         )
 
     def get_variables(self):
         return {"m": self.m, "p": self.p, "h": self.h}
 
+    def _debug_state(self):
+        state = super()._debug_state()
+        try:
+            state.append(("T", self.calc_T(), None))
+        except Exception:
+            state.append(("T", None, None))
+        try:
+            state.append(("phase", self.calc_phase(), None))
+        except Exception:
+            state.append(("phase", None, None))
+        return state
+
     def get_parameters(self):
         return {
-            "m": dc_prop(
+            "m": ConnectionParameter(
                 quantity="mass_flow",
-                description="mass flow of the fluid (system variable)"
+                description="mass flow of the fluid (system variable)",
+                reference=ReferenceEquation(
+                    num_eq=1,
+                    func_params={"variable": "m"},
+                    structure_matrix=self.primary_ref_structure_matrix,
+                    quantity="mass_flow",
+                    description="equation for linear relationship between two mass flows"
+                )
             ),
-            "p": dc_prop(
+            "p": ConnectionParameter(
                 quantity="pressure",
-                description="absolute pressure of the fluid (system variable)"
+                description="absolute pressure of the fluid (system variable)",
+                reference=ReferenceEquation(
+                    num_eq=1,
+                    func_params={"variable": "p"},
+                    structure_matrix=self.primary_ref_structure_matrix,
+                    quantity="pressure_difference",
+                    description="equation for linear relationship between two pressure values"
+                )
             ),
-            "h": dc_prop(
+            "h": ConnectionParameter(
                 quantity="enthalpy",
-                description="mass specific enthalpy of the fluid (system variable)"
+                description="mass specific enthalpy of the fluid (system variable)",
+                reference=ReferenceEquation(
+                    num_eq=1,
+                    func_params={"variable": "h"},
+                    structure_matrix=self.primary_ref_structure_matrix,
+                    quantity="enthalpy",
+                    description="equation for linear relationship between two enthalpy values"
+                )
             ),
-            "T": dc_prop(
+            "T": ConnectionParameter(
                 func=self.T_func,
                 deriv=self.T_deriv,
                 dependents=self.T_dependents,
                 num_eq=1,
                 quantity="temperature",
-                description="temperature of the fluid"
+                description="temperature of the fluid",
+                reference=ReferenceEquation(
+                    func=self.T_ref_func,
+                    deriv=self.T_ref_deriv,
+                    dependents=self.T_ref_dependents,
+                    num_eq=1,
+                    quantity="temperature_difference",
+                    description="equation for linear relationship between two temperature values"
+                )
             ),
-            "T_bubble": dc_prop(
+            "T_bubble": ConnectionParameter(
                 quantity="temperature",
                 description="determine pressure based on the provided bubble temperature of the fluid"
             ),
-            "T_dew": dc_prop(
+            "T_dew": ConnectionParameter(
                 quantity="temperature",
                 description="determine pressure based on the provided dew temperature of the fluid"
             ),
-            "v": dc_prop(
+            "v": ConnectionParameter(
                 func=self.v_func, deriv=self.v_deriv,
                 dependents=self.v_dependents, num_eq=1,
                 quantity="volumetric_flow",
-                description="volumetric flow of the fluid"
+                description="volumetric flow of the fluid",
+                reference=ReferenceEquation(
+                    func=self.v_ref_func,
+                    deriv=self.v_ref_deriv,
+                    dependents=self.v_ref_dependents,
+                    num_eq=1,
+                    quantity="volumetric_flow",
+                    description="equation for linear relationship between two volumetric flows"
+                )
             ),
-            "x": dc_prop(
+            "x": ConnectionParameter(
                 func=self.x_func, deriv=self.x_deriv,
                 dependents=self.x_dependents, num_eq=1,
                 quantity="quality",
                 description="vapor mass fraction/quality of the two-phase fluid"
             ),
-            "td_dew": dc_prop(
+            "td_dew": ConnectionParameter(
                 func=self.td_dew_func,
                 dependents=self.td_dew_dependents,
                 num_eq=1,
                 quantity="temperature_difference",
                 description="superheating temperature difference to dew line temperature"
             ),
-            "td_bubble": dc_prop(
+            "td_bubble": ConnectionParameter(
                 func=self.td_bubble_func, #deriv=self.td_bubble_deriv,
                 dependents=self.td_bubble_dependents,
                 num_eq=1,
                 quantity="temperature_difference",
                 description="subcooling temperature difference to bubble line temperature"
             ),
-            "m_ref": dc_ref(
-                num_eq=1,
-                func_params={"variable": "m"},
-                structure_matrix=self.primary_ref_structure_matrix,
-                quantity="mass_flow",
-                description="equation for linear relationship between two mass flows"
-            ),
-            "p_ref": dc_ref(
-                num_eq=1,
-                func_params={"variable": "p"},
-                structure_matrix=self.primary_ref_structure_matrix,
-                quantity="pressure_difference",
-                description="equation for linear relationship between two pressure values"
-            ),
-            "h_ref": dc_ref(
-                num_eq=1,
-                func_params={"variable": "h"},
-                structure_matrix=self.primary_ref_structure_matrix,
-                quantity="enthalpy",
-                description="equation for linear relationship between two enthalpy values"
-            ),
-            "T_ref": dc_ref(
-                func=self.T_ref_func,
-                deriv=self.T_ref_deriv,
-                dependents=self.T_ref_dependents,
-                num_eq=1,
-                quantity="temperature_difference",  # reference has delta T
-                description="equation for linear relationship between two temperature values"
-            ),
-            "v_ref": dc_ref(
-                func=self.v_ref_func,
-                deriv=self.v_ref_deriv,
-                dependents=self.v_ref_dependents,
-                num_eq=1,
-                quantity="volumetric_flow",
-                description="equation for linear relationship between two volumetric flows"
-            ),
-            "vol": dc_prop(
+            "vol": ConnectionParameter(
                 quantity="specific_volume",
-                description="specific volume of the fluid (output only)"
+                description="specific volume of the fluid",
+                calc=self._calc_vol_result
             ),
-            "s": dc_prop(
+            "s": ConnectionParameter(
                 quantity="entropy",
-                description="specific entropy of the fluid (output only)"
+                description="specific entropy of the fluid",
+                calc=self.calc_s
             ),
-            "fluid": dc_flu(
+            "fluid": FluidComposition(
                 d=1e-5, description="mass fractions of the fluid composition (system variable)"
             ),
-            "fluid_balance": dc_simple(
-                dtype="bool",
-                func=self.fluid_balance_func,
-                deriv=self.fluid_balance_deriv,
-                _val=False, num_eq_sets=1,
+            "fluid_balance": OptionalEquation(
+                func=self.fluid_balance_func, num_eq_sets=1,
                 dependents=self.fluid_balance_dependents,
                 description="apply an equation which closes the fluid balance with at least two unknown fluid mass fractions"
-            )
+            ),
+            **self._exergy_results(),
         }
 
     def get_fluid_data(self):
@@ -1315,27 +2214,6 @@ class Connection(ConnectionBase):
         return self._fluid_data
 
     fluid_data = property(get_fluid_data)
-
-    def primary_ref_structure_matrix(self, k, **kwargs):
-        r"""Create a linear relationship between two variables
-
-        .. math::
-
-            0 = var - \left(
-            var_\text{ref} \cdot \text{factor} + \text{delta}
-            \right)
-
-        Parameters
-        ----------
-        k : int
-            equation set number to create the structure matrix for Network
-            preprocessing
-        """
-        variable = kwargs["variable"]
-        ref = self.get_attr(f"{variable}_ref").ref
-        self._structure_matrix[k, self.get_attr(variable).sm_col] = 1
-        self._structure_matrix[k, ref.obj.get_attr(variable).sm_col] = -ref.factor
-        self._rhs[k] = ref.delta_SI
 
     def calc_T(self, T0=None):
         if T0 is None:
@@ -1383,13 +2261,13 @@ class Connection(ConnectionBase):
         float
             residual value of equation
         """
-        ref = self.T_ref.ref
+        ref = self.T.reference.ref
         return self.calc_T() - (ref.obj.calc_T() * ref.factor + ref.delta_SI)
 
     def T_ref_deriv(self, increment_filter, k, **kwargs):
         # first part of sum is identical to direct temperature specification
         self.T_deriv(increment_filter, k, **kwargs)
-        ref = self.T_ref.ref
+        ref = self.T.reference.ref
         if _is_variable(ref.obj.p):
             self.jacobian[k, ref.obj.p.J_col] = -(
                 dT_mix_dph(ref.obj.p.val_SI, ref.obj.h.val_SI, ref.obj.fluid_data, ref.obj.mixing_rule)
@@ -1400,7 +2278,7 @@ class Connection(ConnectionBase):
             ) * ref.factor
 
     def T_ref_dependents(self):
-        ref = self.T_ref.ref
+        ref = self.T.reference.ref
         return self.T_dependents() + ref.obj.T_dependents()
 
     def calc_viscosity(self, T0=None, postprocess=False):
@@ -1469,7 +2347,7 @@ class Connection(ConnectionBase):
         float
             residual value of equation
         """
-        ref = self.v_ref.ref
+        ref = self.v.reference.ref
         return (
             self.calc_vol(T0=self.T.val_SI) * self.m.val_SI
             - (
@@ -1482,7 +2360,7 @@ class Connection(ConnectionBase):
         # first part of sum is identical to direct volumetric flow specification
         self.v_deriv(increment_filter, k, **kwargs)
 
-        ref = self.v_ref.ref
+        ref = self.v.reference.ref
         if ref.obj.m.is_var:
             self.jacobian[k, ref.obj.m.J_col] = -(
                 ref.obj.calc_vol(T0=ref.obj.T.val_SI) * ref.factor
@@ -1499,12 +2377,14 @@ class Connection(ConnectionBase):
             )
 
     def v_ref_dependents(self):
-        ref = self.v_ref.ref
+        ref = self.v.reference.ref
         return self.v_dependents() + ref.obj.v_dependents()
 
     def calc_x(self):
         try:
-            return Q_mix_ph(self.p.val_SI, self.h.val_SI, self.fluid_data)
+            return Q_mix_ph(
+                self.p.val_SI, self.h.val_SI, self.fluid_data, self.mixing_rule
+            )
         except NotImplementedError:
             return np.nan
 
@@ -1523,12 +2403,16 @@ class Connection(ConnectionBase):
         # saturated steam fraction
         return (
             self.h.val_SI
-            - h_mix_pQ(self.p.val_SI, self.x.val_SI, self.fluid_data)
+            - h_mix_pQ(
+                self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule
+            )
         )
 
     def x_deriv(self, increment_filter, k, **kwargs):
         if self.p.is_var:
-            self.jacobian[k, self.p.J_col] = -dh_mix_dpQ(self.p.val_SI, self.x.val_SI, self.fluid_data)
+            self.jacobian[k, self.p.J_col] = -dh_mix_dpQ(
+                self.p.val_SI, self.x.val_SI, self.fluid_data, self.mixing_rule
+            )
         if self.h.is_var:
             self.jacobian[k, self.h.J_col] = 1
 
@@ -1541,24 +2425,40 @@ class Connection(ConnectionBase):
         except NotImplementedError:
             return np.nan
 
+    def calc_T_dew(self):
+        try:
+            return T_dew_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
+        except NotImplementedError:
+            return np.nan
+
+    def calc_T_bubble(self):
+        try:
+            return T_bubble_p(self.p.val_SI, self.fluid_data, self.mixing_rule)
+        except NotImplementedError:
+            return np.nan
+
     def calc_td_dew(self):
         try:
-            return self.calc_T() - T_dew_p(self.p.val_SI, self.fluid_data)
+            return self.calc_T() - T_dew_p(
+                self.p.val_SI, self.fluid_data, self.mixing_rule
+            )
         except NotImplementedError:
             return np.nan
 
     def calc_td_bubble(self):
         try:
-            return T_bubble_p(self.p.val_SI, self.fluid_data) - self.calc_T()
+            return T_bubble_p(
+                self.p.val_SI, self.fluid_data, self.mixing_rule
+            ) - self.calc_T()
         except NotImplementedError:
             return np.nan
 
     def td_dew_func(self, **kwargs):
-        r"""Equation for fixed bubble temperature subcooling :math:`\Delta T`
+        r"""Equation for fixed dew temperature superheating :math:`\Delta T`
 
         .. math::
 
-            0 = T_\text{dew}\left(p\right) - T\left(p,h\right) - \Delta T
+            0 = T\left(p,h\right) - T_\text{dew}\left(p\right) - \Delta T
 
         Returns
         -------
@@ -1571,11 +2471,11 @@ class Connection(ConnectionBase):
         return [self.p, self.h]
 
     def td_bubble_func(self, **kwargs):
-        r"""Equation for fixed dew temperature superheating :math:`\Delta T`
+        r"""Equation for fixed bubble temperature subcooling :math:`\Delta T`
 
         .. math::
 
-            0 = T\left(p,h\right) - T_\text{bubble}\left(p\right) - \Delta T
+            0 = T_\text{bubble}\left(p\right) - T\left(p,h\right) - \Delta T
 
         Returns
         -------
@@ -1603,10 +2503,6 @@ class Connection(ConnectionBase):
         residual -= sum(self.fluid.val[f] for f in self.fluid.is_var)
         return residual
 
-    def fluid_balance_deriv(self, increment_filter, k, **kwargs):
-        for f in self.fluid.is_var:
-            self.jacobian[k, self.fluid.J_col[f]] = -self.fluid.val[f]
-
     def fluid_balance_dependents(self):
         return {
             "scalars": [[]],
@@ -1619,20 +2515,32 @@ class Connection(ConnectionBase):
         except NotImplementedError:
             return np.nan
 
+    def _calc_vol_result(self):
+        # method called indirectly through .calc, need to provide kwargs
+        return self.calc_vol(T0=self.T.val_SI, postprocess=True)
+
     def calc_Q(self):
-        return Q_mix_ph(self.p.val_SI, self.h.val_SI, self.fluid_data)
+        return Q_mix_ph(self.p.val_SI, self.h.val_SI, self.fluid_data, self.mixing_rule)
 
     def calc_phase(self):
         try:
-            return phase_mix_ph(self.p.val_SI, self.h.val_SI, self.fluid_data)
+            return phase_mix_ph(self.p.val_SI, self.h.val_SI, self.fluid_data, self.mixing_rule)
         except NotImplementedError:
             return np.nan
 
     def calc_results(self, units, skip_postprocess):
+        self.reset_optional_results()
         self.m.set_val0_from_SI(units)
         self.p.set_val0_from_SI(units)
         self.h.set_val0_from_SI(units)
         self.fluid.val0 = self.fluid.val.copy()
+        # temperature and quality guesses are one-shot: consumed by this
+        # solve, the next warm start continues from the solution; a failed
+        # solve does not reach this point and keeps them for the retry
+        for name in ("T", "x"):
+            prop = self.property_data.get(name)
+            if prop is not None:
+                prop.val0 = np.nan
 
         if skip_postprocess:
             return True
@@ -1669,7 +2577,14 @@ class Connection(ConnectionBase):
                         "corresponding substance property library."
                     )
                     logger.warning(msg)
-        else:
+
+        # all properties from pressure and enthalpy first, they reuse the
+        # state the property back end holds from the temperature calculation
+        if _converged:
+            self._calc_result_parameters()
+            self.v.val_SI = self.vol.val_SI * self.m.val_SI
+
+        if fluid is not None:
             # these are pure fluids
             # two-phase properties are calculated based on pressure
             if self.p.val_SI < self.fluid.wrapper[fluid]._p_crit:
@@ -1677,6 +2592,11 @@ class Connection(ConnectionBase):
                     self.x.val_SI = self.calc_x()
                 except ValueError:
                     self.x.val_SI = np.nan
+
+                try:
+                    self.phase.val = self.calc_phase()
+                except ValueError:
+                    self.phase.val = "phase not recognized"
 
                 try:
                     T_bubble = T_bubble_p(self.p.val_SI, self.fluid_data)
@@ -1690,29 +2610,20 @@ class Connection(ConnectionBase):
                 except (ValueError, NotImplementedError):
                     self.td_dew.val_SI = np.nan
                     self.td_bubble.val_SI = np.nan
-
-                try:
-                    self.phase.val = self.calc_phase()
-                except ValueError:
-                    self.phase.val = "phase not recognized"
             else:
                 self.x.val_SI = np.nan
                 self.phase.val = "phase not recognized"
 
-        if _converged:
-            self.vol.val_SI = self.calc_vol(postprocess=True)
-            self.v.val_SI = self.vol.val_SI * self.m.val_SI
-            self.s.val_SI = self.calc_s()
-
         for prop in self._result_attributes():
             param = self.get_attr(prop)
             if param.is_set:
-                result = param._get_val_from_SI(units)
-                if not np.isclose(result.magnitude, param.val, 1e-3, 1e-3):
+                result = param.value_from_SI(units)
+                if not np.isclose(result, param.val, 1e-3, 1e-3):
                     _converged = False
                     msg = (
                         "The simulation converged but the calculated result "
-                        f"{result} for the fixed input parameter {prop} of "
+                        f"{result} {param.unit} for the fixed input parameter "
+                        f"{prop} of "
                         f"connection {self.label} is not equal to the originally "
                         f"specified value of {param.val}. Usually, this can "
                         "happen, when a method internally manipulates the "
@@ -1772,114 +2683,151 @@ class Connection(ConnectionBase):
             self.target_id,
         ]
 
-    def _adjust_to_property_limits(self, nw):
+    def _property_bounds(self, prop, nw):
         r"""
-        Check for invalid fluid property values.
-        TODO: The network passed to this method should be putting the value
-        limits to the connections in the preprocessing, then it can be
-        omitted here.
+        Bounds of a variable in the value space of this connection.
+
+        Returns a tuple with the minimum and maximum value, :code:`None` in
+        place of an unbounded side, or :code:`None` if the property is not
+        bounded on this connection.
         """
+        if prop == "m":
+            return nw.m_range_SI
+
         fl = fp.single_fluid(self.fluid_data)
 
         # pure fluid
         if fl is not None:
-            # pressure
-            if self.p.is_var:
-                self._adjust_pressure(fl)
+            wrapper = self.fluid.wrapper[fl]
+            if prop == "p":
+                lower = None
+                if self.p.val_SI < wrapper._p_min:
+                    try:
+                        # if this works, the temperature is higher than the
+                        # minimum temperature, we can access pressure values
+                        # below minimum pressure
+                        wrapper.T_ph(self.p.val_SI, self.h.val_SI)
+                    except ValueError:
+                        lower = wrapper._p_min + 1e1
+                upper = wrapper._p_max
+                # two phase specifications evaluate saturation properties,
+                # which only exist below the critical pressure. The margin
+                # is kept tiny so no legitimate trajectory or solution is
+                # affected, only the property domain is protected
+                if (
+                        self.x.is_set or self.td_bubble.is_set
+                        or self.td_dew.is_set or self.state.is_set
+                    ):
+                    upper = min(upper, wrapper._p_crit * 0.999)
+                # a port on the saturation line by a component equation
+                # requires a subcritical pressure for the saturation
+                # properties to exist; the margin is kept tiny so
+                # legitimate near-critical condensation stays feasible
+                for comp, port in (
+                        (self.source, self.source_id),
+                        (self.target, self.target_id)
+                    ):
+                    claim = comp.initial_state(port)
+                    if claim is not None and claim.get("saturated"):
+                        upper = min(upper, wrapper._p_crit * 0.999)
+                return lower, upper
 
-            # enthalpy
-            if self.h.is_var:
-                self._adjust_enthalpy(fl)
+            elif prop == "h":
+                T = wrapper._T_min + 1e-1
+                # the minimum temperature is not accessible at every
+                # pressure, e.g. below the melting line
+                while True:
+                    try:
+                        hmin = wrapper.h_pT(self.p.val_SI, T)
+                        break
+                    except ValueError as e:
+                        T *= 1.05
+                        if T > wrapper._T_max:
+                            raise ValueError(e) from e
 
-                # two-phase related
-                if (self.state.is_set or self.x.is_set or self.td_bubble.is_set or self.td_dew.is_set) and self.it < 30:
-                    self._adjust_to_two_phase(fl)
+                T = wrapper._T_max
+                # T_max depends on pressure for incompressibles
+                while True:
+                    try:
+                        hmax = wrapper.h_pT(self.p.val_SI, T)
+                        break
+                    except ValueError as e:
+                        T *= 0.99
+                        if T < wrapper._T_min:
+                            raise ValueError(e) from e
+
+                d = self.h._reference_container._d
+                # cap the inside offset so it stays a nudge into the valid
+                # range and a runaway enthalpy value cannot invert or
+                # excessively shrink the interval
+                delta = min(
+                    max(abs(self.h.val_SI * d), d) * 5, (hmax - hmin) / 100
+                )
+                lower, upper = hmin + delta, hmax - delta
+
+                if (
+                        self.state.is_set and nw.problem.iter < 29
+                        and self.p.val_SI < wrapper._p_crit
+                    ):
+                    if self.state.val == "g":
+                        lower = max(lower, wrapper.h_pQ(self.p.val_SI, 1))
+                    else:
+                        upper = min(upper, wrapper.h_pQ(self.p.val_SI, 0))
+
+                return lower, upper
 
         # mixture
-        elif self.it < 5 and not self.good_starting_values:
-            # pressure
-            if self.p.is_var:
-                if self.p.val_SI <= nw.p_range_SI[0]:
-                    self.p.set_reference_val_SI(nw.p_range_SI[0])
-                    logger.debug(self._property_range_message('p'))
+        elif nw.problem.iter < 4 and not self.good_starting_values:
+            if prop == "p":
+                return nw.p_range_SI
 
-                elif self.p.val_SI >= nw.p_range_SI[1]:
-                    self.p.set_reference_val_SI(nw.p_range_SI[1])
-                    logger.debug(self._property_range_message('p'))
+            elif prop == "h":
+                lower, upper = self._mixture_enthalpy_bounds()
+                if nw.h_range_SI is not None:
+                    user_lower, user_upper = nw.h_range_SI
+                    if lower is None or user_lower > lower:
+                        lower = user_lower
+                    if upper is None or user_upper < upper:
+                        upper = user_upper
+                if lower is None and upper is None:
+                    return None
+                return lower, upper
 
-            # enthalpy
-            if self.h.is_var:
-                if self.h.val_SI < nw.h_range_SI[0]:
-                    self.h.set_reference_val_SI(nw.h_range_SI[0])
-                    logger.debug(self._property_range_message('h'))
+        return None
 
-                elif self.h.val_SI > nw.h_range_SI[1]:
-                    self.h.set_reference_val_SI(nw.h_range_SI[1])
-                    logger.debug(self._property_range_message('h'))
+    def _mixture_enthalpy_bounds(self):
+        r"""
+        Enthalpy of the mixture at the limits of the temperature range, in
+        which the temperature can be recovered from the enthalpy at the
+        current pressure and composition. :code:`None` for a side the
+        enthalpy cannot be evaluated at.
 
-                # temperature
-                if self.T.is_set:
-                    self._adjust_to_temperature_limits()
+        The upper limit is beyond the temperature range of the fluids: the
+        property functions extrapolate with pressure and temperature as
+        inputs, e.g. to the flame temperature of a mixture containing a fuel.
+        """
+        T_low, T_high = get_mixture_temperature_range(self.fluid_data)
+        return (
+            self._mixture_enthalpy_at(T_low * 1.01),
+            self._mixture_enthalpy_at(T_high * 2)
+        )
 
-        # mass flow
-        if self.m.is_var:
-            if self.m.val_SI <= nw.m_range_SI[0]:
-                self.m.set_reference_val_SI(nw.m_range_SI[0])
-                logger.debug(self._property_range_message('m'))
-
-            elif self.m.val_SI >= nw.m_range_SI[1]:
-                self.m.set_reference_val_SI(nw.m_range_SI[1])
-                logger.debug(self._property_range_message('m'))
-
-    def _adjust_pressure(self, fluid):
-        if self.p.val_SI > self.fluid.wrapper[fluid]._p_max:
-            self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_max)
-            logger.debug(self._property_range_message('p'))
-
-        elif self.p.val_SI < self.fluid.wrapper[fluid]._p_min:
-            try:
-                # if this works, the temperature is higher than the minimum
-                # temperature, we can access pressure values below minimum
-                # pressure
-                self.fluid.wrapper[fluid].T_ph(self.p.val_SI, self.h.val_SI)
-            except ValueError:
-                self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_min + 1e1)
-                logger.debug(self._property_range_message('p'))
-
-    def _adjust_enthalpy(self, fluid):
-        # enthalpy
+    def _mixture_enthalpy_at(self, T):
         try:
-            hmin = self.fluid.wrapper[fluid].h_pT(
-                self.p.val_SI, self.fluid.wrapper[fluid]._T_min + 1e-1
-            )
-        except ValueError:
-            f = 1.05
-            hmin = self.fluid.wrapper[fluid].h_pT(
-                self.p.val_SI, self.fluid.wrapper[fluid]._T_min * f
-            )
-        if self.h.val_SI < hmin:
-            d = self.h._reference_container._d
-            delta = max(abs(self.h.val_SI * d), d) * 5
-            self.h.set_reference_val_SI(hmin + delta)
-            logger.debug(self._property_range_message('h'))
-        else:
+            h = h_mix_pT(self.p.val_SI, T, self.fluid_data, self.mixing_rule)
+        except Exception:
+            # the error type depends on the back end, a temperature that
+            # cannot be evaluated provides no bound
+            return None
+        return h if np.isfinite(h) else None
 
-            T = self.fluid.wrapper[fluid]._T_max
-            # T_max depends on pressure for incompressibles
-            while True:
-                try:
-                    hmax = self.fluid.wrapper[fluid].h_pT(self.p.val_SI, T)
-                    break
-                except ValueError as e:
-                    T *= 0.99
-                    if T < self.fluid.wrapper[fluid]._T_min:
-                        raise ValueError(e) from e
+    def _adjust_to_property_limits(self, nw):
+        fl = fp.single_fluid(self.fluid_data)
+        if fl is None or not self.h.is_var:
+            return
 
-            if self.h.val_SI > hmax:
-                d = self.h._reference_container._d
-                delta = max(abs(self.h.val_SI * d), d) * 5
-                self.h.set_reference_val_SI(hmax - delta)
-                logger.debug(self._property_range_message('h'))
+        if (self.state.is_set or self.x.is_set or self.td_bubble.is_set or self.td_dew.is_set) and nw.problem.iter < 29:
+            self._adjust_to_two_phase(fl)
 
     def _adjust_to_two_phase(self, fluid):
 
@@ -1887,19 +2835,7 @@ class Connection(ConnectionBase):
             self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
         # this is supposed to never be accessed with INCOMP backend but it is
         # not enforced. With INCOMP backend this causes a crash
-        if self.state.is_set:
-            if self.state.val == 'g':
-                h = self.fluid.wrapper[fluid].h_pQ(self.p.val_SI, 1)
-                if self.h.val_SI < h:
-                    self.h.set_reference_val_SI(h)
-                    logger.debug(self._property_range_message('h'))
-            else:
-                h = self.fluid.wrapper[fluid].h_pQ(self.p.val_SI, 0)
-                if self.h.val_SI > h:
-                    self.h.set_reference_val_SI(h)
-                    logger.debug(self._property_range_message('h'))
-
-        elif self.td_bubble.is_set:
+        if self.td_bubble.is_set:
             # very strictly modifying h to target value
             if abs(self.td_bubble.val_SI) < 1e-3:
                 if self.td_bubble.val_SI >= 0:
@@ -1931,32 +2867,6 @@ class Connection(ConnectionBase):
             h = self.fluid.wrapper[fluid].h_pQ(self.p.val_SI, self.x.val_SI)
             self.h.set_reference_val_SI(h)
 
-    def _adjust_to_temperature_limits(self):
-        r"""
-        Check if temperature is within user specified limits.
-
-        Parameters
-        ----------
-        c : tespy.connections.connection.Connection
-            Connection to check fluid properties.
-        """
-        Tmin = max(
-            [w._T_min for f, w in self.fluid.wrapper.items() if self.fluid.val[f] > ERR]
-        ) * 1.01
-        Tmax = min(
-            [w._T_max for f, w in self.fluid.wrapper.items() if self.fluid.val[f] > ERR]
-        ) * 0.99
-        hmin = h_mix_pT(self.p.val_SI, Tmin, self.fluid_data, self.mixing_rule)
-        hmax = h_mix_pT(self.p.val_SI, Tmax, self.fluid_data, self.mixing_rule)
-
-        if self.h.val_SI < hmin:
-            self.h.val_SI = hmin
-            logger.debug(self._property_range_message('h'))
-
-        if self.h.val_SI > hmax:
-            self.h.val_SI = hmax
-            logger.debug(self._property_range_message('h'))
-
     def _property_range_message(self, prop):
         r"""
         Return debugging message for fluid property range adjustments.
@@ -1981,17 +2891,51 @@ class Connection(ConnectionBase):
         )
         return msg
 
+    @staticmethod
+    def _exergy_results():
+        return {
+            "e_T": OptionalResult(
+                quantity="specific_energy",
+                description="specific thermal exergy"
+            ),
+            "e_M": OptionalResult(
+                quantity="specific_energy",
+                description="specific mechanical exergy"
+            ),
+            "e_PH": OptionalResult(
+                quantity="specific_energy",
+                description="specific physical exergy"
+            ),
+            "E_T": OptionalResult(
+                quantity="power",
+                description="thermal exergy flow"
+            ),
+            "E_M": OptionalResult(
+                quantity="power",
+                description="mechanical exergy flow"
+            ),
+            "E_PH": OptionalResult(
+                quantity="power",
+                description="physical exergy flow"
+            ),
+        }
+
     def _get_physical_exergy(self, pamb, Tamb):
         r"""
-        Get the value of a connection's specific physical exergy.
+        Calculate the physical exergy of the connection.
+
+        The results are stored in the optional result parameters
+        :code:`e_T`, :code:`e_M`, :code:`e_PH` (specific exergy) and
+        :code:`E_T`, :code:`E_M`, :code:`E_PH` (exergy flow), in SI units
+        and in the units of the network of the last calculation.
 
         Parameters
         ----------
-        p0 : float
-            Ambient pressure p0 / Pa.
+        pamb : float, pint.Quantity
+            Ambient pressure, a plain number in Pa.
 
-        T0 : float
-            Ambient temperature T0 / K.
+        Tamb : float, pint.Quantity
+            Ambient temperature, a plain number in K.
 
         Note
         ----
@@ -2002,15 +2946,39 @@ class Connection(ConnectionBase):
                 E^\text{M} = \dot{m} \cdot e^\text{M}\\
                 E^\text{PH} = \dot{m} \cdot e^\text{PH}
         """
-        self.ex_therm, self.ex_mech = fp.functions.calc_physical_exergy(
+        if isinstance(pamb, pint.Quantity):
+            pamb = pamb.to("Pa").magnitude
+        if isinstance(Tamb, pint.Quantity):
+            Tamb = Tamb.to("K").magnitude
+        e_T, e_M = fp.functions.calc_physical_exergy(
             self.h.val_SI, self.s.val_SI, self.p.val_SI, pamb, Tamb,
             self.fluid_data, self.mixing_rule, self.T.val_SI
         )
-        self.Ex_therm = self.ex_therm * self.m.val_SI
-        self.Ex_mech = self.ex_mech * self.m.val_SI
+        units = self.m._units
+        values = {
+            "e_T": e_T, "e_M": e_M, "e_PH": e_T + e_M,
+            "E_T": e_T * self.m.val_SI, "E_M": e_M * self.m.val_SI,
+            "E_PH": (e_T + e_M) * self.m.val_SI,
+        }
+        for key, value in values.items():
+            self.get_attr(key).set_from_SI(value, units)
+        self._optional_results_stale = True
 
-        self.ex_physical = self.ex_therm + self.ex_mech
-        self.Ex_physical = self.m.val_SI * self.ex_physical
+    def _deprecated_exergy_value(self, old, new):
+        warnings.warn(
+            f"The attribute '{old}' is deprecated and will be removed in "
+            f"version 0.13, use '{new}.val_SI' instead.",
+            FutureWarning, stacklevel=3
+        )
+        return self.get_attr(new).val_SI
+
+    ex_therm = property(lambda self: self._deprecated_exergy_value("ex_therm", "e_T"))
+    ex_mech = property(lambda self: self._deprecated_exergy_value("ex_mech", "e_M"))
+    ex_physical = property(lambda self: self._deprecated_exergy_value("ex_physical", "e_PH"))
+    Ex_therm = property(lambda self: self._deprecated_exergy_value("Ex_therm", "E_T"))
+    Ex_mech = property(lambda self: self._deprecated_exergy_value("Ex_mech", "E_M"))
+    Ex_physical = property(lambda self: self._deprecated_exergy_value("Ex_physical", "E_PH"))
+
 
 class Ref:
     r"""
@@ -2026,19 +2994,20 @@ class Ref:
 
     Parameters
     ----------
-    obj : tespy.connections.connection.Connection
+    ref_obj : tespy.connections.connection.Connection
         Connection to be referenced.
 
     factor : float
         Factor to multiply specified property with.
 
-    delta : float
-        Delta to add after multiplication.
+    delta : float, pint.Quantity
+        Delta to add after multiplication. Plain numeric value uses the
+        network's default unit.
     """
 
     def __init__(self, ref_obj, factor, delta):
 
-        if not isinstance(ref_obj, Connection):
+        if not isinstance(ref_obj, ConnectionBase):
             msg = 'First parameter must be object of type connection.'
             logger.error(msg)
             raise TypeError(msg)
@@ -2048,8 +3017,10 @@ class Ref:
             logger.error(msg)
             raise TypeError(msg)
 
-        if not (isinstance(delta, int) or isinstance(delta, float)):
-            msg = 'Thrid parameter must be of type int or float.'
+        if not isinstance(delta, (int, float, pint.Quantity)):
+            msg = (
+                "Third parameter must be of type int, float or pint.Quantity."
+            )
             logger.error(msg)
             raise TypeError(msg)
 
@@ -2057,12 +3028,24 @@ class Ref:
         self.factor = factor
         self.delta = delta
         self.delta_SI = None
+        self._delta_unit = None
 
         msg = (
             f"Created reference object with factor {self.factor} and delta "
             f"{self.delta} referring to connection {ref_obj.label}"
         )
         logger.debug(msg)
+
+    def __repr__(self):
+        return _display_repr(self)
+
+    __str__ = __repr__
+
+    def _repr_compact(self):
+        return (
+            f"{type(self).__name__}({self.obj.label!r}, "
+            f"factor={self.factor}, delta={self.delta})"
+        )
 
     def get_attr(self, key):
         r"""

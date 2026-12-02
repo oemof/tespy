@@ -10,15 +10,16 @@ import tespy
 from tespy.components import Source, Sink, PowerSource, PowerSink
 from tespy.components.component import component_registry
 from tespy.connections.connection import connection_registry
-from tespy.tools.data_containers import ComponentCharacteristicMaps as dc_cm
-from tespy.tools.data_containers import ComponentCharacteristics as dc_cc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import FluidComposition as dc_flu
-from tespy.tools.data_containers import FluidProperties as dc_prop
-from tespy.tools.data_containers import ReferencedFluidProperties as dc_ref
-from tespy.tools.data_containers import GroupedComponentCharacteristics as dc_gcc
-from tespy.tools.data_containers import GroupedComponentProperties as dc_gcp
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
+from tespy.tools.data_containers import ArrayParameter
+from tespy.tools.data_containers import CharacteristicData
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import ConnectionParameter
+from tespy.tools.data_containers import FluidComposition
+from tespy.tools.data_containers import OptionalEquation
+from tespy.tools.data_containers import OptionalResult
+from tespy.tools.data_containers import ParameterGroup
+from tespy.tools.data_containers import ReferenceEquation
 from tespy.tools.schema import _instantiate_component
 
 DOCS_ROOT_PATH = os.path.join(os.path.dirname(__file__))
@@ -33,6 +34,13 @@ def _create_connection_instances() -> dict:
             instance = cls_ref(Source("source"), "out1", Sink("sink"), "in1")
         elif cls_name == "PowerConnection":
             instance = cls_ref(PowerSource("source"), "power", PowerSink("sink"), "power")
+        elif cls_name == "HAConnection":
+            instance = cls_ref(Source("source"), "out1", Sink("sink"), "in1")
+        elif cls_name == "SolutionConnection":
+            instance = cls_ref(
+                Source("source"), "out1", Sink("sink"), "in1",
+                mixing_rule="libr-water"
+            )
         else:
             # do not add to the dict of not any of both classes
             continue
@@ -101,13 +109,14 @@ def collect_component_parameters(instance):
     grouped_parameters = {}
     parameters_with_equation = {}
     characteristic_lines_and_maps = {}
+    array_properties = {}
 
     unconditional_constraints, conditional_constraints = _collect_constraints(instance)
 
     for key, value in instance.parameters.items():
         eq_reference = _get_eq_reference(value)
 
-        if isinstance(value, dc_cp):
+        if isinstance(value, ComponentParameter):
             if value._allows_var:
                 key = key + " [1]_"
             parameters_with_equation[key] = {
@@ -115,26 +124,49 @@ def collect_component_parameters(instance):
                 "description": value.description,
                 "quantity": value.quantity
             }
-        elif isinstance(value, dc_simple):
+        elif isinstance(value, ConfigParameter):
             parameters_with_equation[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
                 "quantity":  None
             }
-        elif isinstance(value, dc_cc) or isinstance(value, dc_cm):
+        elif isinstance(value, OptionalEquation) and not isinstance(value, ParameterGroup):
+            parameters_with_equation[key] = {
+                "eq_reference": eq_reference,
+                "description": value.description,
+                "quantity":  None
+            }
+        elif isinstance(value, CharacteristicData):
             characteristic_lines_and_maps[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description
             }
         # gcp and gcc are equivalent
-        elif isinstance(value, dc_gcp):
+        elif isinstance(value, ParameterGroup):
             grouped_parameters[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
                 "elements": ", ".join([f":code:`{element}`" for element in value.elements])
             }
+        elif isinstance(value, ArrayParameter):
+            array_properties[key] = {
+                "description": value.description,
+                "quantity": value.quantity
+            }
 
-    return unconditional_constraints, conditional_constraints, parameters_with_equation, grouped_parameters, characteristic_lines_and_maps
+    return unconditional_constraints, conditional_constraints, parameters_with_equation, grouped_parameters, characteristic_lines_and_maps, array_properties
+
+
+def _connection_parameter_role(instance, key, value):
+    """Role of a connection parameter: solved for, set by the user, calculated
+    after every solve or calculated on request only."""
+    if isinstance(value, OptionalResult):
+        return "optional result"
+    if isinstance(value, FluidComposition) or key in instance.get_variables():
+        return "variable"
+    if isinstance(value, ConnectionParameter) and value.result_only:
+        return "result"
+    return "specification"
 
 
 def collect_connection_parameters(instance):
@@ -142,30 +174,35 @@ def collect_connection_parameters(instance):
 
     for key, value in instance.property_data.items():
         eq_reference = _get_eq_reference(value)
+        role = _connection_parameter_role(instance, key, value)
 
-        if isinstance(value, dc_prop):
+        if isinstance(value, (ConnectionParameter, OptionalResult)):
             parameters[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
-                "quantity": value.quantity
+                "quantity": value.quantity,
+                "role": role
             }
-        elif isinstance(value, dc_flu):
+        elif isinstance(value, FluidComposition):
             parameters[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
-                "quantity": value.quantity
+                "quantity": value.quantity,
+                "role": role
             }
-        elif isinstance(value, dc_ref):
+        elif isinstance(value, ReferenceEquation):
             parameters[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
-                "quantity": value.quantity
+                "quantity": value.quantity,
+                "role": role
             }
-        elif isinstance(value, dc_simple):
+        elif isinstance(value, (ConfigParameter, OptionalEquation)):
             parameters[key] = {
                 "eq_reference": eq_reference,
                 "description": value.description,
-                "quantity":  None
+                "quantity":  None,
+                "role": role
             }
 
     return parameters
@@ -201,7 +238,7 @@ def create_tabular_component_views():
         if parent_module not in modules:
             modules[parent_module] = {}
 
-        constraints, conditional_constraints, parameters, parameter_groups, characteristic_lines = collect_component_parameters(instance)
+        constraints, conditional_constraints, parameters, parameter_groups, characteristic_lines, array_properties = collect_component_parameters(instance)
 
         modules[parent_module][cls_name] = _indent_block("\n", 4)
         modules[parent_module][cls_name] += _indent_block(f".. dropdown:: {cls_name}" + "\n" * 2, 8)
@@ -215,6 +252,7 @@ def create_tabular_component_views():
             "Table of parameters": parameters,
             "Table of parameter groups": parameter_groups,
             "Table of characteristic lines and maps": characteristic_lines,
+            "Table of result array properties": array_properties,
         }
         headers = {
             "description": "Description",
@@ -281,6 +319,7 @@ def create_tabular_connection_views():
         headers = {
             "description": "Description",
             "quantity": "Quantity",
+            "role": "Role",
             "eq_reference": "Method"
         }
 
@@ -370,6 +409,7 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx_copybutton',
     'sphinx_design',
+    'sphinx_reredirects',
     'sphinxcontrib.bibtex',
 ]
 
@@ -381,6 +421,55 @@ def generate_all_sources(app):
 
 def setup(app):
     app.connect("builder-inited", generate_all_sources)
+
+
+
+# Redirects for the pages moved in the documentation restructure. Rendered as
+# meta-refresh stubs at the old paths, so external deep links keep working.
+# ReadTheDocs redirects should mirror these to serve real 301s for search
+# engines; see docs/scripts/redirects.md
+redirects = {
+    "advanced_tutorials": "how_to_guides.html",
+    "advanced_tutorials/co2_cycle": "../model_library/co2_cycle.html",
+    "advanced_tutorials/heat_pump_exergy": "../model_library/heat_pump_exergy.html",
+    "advanced_tutorials/heat_pump_steps": "../how_to_guides/heat_pump_steps.html",
+    "advanced_tutorials/starting_values": "../how_to_guides/starting_values.html",
+    "advanced_tutorials/debugging": "../how_to_guides/debugging.html",
+    "advanced_tutorials/advanced_debugging": "../how_to_guides/advanced_debugging.html",
+    "advanced_tutorials/heat_exchangers": "../how_to_guides/heat_exchangers.html",
+    "advanced_tutorials/humid_air": "../how_to_guides/humid_air.html",
+    "advanced_tutorials/powerconnections": "../how_to_guides/powerconnections.html",
+    "advanced_tutorials/develop_components": "../extend/develop_components.html",
+    "advanced_features": "extend.html",
+    "advanced_features/ude": "../extend/ude.html",
+    "advanced_features/custom_components": "../extend/custom_components.html",
+    "advanced_features/fluid_properties": "../extend/fluid_properties.html",
+    "advanced_features/characteristics": "../extend/characteristics.html",
+    "advanced_features/exergy": "../integrate/exergy.html",
+    "advanced/optimization": "../integrate/optimization.html",
+    "integration": "integrate.html",
+    "integration/workflows": "../integrate/workflows.html",
+    "integration/optimization": "../integrate/optimization.html",
+    "examples_benchmarks": "in_use.html",
+    "examples/applications": "../in_use/example_publications.html",
+    "examples/benchmarks": "../in_use/validation.html",
+    "knowledge_center": "community.html",
+    "knowledge_center/faq": "../how_to_guides/faq.html",
+    "knowledge_center/educational_resources": "../community/educational_resources.html",
+    "zliterature": "in_use/literature.html",
+    "documentation": "api.html",
+}
+
+# a redirect whose target resolves back to its own path overwrites the real page
+# with a self-referencing stub; fail the build instead
+def _check_redirects():
+    import posixpath
+    for _old, _tgt in redirects.items():
+        if posixpath.normpath(posixpath.join(posixpath.dirname(_old), _tgt)) == _old + ".html":
+            raise ValueError(f"self-referencing redirect: {_old} -> {_tgt}")
+
+
+_check_redirects()
 
 
 # landing page
@@ -403,7 +492,7 @@ templates_path = ['_templates']
 
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
-exclude_patterns = ['_build', 'jupyter_execute']
+exclude_patterns = ['_build', 'jupyter_execute', 'scripts', '.jupyter_cache']
 
 # The name of the Pygments (syntax highlighting) style to use.
 # pygments_style = "some"
@@ -414,6 +503,30 @@ exclude_patterns = ['_build', 'jupyter_execute']
 
 # place for bibtex references
 bibtex_bibfiles = ['references.bib']
+
+
+# the list of publications using tespy reads newest first, which needs a
+# sorting style: sphinxcontrib-bibtex orders entries through pybtex
+from pybtex.plugin import register_plugin  # noqa: E402
+from pybtex.style.formatting.unsrt import Style as UnsrtStyle  # noqa: E402
+from pybtex.style.sorting import BaseSortingStyle  # noqa: E402
+
+
+class YearDescSorting(BaseSortingStyle):
+
+    def sorting_key(self, entry):
+        year = entry.fields.get("year", "")
+        digits = "".join(c for c in year if c.isdigit())
+        return (-int(digits) if digits else 0,
+                entry.fields.get("title", "").lower())
+
+
+class YearDescStyle(UnsrtStyle):
+    default_sorting_style = "year_desc"
+
+
+register_plugin("pybtex.style.sorting", "year_desc", YearDescSorting)
+register_plugin("pybtex.style.formatting", "year_desc", YearDescStyle)
 
 # links to github
 github_repo_url = "https://github.com/oemof/tespy/"
@@ -464,8 +577,8 @@ html_sidebars = {
 }
 
 html_theme_options = {
-    "light_logo": "./images/logo_tespy_mid.svg",
-    "dark_logo": "./images/logo_tespy_mid_darkmode.svg",
+    "light_logo": "./images/logo_tespy_mid_dr_ing.svg",
+    "dark_logo": "./images/logo_tespy_mid_darkmode_dr_ing.svg",
     "announcement": """
     <div oemof-announcement=\"https://raw.githubusercontent.com/oemof/tespy/announcements/announcement.html\"></div>
     """,
@@ -514,8 +627,28 @@ linkcheck_ignore = [    # DOIs always redirect, we believe they will always work
     r"^https://.*\.svg$",
     "https://product-selection.grundfos.com/",
     "https://docutils.sourceforge.io/rst.html",
+    r"https://github\.com/tub-hofmann",
+    "https://github.com/fwitte/KCORC_summer_school/tree/main/tespy#tespy-workshop-at-the-kcorc-summer-school-2026",
 ]
 
+# the publication list is curated by hand and the repository hosts it links to
+# routinely block crawlers
+linkcheck_exclude_documents = [r"^in_use/literature$"]
+
+# dollarmath in notebooks
+myst_enable_extensions = ["dollarmath"]
+
 # Notebook execution
+# "cache" re-uses stored outputs while a notebook's content hash is unchanged,
+# so an unmodified notebook is not re-executed on the next build. NOTE: the
+# hash covers the notebook only - changes to the tespy source do NOT invalidate
+# it. Use `-D nb_execution_mode=force` (or delete docs/.jupyter_cache) after
+# changing library code that the notebooks exercise.
+nb_execution_mode = "cache"
+nb_execution_cache_path = os.path.join(DOCS_ROOT_PATH, ".jupyter_cache")
 nb_execution_allow_errors = True
 nb_execution_in_temp = True
+nb_execution_timeout = 300
+# notebooks check this to shorten expensive cells; the kernel spawned by
+# myst-nb inherits the environment of the sphinx process
+os.environ["TESPY_DOCS_BUILD"] = "true"

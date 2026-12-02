@@ -11,10 +11,12 @@ tespy/components/heat_exchangers/parabolic_trough.py
 SPDX-License-Identifier: MIT
 """
 
+import numpy as np
+
 from tespy.components.component import component_registry
 from tespy.components.heat_exchangers.simple import SimpleHeatExchanger
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import GroupedComponentProperties as dc_gcp
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import ParameterGroup
 
 
 @component_registry
@@ -37,8 +39,6 @@ class ParabolicTrough(SimpleHeatExchanger):
 
     - Fluid inlets: in1
     - Fluid outlets: out1
-    - Power inlets: heat
-    - Power outlets: heat
     - Heat inlets: heat
     - Heat outlets: heat
 
@@ -75,7 +75,7 @@ class ParabolicTrough(SimpleHeatExchanger):
         Diameter of channel. Quantity: :code:`length`. Can be set as a system
         variable by passing :code:`"var"` as its value.
 
-    darcy_group : GroupedComponentProperties
+    darcy_group : ParameterGroup
         Darcy-Weißbach equation for pressure loss. Elements: :code:`L`,
         :code:`ks`, :code:`D`.
         Equation: :py:meth:`darcy_func <tespy.components.heat_exchangers.simple.SimpleHeatExchanger.darcy_func>`.
@@ -101,7 +101,7 @@ class ParabolicTrough(SimpleHeatExchanger):
         Solar irradiation to the parabolic trough. Quantity: :code:`heat`. Can
         be set as a system variable by passing :code:`"var"` as its value.
 
-    energy_group : GroupedComponentProperties
+    energy_group : ParameterGroup
         Energy balance equation of the parabolic trough. Elements: :code:`E`,
         :code:`eta_opt`, :code:`aoi`, :code:`doc`, :code:`c_1`, :code:`c_2`,
         :code:`iam_1`, :code:`iam_2`, :code:`A`, :code:`Tamb`.
@@ -110,7 +110,7 @@ class ParabolicTrough(SimpleHeatExchanger):
     eta_opt : float, dict
         Optical efficiency. Quantity: :code:`efficiency`.
 
-    hw_group : GroupedComponentProperties
+    hw_group : ParameterGroup
         Hazen-Williams equation for pressure loss. Elements: :code:`L`,
         :code:`ks_HW`, :code:`D`.
         Equation: :py:meth:`hazen_williams_func <tespy.components.heat_exchangers.simple.SimpleHeatExchanger.hazen_williams_func>`.
@@ -145,9 +145,6 @@ class ParabolicTrough(SimpleHeatExchanger):
     offdesign : list
         List containing offdesign parameters (stated as String).
 
-    power_connector_location : str
-        Description missing.
-
     pr : float, dict
         Outlet to inlet pressure ratio. Quantity: :code:`ratio`.
         Equation: :py:meth:`pr_structure_matrix <tespy.components.component.Component.pr_structure_matrix>`.
@@ -160,13 +157,11 @@ class ParabolicTrough(SimpleHeatExchanger):
         Equation: :py:meth:`energy_balance_func <tespy.components.heat_exchangers.simple.SimpleHeatExchanger.energy_balance_func>`.
 
     Q_loss : float, dict
-        Heat dissipation. Quantity: :code:`heat`.
+        Heat dissipation. Quantity: :code:`heat`. Result only - calculated after
+        each solve.
 
     Tamb : float, dict
         Ambient temperature. Quantity: :code:`temperature`.
-
-    zeta : float, dict
-        Deprecated, use :code:`zeta_d4` instead.
 
     zeta_d4 : float, dict
         Geometry-independent friction coefficient zeta/D^4 for pressure loss
@@ -190,7 +185,7 @@ class ParabolicTrough(SimpleHeatExchanger):
     >>> nw = Network(iterinfo=False)
     >>> nw.units.set_defaults(**{
     ...     "pressure": "bar", "pressure_difference": "bar",
-    ...     "temperature": "degC", "enthalpy": "kJ/kg"
+    ...     "temperature": "degC", "enthalpy": "kJ/kg", "heat": "kW"
     ... })
     >>> so = Source('source')
     >>> si = Sink('sink')
@@ -202,10 +197,12 @@ class ParabolicTrough(SimpleHeatExchanger):
     The pressure ratio is at a constant level of 1. However, it is possible to
     specify the pressure losses from the absorber tube length, roughness and
     diameter, too. The aperture surface :math:`A` is specified to 1
-    :math:`\text{m}^2` for simplicity reasons.
+    :math:`\text{m}^2` for simplicity reasons. Since the heat unit of the
+    network is set to kW, the irradiation :math:`E` is specified in
+    :math:`\text{kW}/\text{m}^2`.
 
     >>> aoi = 20
-    >>> E = 1000 * math.cos(aoi / 180 * math.pi)
+    >>> E = 1 * math.cos(aoi / 180 * math.pi)
     >>> pt.set_attr(
     ...     pr=1, aoi=aoi, doc=1,
     ...     Tamb=20, A=1, eta_opt=0.816, c_1=0.0622, c_2=0.00023, E=E,
@@ -214,13 +211,13 @@ class ParabolicTrough(SimpleHeatExchanger):
     >>> inc.set_attr(fluid={'INCOMP::S800': 1}, T=220, p=10)
     >>> outg.set_attr(T=260)
     >>> nw.solve('design')
-    >>> round(pt.Q.val, 0)
-    736.0
+    >>> round(pt.Q.val, 3)
+    0.736
 
     For example, it is possible to calculate the aperture area of the parabolic
     trough given the total heat production, outflow temperature and mass flow.
 
-    >>> pt.set_attr(A='var', Q=5e6, Tamb=25)
+    >>> pt.set_attr(A='var', Q=5000, Tamb=25)
     >>> inc.set_attr(T=None)
     >>> outg.set_attr(T=350, m=20)
     >>> nw.solve('design')
@@ -233,7 +230,7 @@ class ParabolicTrough(SimpleHeatExchanger):
     well as the heat transfer at different operating points.
 
     >>> aoi = 30
-    >>> E = 800 * math.cos(aoi / 180 * math.pi)
+    >>> E = 0.8 * math.cos(aoi / 180 * math.pi)
     >>> pt.set_attr(A=pt.A.val, aoi=aoi, Q=None, E=E)
     >>> inc.set_attr(T=150)
     >>> outg.set_attr(T=None)
@@ -241,46 +238,45 @@ class ParabolicTrough(SimpleHeatExchanger):
     >>> round(outg.T.val, 0)
     244.0
     >>> round(pt.Q.val, 0)
-    3602817.0
+    3603.0
     """
 
     def get_parameters(self):
         data = super().get_parameters()
-        for k in ["UA_group", "UA_char_group", "UA", "UA_char",
-                   "kA_group", "kA_char_group", "kA", "kA_char", "lmtd"]:
+        for k in ["UA_group", "UA_char_group", "UA", "UA_char", "lmtd"]:
             data.pop(k, None)
 
         data.update({
-            'E': dc_cp(
+            'E': ComponentParameter(
                 min_val=0, quantity="heat", _allows_var=True,
                 description="solar irradiation to the parabolic trough"
             ),
-            'A': dc_cp(
+            'A': ComponentParameter(
                 min_val=0, quantity="area", _allows_var=True,
                 description="area of the parabolic trough"
             ),
-            'eta_opt': dc_cp(
+            'eta_opt': ComponentParameter(
                 min_val=0, max_val=1, quantity="efficiency",
                 description="optical efficiency"
             ),
-            'c_1': dc_cp(min_val=0, description="thermal loss coefficient 1"),
-            'c_2': dc_cp(min_val=0, description="thermal loss coefficient 2"),
-            'iam_1': dc_cp(description="incidence angle modifier 1"),
-            'iam_2': dc_cp(description="incidence angle modifier 2"),
-            'aoi': dc_cp(
+            'c_1': ComponentParameter(min_val=0, description="thermal loss coefficient 1"),
+            'c_2': ComponentParameter(min_val=0, description="thermal loss coefficient 2"),
+            'iam_1': ComponentParameter(description="incidence angle modifier 1"),
+            'iam_2': ComponentParameter(description="incidence angle modifier 2"),
+            'aoi': ComponentParameter(
                 min_val=-90, max_val=90, quantity="angle",
                 description="angle of incidence"
             ),
-            'doc': dc_cp(
+            'doc': ComponentParameter(
                 min_val=0, max_val=1, quantity="ratio",
                 description="degree of cleanliness"
             ),
-            'Q_loss': dc_cp(
+            'Q_loss': ComponentParameter(
                 max_val=0, _val=0, quantity="heat",
                 description="heat dissipation",
                 calc=self._calc_Q_loss, calc_deps=['Q']
             ),
-            'energy_group': dc_gcp(
+            'energy_group': ParameterGroup(
                 elements=[
                     'E', 'eta_opt', 'aoi', 'doc', 'c_1', 'c_2', 'iam_1',
                     'iam_2', 'A', 'Tamb'
@@ -348,9 +344,6 @@ class ParabolicTrough(SimpleHeatExchanger):
         pass
 
     def _calc_Q_loss(self):
+        if not self.energy_group.is_set:
+            return np.nan
         return -self.E.val_SI * self.A.val_SI + self.Q.val_SI
-
-    def calc_parameters(self):
-        r"""Postprocessing parameter calculation."""
-        super().calc_parameters()
-        self.Q_loss.is_result = self.energy_group.is_set

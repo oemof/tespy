@@ -9,7 +9,7 @@ from tespy.components import (
 
 from tespy.connections import Connection, PowerConnection, HeatConnection
 # %%[sec_2]
-wf = "NH3"
+wf = "R290"
 
 # network
 nw = Network()
@@ -74,7 +74,7 @@ nw.add_conns(c21, c22, c23, c24)
 T_hs_bf = 10
 T_hs_ff = 15
 T_cons_bf = 50
-T_cons_ff = 90
+T_cons_ff = 70
 
 # consumer cycle
 c23.set_attr(T=T_cons_ff, p=10, fluid={"water": 1})
@@ -113,36 +113,33 @@ try:
 except ValueError as e:
     print(e)
 
+# %%[sec_3_end]
+# this model did not solve in previous versions of TESPy, therefore the steps
+# below now show the general procedure of how to bring good initial guesses
+# into a model
+assert nw.converged
 # %%[sec_4]
-import CoolProp.CoolProp as CP
-
 # evaporation point
-p_eva = CP.PropsSI("P", "Q", 1, "T", T_hs_bf - 5 + 273.15, wf) * 1e-5
-c1.set_attr(p=p_eva)
+c1.set_attr(T_dew=T_hs_bf - 5)
 heatsource_evaporator.set_attr(ttd_l=None)
 
 # condensation point
-p_cond = CP.PropsSI("P", "Q", 0, "T", T_cons_ff + 5 + 273.15, wf) * 1e-5
-c4.set_attr(p=p_cond)
+c4.set_attr(T_bubble=T_cons_ff + 5)
 condenser.set_attr(ttd_u=None)
-
-# internal heat exchanger to compressor enthalpy
-h_evap = CP.PropsSI("H", "Q", 1, "T", T_hs_bf - 5 + 273.15, wf) * 1e-3
-c2.set_attr(td_dew=None, h=h_evap * 1.01)
 
 # solve the network again
 nw.solve("design")
 # %%[sec_5]
 # evaporation point
-c1.set_attr(p=None)
+c1.set_attr(T_dew=None)
 heatsource_evaporator.set_attr(ttd_l=5)
 
 # condensation point
-c4.set_attr(p=None)
+c4.set_attr(T_bubble=None)
 condenser.set_attr(ttd_u=5)
 
 # internal heat exchanger superheating
-c2.set_attr(td_dew=5, h=None)
+c2.set_attr(td_dew=5)
 
 # solve the network again
 nw.solve("design")
@@ -158,7 +155,8 @@ def generate_network_with_starting_values(wf):
     # network
     nw = Network(iterinfo=False)
     nw.units.set_defaults(
-        temperature="degC", pressure="bar", enthalpy="kJ/kg"
+        temperature="degC", pressure="bar", enthalpy="kJ/kg", power="MW",
+        heat="MW", pressure_difference="bar"
     )
 
     # components
@@ -216,7 +214,7 @@ def generate_network_with_starting_values(wf):
     T_hs_bf = 10
     T_hs_ff = 15
     T_cons_bf = 50
-    T_cons_ff = 90
+    T_cons_ff = 70
 
     # consumer cycle
     c23.set_attr(T=T_cons_ff, p=10, fluid={"water": 1})
@@ -242,19 +240,16 @@ def generate_network_with_starting_values(wf):
     int_heatex.set_attr(pr1=0.98, pr2=0.98)
 
     # evaporation point
-    p_eva = CP.PropsSI("P", "Q", 1, "T", T_hs_bf - 5 + 273.15, wf) * 1e-5
-    c1.set_attr(p=p_eva)
+    c1.set_attr(T_dew=T_hs_bf - 5)
 
     # condensation point
-    p_cond = CP.PropsSI("P", "Q", 0, "T", T_cons_ff + 5 + 273.15, wf) * 1e-5
-    c4.set_attr(p=p_cond)
+    c4.set_attr(T_bubble=T_cons_ff + 5)
 
-    # internal heat exchanger to compressor enthalpy
-    h_evap = CP.PropsSI("H", "Q", 1, "T", T_hs_bf - 5 + 273.15, wf) * 1e-3
-    c2.set_attr(h=h_evap * 1.01)
+    # internal heat exchanger superheating
+    c2.set_attr(td_dew=5)
 
     # consumer heat demand
-    cons_heatsink.set_attr(Q=-1)
+    cons_heatsink.set_attr(Q=-1.0)
 
     grid = PowerSource("grid")
     electricity = PowerBus("electricity distribution", num_in=1, num_out=3)
@@ -270,27 +265,26 @@ def generate_network_with_starting_values(wf):
     nw.solve("design")
 
     # evaporation point
-    c1.set_attr(p=None)
+    c1.set_attr(T_dew=None)
     heatsource_evaporator.set_attr(ttd_l=5)
 
     # condensation point
-    c4.set_attr(p=None)
+    c4.set_attr(T_bubble=None)
     condenser.set_attr(ttd_u=5)
-
-    # internal heat exchanger superheating
-    c2.set_attr(td_dew=5, h=None)
 
     # solve the network again
     nw.solve("design")
+    nw.assert_convergence()
 
     return nw
 # %%[sec_7]
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from tespy.plotting import get_style
 
-# make text reasonably sized
-plt.rc("font", **{"size": 18})
+# fonts, colors and color cycle of the TESPy style for all following plots
+plt.style.use(get_style().rc_params())
 
 cop = pd.DataFrame(columns=["COP"])
 
@@ -301,15 +295,13 @@ for wf in ["NH3", "R22", "R134a", "R152a", "R290", "R718"]:
     heat = nw.get_conn("h1").E.val
     cop.loc[wf] = heat / power
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
+fig, ax = plt.subplots(1, figsize=(9, 4.5), layout="constrained")
 
-cop.plot.bar(ax=ax, legend=False)
+cop.plot.bar(ax=ax, legend=False, rot=0)
 
-ax.set_axisbelow(True)
-ax.yaxis.grid(linestyle="dashed")
+ax.xaxis.grid(False)
 ax.set_xlabel("Name of working fluid")
-ax.set_ylabel("Coefficicent of performance")
-plt.tight_layout()
+ax.set_ylabel("Coefficient of performance")
 
 fig.savefig("COP_by_wf.svg")
 # %%[sec_8]

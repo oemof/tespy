@@ -21,7 +21,7 @@ Download the full script here:
 :download:`rankine.py </../tutorial/basics/rankine.py>`
 
 Setting up the Cycle
-^^^^^^^^^^^^^^^^^^^^
+--------------------
 We will model the cycle including the cooling water of the condenser. For this
 start with the :code:`Network` set up we already know.
 
@@ -82,9 +82,11 @@ After rerunning, we will see that the condensation temperature and pressure
 are both automatically calculated by the specified terminal temperature value.
 
 Generating T-s Diagram
-^^^^^^^^^^^^^^^^^^^^^^
-To visualize the Rankine cycle, we generate a temperature (T) versus entropy (s)
-diagram using the fluprodia (Fluid Property Diagram) package.
+----------------------
+To visualize the Rankine cycle, we draw a temperature (T) versus entropy (s)
+diagram with the :ref:`plotting module <plotting_label>`. Passing the label of
+any connection of the water cycle draws all of its states and the changes of
+state between them.
 
 .. dropdown:: Click to expand to code section
 
@@ -92,16 +94,6 @@ diagram using the fluprodia (Fluid Property Diagram) package.
         :language: python
         :start-after: [sec_5]
         :end-before: [sec_6]
-
-The steps involved in generating the T-s diagram are as follows:
-
-- Import the Package: Import fluprodia and create an object by passing the
-  alias of the fluid.
-- Specify the Unit System: Set the unit system for all fluid properties.
-- Specify Custom Isolines: Define custom isolines for the diagram.
-- Calculate and draw isolines: Calculate and draw the background isolines.
-- Calculate and draw process points and change of state
-- Save and Export the Diagram: Save and export the completed T-s diagram.
 
 .. figure:: /_static/images/basics/rankine_ts_diagram.svg
     :align: center
@@ -119,14 +111,12 @@ The steps involved in generating the T-s diagram are as follows:
 
 Besides visualization, this feature is also useful for analysis purposes.
 For example, if the T-s diagram forms a closed loop, validating the accuracy of
-the model and that the operating fluid completes a successful Rankine Cycle. By
-applying fluprodia, we can create and customize different types of diagrams for
-all pure and pseudo-pure fluids available in CoolProp. For more information on
-fluprodia, we refer users to the
-`fluprodia documentation <https://fluprodia.readthedocs.io/en/latest/>`__.
+the model and that the operating fluid completes a successful Rankine Cycle.
+The same function draws log(p)-h, h-s and further diagrams, and every plot is
+also available as interactive Plotly figure.
 
 Assess Electrical Power
-^^^^^^^^^^^^^^^^^^^^^^^
+-----------------------
 To assess the electrical power output we want to consider the power generated
 by the turbine as well as the power required to drive the feed pump. It is
 possible to include both of the component's power values in a single electrical
@@ -158,7 +148,7 @@ replacing the mass flow specification at connection 1:
     :end-before: [sec_8]
 
 Analyze Efficiency and power generation
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+---------------------------------------
 In this section, we will analyze the power production and the efficiency
 of the cycle, given constant steam mass flow and with varying values for the
 
@@ -195,7 +185,7 @@ can disable the printout of the convergence history.
     Figure: Parametric analysis of the efficiency and power output
 
 Part load Simulation
-^^^^^^^^^^^^^^^^^^^^
+--------------------
 In the part load simulation part, we are starting with a specific design of the
 plant and calculate the part load performance with some assumptions on the
 component's individual behavior. The table below summarizes the assumptions,

@@ -28,11 +28,12 @@ Download the full script here:
 :download:`gas_turbine.py </../tutorial/basics/gas_turbine.py>`
 
 Setting up the Combustion Chamber
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+---------------------------------
 We are setting up our system step by step. Especially for larger systems, it
-is recommended you follow this approach, since TESPy highly relies on a set of
-good starting values for good convergence. You can learn more about it in the
-:ref:`advanced tutorial <advanced_tutorials_label>` section of the online
+is recommended you follow this approach, since it allows you to validate
+every part of your model separately. You can learn how the solver generates
+starting values automatically in the
+:ref:`solver section <solver_starting_values_label>` of the online
 documentation.
 
 .. note::
@@ -130,7 +131,7 @@ results dataframe for the connections.
     respective class names.
 
 Setting up the Full System
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+--------------------------
 After learning more about the component, we are going to add the remaining
 components: The turbine, the compressor and the generator. To do that, remove
 the existing connections from the network, create the new connections and
@@ -151,11 +152,9 @@ compressor, generator and the electricity grid, we can add instances of
 Since we deleted the connection 2 and 3, all specifications for those
 connections have to be added again. The air fluid composition is specified on
 connection 1 with ambient pressure and temperature. The compressor pressure
-ratio is set to 15 bar. Finally, set the gas turbine outlet pressure to ambient
-pressure as well as the compressor's and turbine's efficiency. We start with
-simulation which specifies a fixed value for the flue gas mass flow to generate
-good starting values. After that, the turbine inlet temperature is set to
-1200 °C.
+ratio is set to 15. Finally, set the turbine inlet temperature to 1200 °C and
+the gas turbine outlet pressure to ambient pressure as well as the compressor's
+and turbine's efficiency.
 
 .. literalinclude:: /../tutorial/basics/gas_turbine.py
     :language: python
@@ -199,7 +198,7 @@ assume 2 % heat losses and 3 % pressure losses in the combustion chamber.
     and turbine inlet temperatures
 
 Fluid Composition Specifications
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--------------------------------
 In this section you will learn how the fluid composition can be used as a
 variable in such systems. To begin, we can set the oxygen mass fraction on the
 flue gas instead of the turbine inlet pressure, since it determines the share

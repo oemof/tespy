@@ -8,12 +8,15 @@ tests/test_networks/test_local_offdesign.py
 SPDX-License-Identifier: MIT
 """
 import numpy as np
+import pytest
 from pytest import approx
 from pytest import raises
 
 from tespy.components import Compressor
+from tespy.components import HeatExchanger
 from tespy.components import Merge
 from tespy.components import Motor
+from tespy.components import NTUHeatExchanger
 from tespy.components import PowerSink
 from tespy.components import PowerSource
 from tespy.components import Pump
@@ -74,13 +77,13 @@ def _build_network_and_designs():
 
     # design case 1: m = 1 kg/s
     nw.solve("design")
-    design1 = nw.save(as_dict=True)
+    design1 = nw.save()
 
     # design case 2: m = 0.8 kg/s
     c1.set_attr(m=0.8)
     c1.set_attr(T_dew=52)
     nw.solve("design")
-    design2 = nw.save(as_dict=True)
+    design2 = nw.save()
 
     return dict(
         nw=nw,
@@ -125,7 +128,7 @@ def _build_isolated_design():
     )
 
     nw.solve("design")
-    design = nw.save(as_dict=True)
+    design = nw.save()
 
     return dict(design=design)
 
@@ -166,9 +169,71 @@ def _build_isolated_design_with_different_labels():
     )
 
     nw.solve("design")
-    design = nw.save(as_dict=True)
+    design = nw.save()
 
     return dict(design=design)
+
+
+def _build_isolated_design_ambiguous_labels():
+    """
+    Build a standalone network with *two* SectionedHeatExchanger components,
+    neither of which carries the label used in the main network ("heat
+    exchanger"). This makes label resolution ambiguous: the single-type
+    fallback only applies when there is exactly one entry of that type.
+    """
+    nw = Network()
+    nw.units.set_defaults(
+        pressure="bar", temperature="degC", pressure_difference="kPa"
+    )
+
+    so1, so2, so3, so4 = (Source(f"s{i}") for i in range(4))
+    si1, si2, si3, si4 = (Sink(f"k{i}") for i in range(4))
+
+    hx1 = SectionedHeatExchanger("hx-alpha")
+    hx2 = SectionedHeatExchanger("hx-beta")
+
+    ca = Connection(so1, "out1", hx1, "in1", label="ca1")
+    cb = Connection(hx1, "out1", si1, "in1", label="ca2")
+    cc = Connection(so2, "out1", hx1, "in2", label="ca3")
+    cd = Connection(hx1, "out2", si2, "in1", label="ca4")
+
+    ce = Connection(so3, "out1", hx2, "in1", label="cb1")
+    cf = Connection(hx2, "out1", si3, "in1", label="cb2")
+    cg = Connection(so4, "out1", hx2, "in2", label="cb3")
+    ch = Connection(hx2, "out2", si4, "in1", label="cb4")
+
+    nw.add_conns(ca, cb, cc, cd, ce, cf, cg, ch)
+
+    ca.set_attr(fluid={"R290": 1}, T_dew=50, td_dew=25, m=1)
+    cb.set_attr(x=0)
+    cc.set_attr(fluid={"water": 1}, p=2, T=30)
+    hx1.set_attr(dp1=2, dp2=10, td_pinch=5, design=["td_pinch"], offdesign=["UA_char"])
+
+    ce.set_attr(fluid={"R290": 1}, T_dew=50, td_dew=25, m=1)
+    cf.set_attr(x=0)
+    cg.set_attr(fluid={"water": 1}, p=2, T=30)
+    hx2.set_attr(dp1=2, dp2=10, td_pinch=5, design=["td_pinch"], offdesign=["UA_char"])
+
+    nw.solve("design")
+    return dict(design=nw.save())
+
+
+def test_isolated_design_ambiguous_labels():
+    """
+    When an isolated design file contains multiple components of the same type
+    and none match the requesting component's label, resolution is ambiguous.
+    _find_isolated_comp_label must raise TESPyNetworkError rather than
+    returning None and letting a misleading KeyError surface downstream.
+    """
+    o = _build_network_and_designs()
+    iso = _build_isolated_design_ambiguous_labels()
+
+    nw, heatex = o["nw"], o["heatex"]
+    design1 = o["design1"]
+
+    heatex.set_attr(design_path=iso["design"], local_offdesign=True)
+    with raises(TESPyNetworkError, match="unambiguously resolve"):
+        nw.solve("offdesign", design_path=design1)
 
 
 def test_individual_design_path_offdesign():
@@ -339,6 +404,60 @@ def test_local_design_path_reverts_to_global_when_unset():
     # which is enough to trigger a reload on the next solve.
     nw.solve("offdesign", design_path=design1)
     assert approx(heatex.UA.design) == design1["Component"]["SectionedHeatExchanger"]["heat exchanger"]["UA"]
+
+
+@pytest.mark.parametrize("component_class", [HeatExchanger, NTUHeatExchanger])
+def test_UA_char_local_offdesign(component_class):
+    """
+    UA_char of a component with local_offdesign=True in a design mode solve
+    must evaluate the characteristics relative to the design state loaded
+    from the component's design_path.
+    """
+    nw = Network()
+    nw.units.set_defaults(
+        pressure="bar", temperature="degC", heat="kW"
+    )
+
+    so1, so2 = Source("source 1"), Source("source 2")
+    si1, si2 = Sink("sink 1"), Sink("sink 2")
+    heatex = component_class("heat exchanger")
+
+    c1 = Connection(so1, "out1", heatex, "in1", label="c1")
+    c2 = Connection(heatex, "out1", si1, "in1", label="c2")
+    c3 = Connection(so2, "out1", heatex, "in2", label="c3")
+    c4 = Connection(heatex, "out2", si2, "in1", label="c4")
+    nw.add_conns(c1, c2, c3, c4)
+
+    c1.set_attr(fluid={"water": 1}, T=80, p=2)
+    c2.set_attr(T=60)
+    c3.set_attr(fluid={"water": 1}, T=20, p=2)
+    c4.set_attr(T=40)
+    heatex.set_attr(Q=-100, pr1=1, pr2=1)
+    if component_class is NTUHeatExchanger:
+        heatex.set_attr(flow_arrangement="counterflow")
+    nw.solve("design")
+    nw.assert_convergence()
+    design_state = nw.save()
+    UA_design = heatex.UA.val_SI
+    m1_design = c1.m.val_SI
+    m2_design = c3.m.val_SI
+
+    c1.set_attr(m=0.8 * m1_design)
+    c2.set_attr(T=None)
+    c3.set_attr(m=m2_design)
+    c4.set_attr(T=None)
+    heatex.set_attr(
+        Q=None, offdesign=["UA_char"],
+        local_offdesign=True, design_path=design_state
+    )
+    nw.solve("design")
+    nw.assert_convergence()
+
+    fUA1 = heatex.UA_char1.evaluate(0.8)
+    fUA2 = heatex.UA_char2.evaluate(1.0)
+    fUA = 2 / (1 / fUA1 + 1 / fUA2)
+    assert heatex.UA.val_SI == approx(UA_design * fUA)
+    assert abs(heatex.Q.val) < 100
 
 
 def test_isolated_design_matching_labels():
@@ -518,13 +637,13 @@ def _build_power_network_and_designs():
     # design case 1: eta=0.95, E=100 kW
     e1.set_attr(E=100)
     nw.solve("design")
-    design1 = nw.save(as_dict=True)
+    design1 = nw.save()
 
     # design case 2: eta=0.90, E=80 kW
     inverter.set_attr(eta=0.90)
     e1.set_attr(E=80)
     nw.solve("design")
-    design2 = nw.save(as_dict=True)
+    design2 = nw.save()
 
     return dict(
         nw=nw,
@@ -667,11 +786,11 @@ class TestNetworkIndividualOffdesign:
         )
         self.sc1.set_attr(
             pr=0.95, lkf_lin=3.33, lkf_quad=0.011, A=1252, E=700,
-            Tamb=20, eta_opt=0.92, design=['pr'], offdesign=['zeta']
+            Tamb=20, eta_opt=0.92, design=['pr'], offdesign=['zeta_d4']
         )
         self.sc2.set_attr(
             pr=0.95, lkf_lin=3.5, lkf_quad=0.011, A=700, E=800,
-            Tamb=20, eta_opt=0.92, design=['pr'], offdesign=['zeta']
+            Tamb=20, eta_opt=0.92, design=['pr'], offdesign=['zeta_d4']
         )
 
         fl = {'H2O': 1}
@@ -701,7 +820,7 @@ class TestNetworkIndividualOffdesign:
         self.sc2_v2.set_attr(m=0)
         self.nw.solve('design')
         self.nw.assert_convergence()
-        design1 = self.nw.save(as_dict=True)
+        design1 = self.nw.save()
         v1_design = self.sc1_v1.v.val_SI
         zeta_sc1_design = self.sc1.zeta_d4.val
 
@@ -709,7 +828,7 @@ class TestNetworkIndividualOffdesign:
         self.sc1_v1.set_attr(m=0.001, T=None)
         self.nw.solve('design')
         self.nw.assert_convergence()
-        design2 = self.nw.save(as_dict=True)
+        design2 = self.nw.save()
         v2_design = self.sc2_v2.v.val_SI
         zeta_sc2_design = self.sc2.zeta_d4.val
 
@@ -768,7 +887,7 @@ class TestNetworkIndividualOffdesign:
         self.sc2_v2.set_attr(m=0)
         self.nw.solve('design')
         self.nw.assert_convergence()
-        design1 = self.nw.save(as_dict=True)
+        design1 = self.nw.save()
 
         self.sc1_v1.set_attr(design=['T'], offdesign=['v'], state='l')
         self.sc2_v2.set_attr(design=['T'], offdesign=['v'], state='l')
@@ -810,7 +929,7 @@ class TestNetworkIndividualOffdesign:
         self.sc2_v2.set_attr(m=0)
         self.nw.solve('design')
         self.nw.assert_convergence()
-        design_state = self.nw.save(as_dict=True)
+        design_state = self.nw.save()
 
         self.sc1_v1.set_attr(design=['T'], offdesign=['v'], state='l')
         self.sc2_v2.set_attr(design=['T'], offdesign=['v'], state='l')

@@ -15,15 +15,16 @@ import numpy as np
 from tespy.components.component import component_registry
 from tespy.components.turbomachinery.base import Turbomachine
 from tespy.tools import logger
-from tespy.tools.data_containers import ComponentCharacteristicMaps as dc_cm
-from tespy.tools.data_containers import ComponentCharacteristics as dc_cc
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import GroupedComponentProperties as dc_gcp
+from tespy.tools.characteristics import CharMap
+from tespy.tools.data_containers import CharacteristicData
+from tespy.tools.data_containers import CharacteristicEquation
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties import h_mix_pQ
-from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import isentropic
 from tespy.tools.fluid_properties import single_fluid
+from tespy.tools.fluid_properties import v_mix_ph
 from tespy.tools.global_vars import GRAVITY
 from tespy.tools.helpers import _get_dependents
 
@@ -82,7 +83,7 @@ class Pump(Turbomachine):
         enthalpy. Quantity: :code:`efficiency`.
         Equation: :py:meth:`eta_func <tespy.components.turbomachinery.pump.Pump.eta_func>`.
 
-    eta_flow_group : GroupedComponentProperties
+    eta_flow_group : ParameterGroup
         Map function for efficiency over volumetric flow and frequency.
         Elements: :code:`eta_flow_map`, :code:`frequency`.
         Equation: :py:meth:`eta_flow_frequency_group_func <tespy.components.turbomachinery.pump.Pump.eta_flow_frequency_group_func>`.
@@ -113,7 +114,7 @@ class Pump(Turbomachine):
     head_flow_map : tespy.tools.characteristics.CharMap, dict
         2D lookup table for hydraulic head over volumetric flow and frequency.
 
-    head_flow_map_group : GroupedComponentProperties
+    head_flow_map_group : ParameterGroup
         Map function for efficiency over volumetric flow and frequency.
         Elements: :code:`head_flow_map`, :code:`frequency`.
         Equation: :py:meth:`head_flow_frequency_group_func <tespy.components.turbomachinery.pump.Pump.head_flow_frequency_group_func>`.
@@ -174,19 +175,21 @@ class Pump(Turbomachine):
     characteristic function for the pump efficiency. We can calculate the
     offdesign efficiency and the volumetric flow, if the difference pressure
     changed. The default characteristc lines are to be found in the
-    :ref:`tespy.data <data_label>` module. Of course you are able to
-    specify your own characteristcs, like done for the :code:`flow_char`. More
-    information on how to specify characteristic functions are given in the
-    corresponding part of the online documentation.
+    :ref:`tespy.data <data_label>` module. Of course you are able to specify
+    your own characteristcs, like done for the :code:`flow_char`. The data of
+    the characteristic are in the units of the network, here l/s for the
+    volumetric flow and bar for the pressure rise. More information on how to
+    specify characteristic functions are given in the corresponding part of the
+    online documentation.
 
-    >>> v = np.array([0, 0.4, 0.8, 1.2, 1.6, 2]) / 1000
-    >>> dp = np.array([15, 14, 12, 9, 5, 0]) * 1e5
+    >>> v = np.array([0, 0.4, 0.8, 1.2, 1.6, 2])  # l/s
+    >>> dp = np.array([15, 14, 12, 9, 5, 0])  # bar
     >>> char = CharLine(x=v, y=dp)
     >>> pu.set_attr(eta_s=0.8, flow_char={'char_func': char, 'is_set': True},
     ... design=['eta_s'], offdesign=['eta_s_char'])
     >>> inc.set_attr(fluid={'water': 1}, p=1, T=20, v=1.5, design=['v'])
     >>> nw.solve('design')
-    >>> design_state = nw.save(as_dict=True)
+    >>> design_state = nw.save()
     >>> round(pu.pr.val, 0)
     7.0
     >>> round(outg.p.val - inc.p.val, 0)
@@ -225,7 +228,11 @@ class Pump(Turbomachine):
 
     .. attention::
 
-        The values need to be in SI units!
+        The map data are in SI units here, i.e. the frequency in 1/s, the
+        volumetric flow in m³/s and the head in m. The network below uses 1/min
+        for the frequency, so the units of the map data are declared when
+        creating the maps. Without the declaration the data would be read in
+        the units of the network.
 
     Then we need to have the respective hydraulic head and efficiency for each
     of those values.
@@ -249,12 +256,17 @@ class Pump(Turbomachine):
     >>> pump_H_map = CharMap(
     ...     x=frequencies,
     ...     y=flows,
-    ...     z=head
+    ...     z=head,
+    ...     x_unit="1/s",
+    ...     y_unit="m3/s",
+    ...     z_unit="m"
     ... )
     >>> pump_eta_map = CharMap(
     ...     x=frequencies,
     ...     y=flows,
-    ...     z=efficiency
+    ...     z=efficiency,
+    ...     x_unit="1/s",
+    ...     y_unit="m3/s"
     ... )
 
     Now we create the model and impose the maps
@@ -318,12 +330,18 @@ class Pump(Turbomachine):
     ...     x=frequencies,
     ...     y=flows,
     ...     z=head,
-    ...     extrapolate=True
+    ...     extrapolate=True,
+    ...     x_unit="1/s",
+    ...     y_unit="m3/s",
+    ...     z_unit="m"
     ... )
     >>> pump_eta_map = CharMap(
     ...     x=frequencies,
     ...     y=flows,
     ...     z=efficiency,
+    ...     extrapolate=True,
+    ...     x_unit="1/s",
+    ...     y_unit="m3/s"
     ... )
     >>> pu.set_attr(
     ...     head_flow_map={'char_func': pump_H_map, 'is_set': True},
@@ -331,6 +349,12 @@ class Pump(Turbomachine):
     ...     frequency=2000
     ... )
     >>> nw.solve("design")
+
+    The pump runs outside of the range of both maps now. This is logged as a
+    warning after the calculation. As the maps extrapolate, the status of the
+    calculation is not affected, a map without :code:`extrapolate` would set
+    it to 1 instead.
+
     >>> nw.status == 0  # check if status is successful simulation
     True
 
@@ -347,6 +371,33 @@ class Pump(Turbomachine):
     1862
     """
 
+    _initial_pr_guess = 10.0
+    _initial_dh_fallback = 1e3
+
+    def initial_state(self, port):
+        if port in ('in1', 'out1'):
+            return {"phase": "liquid"}
+        return None
+
+    def _initial_dh_guess(self):
+        """Pump work from the volume flow: dh = v * dp / eta."""
+        i, o = self.inl[0], self.outl[0]
+        try:
+            h_in = i.h.val_SI
+            if np.isnan(h_in):
+                state = self.initial_state('in1')
+                result = i._h_for_state(state) if state is not None else None
+                if result is None:
+                    return self._initial_dh_fallback
+                h_in = result[0]
+            p_out = o.p.val_SI
+            if np.isnan(p_out) or p_out <= 0:
+                p_out = i.p.val_SI * self._initial_pr_guess
+            v = v_mix_ph(i.p.val_SI, h_in, i.fluid_data, i.mixing_rule)
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return self._initial_dh_fallback
+        return v * (p_out - i.p.val_SI) / self._initial_eta_guess
+
     @staticmethod
     def powerinlets():
         return ["power"]
@@ -354,9 +405,10 @@ class Pump(Turbomachine):
     def get_mandatory_constraints(self):
         constraints = super().get_mandatory_constraints()
         if len(self.power_inl) > 0:
-            constraints["energy_connector_balance"] = dc_cmc(**{
+            constraints["energy_connector_balance"] = MandatoryConstraint(**{
                 "func": self.energy_connector_balance_func,
                 "dependents": self.energy_connector_dependents,
+                "infer_composition": False,
                 "num_eq_sets": 1
             })
 
@@ -367,9 +419,9 @@ class Pump(Turbomachine):
             # this is to prevent to evaluate the map in the first iteration
             # outside its bound
             if np.isnan(self.frequency.val):
-                min_frequency = min(self.head_flow_map.char_func.x)
-                max_frequency = max(self.head_flow_map.char_func.x)
-                self.frequency.val = (max_frequency + min_frequency) / 2
+                min_frequency, max_frequency = self.head_flow_map.input_bounds(0)
+                self.frequency.val_SI = (max_frequency + min_frequency) / 2
+                self.frequency.set_val_from_SI(self.head_flow_map._units)
 
         return super()._preprocess(row_idx)
 
@@ -379,7 +431,7 @@ class Pump(Turbomachine):
         parameters["pr"].min_val = 1
         parameters["dp"].max_val = 0
         parameters.update({
-            'eta': dc_cp(
+            'eta': ComponentParameter(
                 # if eta_s == 1, eta can be slighter higher than 1, so
                 # max_val is relaxed a little bit
                 min_val=0, max_val=1.01, num_eq_sets=1,
@@ -392,7 +444,7 @@ class Pump(Turbomachine):
                 ),
                 calc=self._calc_eta
             ),
-            'eta_s': dc_cp(
+            'eta_s': ComponentParameter(
                 min_val=0, max_val=1, num_eq_sets=1,
                 func=self.eta_s_func,
                 dependents=self.eta_s_dependents,
@@ -401,32 +453,35 @@ class Pump(Turbomachine):
                 description="isentropic efficiency",
                 calc=self._calc_eta_s
             ),
-            'eta_s_char': dc_cc(
+            'eta_s_char': CharacteristicEquation(
                 param='v', num_eq_sets=1,
                 func=self.eta_s_char_func,
                 dependents=self.eta_s_char_dependents,
                 description="isentropic efficiency lookup table for offdesign"
             ),
-            'flow_char': dc_cc(
+            'flow_char': CharacteristicEquation(
                 param='v', num_eq_sets=1,
+                quantities={"x": "volumetric_flow", "y": "pressure_difference"},
                 func=self.flow_char_func,
                 dependents=self.flow_char_dependents,
                 char_params={'type': 'abs', 'inconn': 0, 'outconn': 0},
                 description="pressure rise over volumetric flow lookup table"
             ),
-            "frequency": dc_cp(
+            "frequency": ComponentParameter(
                 min_val=0, max_val=10000,
                 _allows_var=True,
                 quantity="frequency",
                 description="frequency of the pump"
             ),
-            "eta_flow_map": dc_cm(
+            "eta_flow_map": CharacteristicData(
+                char_type=CharMap,
+                quantities={"x": "frequency", "y": "volumetric_flow"},
                 description=(
                     "2D lookup table for pump efficiency over volumetric "
                     "flow and frequency"
                 )
             ),
-            "eta_flow_group": dc_gcp(
+            "eta_flow_group": ParameterGroup(
                 elements=["eta_flow_map", "frequency"],
                 num_eq_sets=1,
                 func=self.eta_flow_frequency_group_func,
@@ -436,13 +491,17 @@ class Pump(Turbomachine):
                     "frequency"
                 )
             ),
-            "head_flow_map": dc_cm(
+            "head_flow_map": CharacteristicData(
+                char_type=CharMap,
+                quantities={
+                    "x": "frequency", "y": "volumetric_flow", "z": "length"
+                },
                 description=(
                     "2D lookup table for hydraulic head over volumetric "
                     "flow and frequency"
                 )
             ),
-            "head_flow_map_group": dc_gcp(
+            "head_flow_map_group": ParameterGroup(
                 elements=["head_flow_map", "frequency"],
                 num_eq_sets=1,
                 func=self.head_flow_frequency_group_func,
@@ -452,7 +511,7 @@ class Pump(Turbomachine):
                     "frequency"
                 )
             ),
-            "head": dc_cp(
+            "head": ComponentParameter(
                 min_val=0, max_val=10000, num_eq_sets=1,
                 func=self.hydraulic_head_func,
                 dependents=self.hydraulic_head_dependents,
@@ -575,7 +634,7 @@ class Pump(Turbomachine):
         o = self.outl[0]
         return (
             (o.h.val_SI - i.h.val_SI)
-            * self.eta_s.design * self.eta_s_char.char_func.evaluate(expr)
+            * self.eta_s.design * self.eta_s_char.evaluate(expr)
             - (
                 isentropic(
                     i.p.val_SI,
@@ -615,7 +674,7 @@ class Pump(Turbomachine):
         expr = self.get_char_expr(p, **self.flow_char.char_params)
         return (
             self.outl[0].p.val_SI - self.inl[0].p.val_SI
-            - self.flow_char.char_func.evaluate(expr)
+            - self.flow_char.evaluate(expr)
         )
 
     def flow_char_dependents(self):
@@ -645,9 +704,7 @@ class Pump(Turbomachine):
         i = self.inl[0]
         o = self.outl[0]
         vol = i.calc_vol()
-        flow = i.m.val_SI * vol
-        frequency = self.frequency.val_SI
-        eta = self.eta_flow_map.char_func.evaluate(frequency, flow)
+        eta = self.eta_flow_map.evaluate(*self._flow_map_inputs())
         return (
             eta * (o.h.val_SI - i.h.val_SI) - vol * (o.p.val_SI - i.p.val_SI)
         )
@@ -699,11 +756,18 @@ class Pump(Turbomachine):
                 0 = H\left(\omega,\dot{V}_\text{in}\right)
                 - \frac{\left( p_\text{out} - p_\text{in} \right) \cdot v}{g}
         """
-        i = self.inl[0]
-        flow = i.m.val_SI * i.calc_vol()
-        frequency = self.frequency.val_SI
-        head = self.head_flow_map.char_func.evaluate(frequency, flow)
+        head = self.head_flow_map.evaluate(*self._flow_map_inputs())
         return self.calc_hydraulic_head() - head
+
+    def _flow_map_inputs(self):
+        """Frequency and inlet volumetric flow, the inputs of the maps."""
+        i = self.inl[0]
+        return self.frequency.val_SI, i.m.val_SI * i.calc_vol()
+
+    def get_char_inputs(self, key):
+        if key in ("eta_flow_map", "head_flow_map"):
+            return self._flow_map_inputs()
+        return super().get_char_inputs(key)
 
     def head_flow_frequency_group_dependents(self):
         i = self.inl[0]
@@ -765,12 +829,16 @@ class Pump(Turbomachine):
         if o.h.is_var:
             fluid = single_fluid(i.fluid_data)
             if fluid is not None:
-                if i.p.val_SI < i.fluid_data[fluid]["wrapper"]._p_crit:
-                    if i.fluid_data[fluid]["wrapper"].back_end != "INCOMP":
-                        h_max = h_mix_pQ(i.p.val_SI, 0, i.fluid_data)
+                wrapper = i.fluid_data[fluid]["wrapper"]
+                # fluids without critical point have no saturation states
+                if (
+                        wrapper._T_crit is not None
+                        and i.p.val_SI < wrapper._p_crit
+                ):
+                    h_max = h_mix_pQ(i.p.val_SI, 0, i.fluid_data)
 
-                        if o.h.val_SI > h_max:
-                            o.h.set_reference_val_SI(h_max - 20e3)
+                    if o.h.val_SI > h_max:
+                        o.h.set_reference_val_SI(h_max - 20e3)
 
         if i.h.is_var and o.h.val_SI < i.h.val_SI:
             i.h.set_reference_val_SI(o.h.val_SI - 10e3)
@@ -788,15 +856,20 @@ class Pump(Turbomachine):
         if i.m.is_var and self.flow_char.is_set:
             vol = i.calc_vol(T0=i.T.val_SI)
             expr = i.m.val_SI * vol
-            if expr > self.flow_char.char_func.x[-1]:
-                i.m.set_reference_val_SI(self.flow_char.char_func.x[-1] / vol)
-            elif expr < self.flow_char.char_func.x[1]:
-                i.m.set_reference_val_SI(self.flow_char.char_func.x[0] / vol)
+            lower, upper = self.flow_char.input_bounds(0)
+            if expr > upper:
+                i.m.set_reference_val_SI(upper / vol)
+            elif expr < lower:
+                i.m.set_reference_val_SI(lower / vol)
 
-    @staticmethod
-    def initialise_source(c, key):
+    def initialise_source(self, c, key):
         r"""
-        Return a starting value for pressure and enthalpy at outlet.
+        Return a generic pressure starting value at the outlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -809,34 +882,25 @@ class Pump(Turbomachine):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
         """
-        fluid = single_fluid(c.fluid_data)
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
+            if fluid is not None and c.fluid.wrapper[fluid]._T_crit is not None:
                 return c.fluid.wrapper[fluid]._p_crit / 2
             else:
                 return 10e5
-        elif key == 'h':
-            fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
-                temp = c.fluid.wrapper[fluid]._T_crit
-                if temp is None:
-                    temp = c.fluid.wrapper[fluid]._T_max
-
-                dT = temp - c.fluid.wrapper[fluid]._T_min
-
-                temp = temp - dT * 0.89
-            else:
-                # a pump with a mixture does not really make a lot of sense
-                temp = 300
-            return h_mix_pT(c.p.val_SI, temp, c.fluid_data, c.mixing_rule)
+        return 0
 
     @staticmethod
     def initialise_target(c, key):
         r"""
-        Return a starting value for pressure and enthalpy at inlet.
+        Return a generic pressure starting value at the inlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -849,29 +913,16 @@ class Pump(Turbomachine):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
         """
         fluid = single_fluid(c.fluid_data)
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
+            if fluid is not None and c.fluid.wrapper[fluid]._T_crit is not None:
                 return c.fluid.wrapper[fluid]._p_crit / 2
             else:
                 return 1e5
-        elif key == 'h':
-            fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
-                temp = c.fluid.wrapper[fluid]._T_crit
-                if temp is None:
-                    temp = c.fluid.wrapper[fluid]._T_max
-
-                dT = temp - c.fluid.wrapper[fluid]._T_min
-
-                temp = temp - dT * 0.9
-            else:
-                # a pump with a mixture does not really make a lot of sense
-                temp = 300
-            return h_mix_pT(c.p.val_SI, temp, c.fluid_data, c.mixing_rule)
+        return 0
 
     def _calc_eta(self):
         i, o = self.inl[0], self.outl[0]

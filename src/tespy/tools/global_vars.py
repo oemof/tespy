@@ -11,8 +11,54 @@ SPDX-License-Identifier: MIT
 import CoolProp as CP
 
 ERR = 1e-6
+# convergence acceptance thresholds of the solver, the block wise and the
+# simultaneous solution share these definitions. The scaled tolerances
+# apply to residuals divided by their per equation scale (the response of
+# the equation to order one relative changes of its variables) and to
+# increments relative to the variable magnitudes. The scaled residual
+# tolerance must stay well above the relative noise floor of the mixture
+# property inversions (tol_rel of newton_with_kwargs)
+RESIDUAL_TOLERANCE = ERR ** 0.5
+INCREMENT_TOLERANCE = ERR ** 0.25
+SCALED_RESIDUAL_TOLERANCE = 1e-7
+SCALED_INCREMENT_TOLERANCE = 1e-7
+# relative tolerance of the postprocessing limit checks: a value beyond a
+# declared bound by less than this fraction of its scale is numerical noise
+# of the converged solution and snapped onto the bound instead of reported
+LIMIT_RTOL = 1e-6
+# derivatives of a variable are not recomputed while its last increment
+# relative to its magnitude is below INCREMENT_FILTER_RTOL and the largest
+# relative increment of the iteration is below INCREMENT_FILTER_CONTRACTION
+# (the jacobian column of a converged variable still changes through the
+# mixed partials when other variables move by large steps). The default of
+# the increment_filter argument of Network.solve, None restores the
+# absolute filter of ERR ** 2
+INCREMENT_FILTER_RTOL = 1e-6
+INCREMENT_FILTER_CONTRACTION = 1e-3
 GAS_CONSTANT_UNI = 8.314462618
 GRAVITY = 9.80665
+
+_display = {"mode": "compact"}
+
+
+def set_display_mode(mode):
+    """Set how tespy objects render in print, repl and debugger output.
+
+    Parameters
+    ----------
+    mode : str
+        :code:`"none"` for plain python reprs, :code:`"compact"` for
+        constructor-like one-liners (default), :code:`"extensive"` for
+        tabular views.
+    """
+    if mode not in ("none", "compact", "extensive"):
+        msg = "The display mode must be 'none', 'compact' or 'extensive'."
+        raise ValueError(msg)
+    _display["mode"] = mode
+
+
+def get_display_mode():
+    return _display["mode"]
 
 
 class FluidAliases:
@@ -29,7 +75,11 @@ class FluidAliases:
                     alias.replace(" ", "")
                     for alias in CP.CoolProp.get_aliases(fluid)
                 )
-            except RuntimeError:
+                # CoolProp does not list the primary name among the aliases
+                self.fluids[fluid].add(
+                    CP.CoolProp.get_fluid_param_string(fluid, "name")
+                )
+            except (RuntimeError, ValueError):  # RuntimeError: CoolProp < 8, ValueError: CoolProp >= 8
                 self.fluids[fluid] = set([fluid])
 
         return self.fluids[fluid]
@@ -69,3 +119,12 @@ class CombustionGases:
 
 
 COMBUSTION_FLUIDS = CombustionGases()
+
+# enthalpy difference in J/kg below which an energy balance on the starting
+# value field is considered flat: it carries no information on the mass flow
+# and is left out of the flow presolve (a few Kelvin of a liquid or a gas)
+FLAT_ENTHALPY_DIFFERENCE = 5e3
+
+# maximum number of trial steps of the backtracking line search, each halving
+# the newton increment
+LINE_SEARCH_STEPS = 5

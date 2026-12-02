@@ -13,9 +13,25 @@ the system of equations of all your models.
 Connection Overview
 -------------------
 
-The tables above indicate, which specification parameters are available for
-each class. To set/unset values the same logic applies as is used in
-components.
+The tables above list the parameters of each class and their role:
+
+- **variable**: solved for by the network, e.g. mass flow, pressure, enthalpy
+  and the fluid composition. A specification fixes the variable.
+- **specification**: set by the user, the parameter brings its own equation
+  or a state of the fluid, e.g. the temperature or the vapor quality.
+- **result**: calculated after every solve, e.g. the specific entropy
+  :code:`s` and the specific volume :code:`vol`, on :code:`HAConnection`
+  also the humid-air and separated-water mass flows :code:`mHA` and
+  :code:`mH2O`.
+- **optional result**: calculated on request only, e.g. the exergy of a
+  connection in an exergy evaluation, see :ref:`advanced_exergy_label`. The
+  results table of the network lists these parameters once they have been
+  calculated.
+
+To set and unset values the same logic applies as for components. Results and
+optional results cannot be specified as inputs or starting values. Passing a
+value to :code:`set_attr`, including through a starting-value key such as
+:code:`s0`, raises a :code:`TypeError`.
 
 Setting and unsetting values
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -69,12 +85,12 @@ vapor quality, specific volume :code:`vol` and volumetric flow.
 
     >>> round(c1.h.val, 1)  # value in kJ/kg but without unit attached
     668.9
-    >>> round(c1.vol.val_with_unit, 3)  # will be in m3/kg
-    <Quantity(0.195, 'm3 / kilogram')>
+    >>> print(round(c1.vol.val_with_unit, 3))  # will be in m3/kg
+    0.195 meter ** 3 / kilogram
     >>> round(c2.T.val_SI, 1)  # SI value
     259.0
-    >>> round(c2.T.val_with_unit, 1)  # will be in °C
-    <Quantity(-14.2, 'degree_Celsius')>
+    >>> print(round(c2.T.val_with_unit, 1))  # will be in °C
+    -14.2 degree_Celsius
 
 You can also provide quantities to a specific parameter to individually specify
 a unit to a parameter, e.g. inlet mass flow. Note, that units are retained when
@@ -85,10 +101,10 @@ set with individual quantity.
     >>> Q = nw.units.ureg.Quantity
     >>> c1.set_attr(m=Q(2, "t/h"))
     >>> nw.solve("design")
-    >>> c1.m.val_with_unit
-    <Quantity(2, 'metric_ton / hour')>
-    >>> round(c2.m.val_with_unit, 2)
-    <Quantity(0.56, 'kilogram / second')>
+    >>> print(c1.m.val_with_unit)
+    2 metric_ton / hour
+    >>> print(round(c2.m.val_with_unit, 2))
+    0.56 kilogram / second
 
 For pure fluids or CoolProp/REFPROP mixtures we can also specify two-phase
 properties:
@@ -124,6 +140,11 @@ You can do this for the following properties:
 - mass flow :code:`m0`
 - pressure :code:`p0`
 - enthalpy :code:`h0`
+- temperature :code:`T0`
+- vapor mass fraction :code:`x0`
+
+See the :ref:`starting value section <solver_starting_values_label>` for how
+they are used.
 
 These specifications are optional!
 
@@ -236,6 +257,13 @@ mixture of R134a and R1234yf:
 
     >>> c1.set_attr(fluid={'REFPROP::R134A[0.44]&R1234yf[0.56]|mass': 1})  # REFPROP back end
 
+Mixtures also work with the :code:`HEOS` back end. For more information on
+mixtures see the :ref:`fluid property section <fluid_properties_label>`.
+
+.. code-block:: python
+
+    >>> c1.set_attr(fluid={'HEOS::R134a[0.44]&R1234yf[0.56]|mass': 1})  # HEOS back end
+
 .. note::
 
     Without further specifications CoolProp will be used as fluid property
@@ -341,6 +369,53 @@ To learn what power connections are available in each of the component classes
 see the respective API documentation. There are a couple of example
 applications available for the :code:`PowerConnection`
 :ref:`in this section <tutorial_powerconnection_label>`.
+
+.. _haconnections_label:
+
+HAConnection Overview
+---------------------
+
+.. attention::
+
+    :code:`HAConnection` not yet stable and not fully tested with all kinds of
+    components. You are invited to raise issues on github in case you identify
+    any.
+
+For the simulation of humid air, for example in air conditioning systems,
+drying processes or cooling towers, use the :code:`HAConnection` instead of the
+regular :code:`Connection`. It works exactly like a :code:`Connection` but
+provides additional parameters specific to humid air. The most important ones
+are:
+
+- :code:`mHA`: mass flow of humid air (note, that :code:`m` is the mass flow
+  of dry air)
+- :code:`mH2O`: mass flow of liquid or solid water not contained in the humid
+  air
+- :code:`w`: humidity ratio, i.e. mass of water per mass of dry air
+- :code:`r`: relative humidity
+
+The fluid composition is always air and water and the mixing rule is fixed to
+:code:`humidair`. Specifying the humidity ratio :code:`w` automatically sets
+the corresponding fluid composition.
+
+.. code-block:: python
+
+    >>> from tespy.connections import HAConnection
+    >>> from tespy.components import Source, Sink
+    >>> from tespy.networks import Network
+    >>> nw_ha = Network(iterinfo=False)
+    >>> nw_ha.units.set_defaults(
+    ...     temperature="°C", pressure="bar", pressure_difference="bar")
+    >>> source_ha = Source("source")
+    >>> sink_ha = Sink("sink")
+    >>> c_ha = HAConnection(source_ha, "out1", sink_ha, "in1", label="c_ha")
+    >>> nw_ha.add_conns(c_ha)
+    >>> c_ha.set_attr(m=1, p=1, T=20, w=0.01)
+    >>> nw_ha.solve("design")
+    >>> round(c_ha.r.val, 4)
+    0.6737
+    >>> round(c_ha.mHA.val, 2)
+    1.01
 
 Access from the :code:`Network` object
 --------------------------------------

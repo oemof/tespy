@@ -191,13 +191,14 @@ def h_mix_pT_forced_gas(p, T, fluid_data, **kwargs):
         h_\text{mix}(p, T) = \sum_i x_i \cdot h_i
     """
     molar_fractions = get_molar_fractions(fluid_data)
+    water_aliases = _get_fluid_alias("H2O", fluid_data)
 
     h = 0
     for fluid, data in fluid_data.items():
 
         if _is_larger_than_precision(data["mass_fraction"]):
             pp = p * molar_fractions[fluid]
-            if fluid == "H2O" and pp >= data["wrapper"]._p_min:
+            if fluid in water_aliases and pp >= data["wrapper"]._p_min:
                 if T <= data["wrapper"].T_sat(pp):
                     h += data["wrapper"].h_QT(1, T) * data["mass_fraction"]
                 else:
@@ -333,7 +334,12 @@ def w_mix_pT_humidair(p, T, fluid_data, **kwargs):
     where :math:`w_\text{sat}(p, T) = w(p, T, \text{RH}{=}1)`.
     """
     w_def = w_mix_fluid_data(fluid_data)
-    w_max = w_mix_pTrh_humidair(p, T, 1.0)
+    try:
+        w_max = w_mix_pTrh_humidair(p, T, 1.0)
+    except ValueError:
+        # no saturated state exists if the saturation pressure of water
+        # exceeds the total pressure, e.g. above the boiling temperature
+        return w_def
     if w_def > w_max:
         _msg = f"Humidity ratio {w_def:.4f} exceeds maximum value of {w_max:.4f} for given p and T. Check fluid composition."
         return w_max
@@ -652,7 +658,7 @@ def s_mix_pT_humidair(p, T, fluid_data, **kwargs):
     Calculate specific entropy of a humid-air mixture.
 
     Delegates to :func:`CoolProp.CoolProp.HAPropsSI` using the humidity ratio
-    obtained from :func:`w_mix_fluid_data`.
+    obtained from :func:`w_mix_pT_humidair`.
 
     Parameters
     ----------
@@ -670,7 +676,7 @@ def s_mix_pT_humidair(p, T, fluid_data, **kwargs):
     float
         Specific entropy in J/(kg K).
     """
-    w = w_mix_fluid_data(fluid_data)
+    w = w_mix_pT_humidair(p, T, fluid_data, **kwargs)
     return HAPropsSI("S", "P", p, "T", T, "W", w)
 
 
@@ -754,18 +760,23 @@ def v_mix_pT_ideal_cond(p=None, T=None, fluid_data=None, **kwargs):
 
     When :math:`p_\text{sat}(T) < p \cdot y_\text{H2O}`, the liquid water
     mass fraction :math:`x_\text{liq}` is determined by :func:`cond_check`.
-    The mixture density is then:
+    The gas-phase density is the sum of component mass densities at their
+    gas-phase partial pressures (same as :func:`v_mix_pT_ideal`):
 
     .. math::
 
-        \rho_\text{mix} =
-            x_\text{liq} \cdot \rho_\text{H2O}(Q{=}0,\,T)
-            + (1 - x_\text{liq}) \left[
-                \rho_\text{H2O}(Q{=}1,\,T)
-                + \sum_{i \neq \text{H2O}} \rho_i\!\left(p_i^\text{gas},\,T\right)
-            \right]
+        \rho_\text{gas} =
+            \rho_\text{H2O}(Q{=}1,\,T)
+            + \sum_{i \neq \text{H2O}} \rho_i\!\left(p_i^\text{gas},\,T\right)
 
-        v_\text{mix} = \frac{1}{\rho_\text{mix}}
+    The mixture specific volume is the mass-fraction-weighted sum of phase
+    specific volumes:
+
+    .. math::
+
+        v_\text{mix} =
+            x_\text{liq} \cdot v_\text{H2O}(Q{=}0,\,T)
+            + (1 - x_\text{liq}) \cdot \frac{1}{\rho_\text{gas}}
     """
 
     water_alias = _get_fluid_alias("H2O", fluid_data)
@@ -775,17 +786,15 @@ def v_mix_pT_ideal_cond(p=None, T=None, fluid_data=None, **kwargs):
         # at saturation liquid mass may be zero, but we cannot calculate water properties with pT
         if not _is_larger_than_precision(mass_liquid) and abs(pp_water - p_sat) / p_sat > 1e-6:
             return v_mix_pT_ideal(p, T, fluid_data, **kwargs)
-        d = 0
+        d_gas = fluid_data[water_alias]["wrapper"].d_QT(1, T)
         for fluid, data in fluid_data.items():
-            if _is_larger_than_precision(data["mass_fraction"]):
-                if fluid == water_alias:
-                    if mass_liquid > 0:
-                        d += fluid_data[water_alias]["wrapper"].d_QT(0, T) * mass_liquid
-                    d += fluid_data[water_alias]["wrapper"].d_QT(1, T) * (1 - mass_liquid)
-                else:
-                    pp = p * molar_fraction_gas[fluid]
-                    d += data["wrapper"].d_pT(pp, T) * (1 - mass_liquid)
-        return 1 / d
+            if _is_larger_than_precision(data["mass_fraction"]) and fluid != water_alias:
+                pp = p * molar_fraction_gas[fluid]
+                d_gas += data["wrapper"].d_pT(pp, T)
+
+        v_liq = 1 / fluid_data[water_alias]["wrapper"].d_QT(0, T)
+        v_gas = 1 / d_gas
+        return mass_liquid * v_liq + (1 - mass_liquid) * v_gas
     else:
         return v_mix_pT_ideal(p, T, fluid_data, **kwargs)
 
@@ -834,7 +843,7 @@ def v_mix_pT_humidair(p, T, fluid_data, **kwargs):
     Calculate specific volume of a humid-air mixture.
 
     Delegates to :func:`CoolProp.CoolProp.HAPropsSI` using the humidity ratio
-    obtained from :func:`w_mix_fluid_data`.
+    obtained from :func:`w_mix_pT_humidair`.
 
     Parameters
     ----------
@@ -852,7 +861,7 @@ def v_mix_pT_humidair(p, T, fluid_data, **kwargs):
     float
         Specific volume in m³/kg.
     """
-    w = w_mix_fluid_data(fluid_data)
+    w = w_mix_pT_humidair(p, T, fluid_data, **kwargs)
     return HAPropsSI("V", "P", p, "T", T, "W", w)
 
 
@@ -862,12 +871,15 @@ def viscosity_mix_pT_ideal(p=None, T=None, fluid_data=None, **kwargs):
 
     Parameters
     ----------
-    flow : list
-        Fluid property vector containing mass flow, pressure, enthalpy and
-        fluid composition.
+    p : float
+        Pressure p / Pa.
 
     T : float
         Temperature T / K.
+
+    fluid_data : dict
+        Fluid property wrappers and mass fractions of the mixture's
+        components.
 
     Returns
     -------
@@ -946,7 +958,7 @@ def viscosity_mix_pT_humidair(p, T, fluid_data, **kwargs):
     Calculate dynamic viscosity of a humid-air mixture.
 
     Delegates to :func:`CoolProp.CoolProp.HAPropsSI` using the humidity ratio
-    obtained from :func:`w_mix_fluid_data`.
+    obtained from :func:`w_mix_pT_humidair`.
 
     Parameters
     ----------
@@ -964,7 +976,7 @@ def viscosity_mix_pT_humidair(p, T, fluid_data, **kwargs):
     float
         Dynamic viscosity in Pa s.
     """
-    w = w_mix_fluid_data(fluid_data)
+    w = w_mix_pT_humidair(p, T, fluid_data, **kwargs)
     return HAPropsSI("Visc", "P", p, "T", T, "W", w)
 
 
@@ -1075,11 +1087,24 @@ class MixingRuleRegistry:
         self._viscosity_pT = {}
         self._T_ph = {}
         self._T_ps = {}
+        self._T_ph_direct = {}
+        self._T_ps_direct = {}
+        self._phase_ph = {}
+        self._Q_ph = {}
+        self._h_pQ = {}
+        self._T_bubble_p = {}
+        self._T_dew_p = {}
+        self._p_bubble_T = {}
+        self._p_dew_T = {}
+        self._p_TQ = {}
 
     def register(
         self, name, *, h_pT=None, s_pT=None, v_pT=None,
         viscosity_pT=None,
         T_ph_inversion=True, T_ps_inversion=True,
+        T_ph=None, T_ps=None, phase_ph=None, Q_ph=None, h_pQ=None,
+        T_bubble_p=None, T_dew_p=None, p_bubble_T=None, p_dew_T=None,
+        p_TQ=None,
     ):
         """Register a mixing rule.
 
@@ -1101,6 +1126,28 @@ class MixingRuleRegistry:
             function is not monotonic in T (e.g. :code:`"forced-gas"`).
         T_ps_inversion : bool
             Analogous flag for :code:`T(p, s)` inversion via *s_pT*.
+        T_ph : callable, optional
+            :code:`T(p, h, fluid_data, **kwargs) -> float`, replaces the
+            iterative inversion of *h_pT*, e.g. by a flash of the back end.
+        T_ps : callable, optional
+            :code:`T(p, s, fluid_data, **kwargs) -> float`, analogous to
+            *T_ph*.
+        phase_ph : callable, optional
+            :code:`phase(p, h, fluid_data, **kwargs) -> str`
+        Q_ph : callable, optional
+            :code:`Q(p, h, fluid_data, **kwargs) -> float`, vapor mass
+            fraction.
+        h_pQ : callable, optional
+            :code:`h(p, Q, fluid_data, **kwargs) -> float`
+        T_bubble_p, T_dew_p : callable, optional
+            :code:`T(p, fluid_data, **kwargs) -> float`, bubble and dew
+            point temperature of the mixture.
+        p_bubble_T, p_dew_T : callable, optional
+            :code:`p(T, fluid_data, **kwargs) -> float`, bubble and dew
+            point pressure of the mixture.
+        p_TQ : callable, optional
+            :code:`p(T, Q, fluid_data, **kwargs) -> float`, pressure at
+            temperature and vapor mass fraction.
         """
         if h_pT is not None:
             self._h_pT[name] = h_pT
@@ -1114,14 +1161,23 @@ class MixingRuleRegistry:
             self._v_pT[name] = v_pT
         if viscosity_pT is not None:
             self._viscosity_pT[name] = viscosity_pT
+        hooks = {
+            "_T_ph_direct": T_ph, "_T_ps_direct": T_ps,
+            "_phase_ph": phase_ph, "_Q_ph": Q_ph, "_h_pQ": h_pQ,
+            "_T_bubble_p": T_bubble_p, "_T_dew_p": T_dew_p,
+            "_p_bubble_T": p_bubble_T, "_p_dew_T": p_dew_T, "_p_TQ": p_TQ,
+        }
+        for registry, function in hooks.items():
+            if function is not None:
+                getattr(self, registry)[name] = function
 
     def _get(self, registry, name, label):
         if name not in registry:
-            available = sorted(registry.keys())
+            available = "', '".join(sorted(registry.keys()))
             msg = (
                 f"The mixing rule '{name}' is not available for the fluid "
-                f"property function for {label}. Available rules are '"
-                + "', '".join(available) + "'."
+                f"property function for {label}. Available rules are "
+                f"'{available}'."
             )
             logger.exception(msg)
             raise KeyError(msg)
@@ -1144,6 +1200,37 @@ class MixingRuleRegistry:
 
     def T_ps(self, name):
         return self._get(self._T_ps, name, "temperature (from entropy)")
+
+    def T_ph_direct(self, name):
+        return self._T_ph_direct.get(name)
+
+    def T_ps_direct(self, name):
+        return self._T_ps_direct.get(name)
+
+    def phase_ph(self, name):
+        return self._phase_ph.get(name)
+
+    def Q_ph(self, name):
+        return self._Q_ph.get(name)
+
+    def h_pQ(self, name):
+        return self._h_pQ.get(name)
+
+    def T_bubble_p(self, name):
+        return self._T_bubble_p.get(name)
+
+    def T_dew_p(self, name):
+        return self._T_dew_p.get(name)
+
+    def p_bubble_T(self, name):
+        return self._p_bubble_T.get(name)
+
+    def p_dew_T(self, name):
+        return self._p_dew_T.get(name)
+
+    def p_TQ(self, name):
+        return self._p_TQ.get(name)
+
 
 MIXING_RULES = MixingRuleRegistry()
 

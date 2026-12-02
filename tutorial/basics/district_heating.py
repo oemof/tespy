@@ -78,8 +78,11 @@ pipe_return.set_attr(Tamb=0, UA=pipe_return.UA.val, Q=None)
 import matplotlib.pyplot as plt
 import numpy as np
 
-# make text reasonably sized
-plt.rc('font', **{'size': 18})
+from tespy.plotting import get_style
+
+# fonts, colors and color cycle of the TESPy style for all following plots
+style = get_style()
+plt.style.use(style.rc_params())
 
 data = {
     'T_ambient': np.linspace(-10, 20, 7),
@@ -124,15 +127,16 @@ for T in data['T_level']:
     eta['T_level'] += [abs(cons.Q.val) / (hs.Q.val + pu.P.val) * 100]
     heat_loss['T_level'] += [abs(pipe_feed.Q.val + pipe_return.Q.val)]
 
-fig, ax = plt.subplots(2, 3, figsize=(16, 8), sharex='col', sharey='row')
+fig, ax = plt.subplots(
+    2, 3, figsize=(10, 5), sharex='col', sharey='row', layout='constrained'
+)
 
 ax = ax.flatten()
-[a.grid() for a in ax]
 
 i = 0
 for key in data:
-    ax[i].scatter(data[key], eta[key], s=100, color="#1f567d")
-    ax[i + 3].scatter(data[key], heat_loss[key], s=100, color="#18a999")
+    ax[i].scatter(data[key], eta[key], color=style.color(0))
+    ax[i + 3].scatter(data[key], heat_loss[key], color=style.color(1))
     i += 1
 
 ax[0].set_ylabel('Efficiency in %')
@@ -140,7 +144,6 @@ ax[3].set_ylabel('Heat losses in kW')
 ax[3].set_xlabel('Ambient temperature in °C')
 ax[4].set_xlabel('Consumer heat load in kW')
 ax[5].set_xlabel('District heating temperature level in °C')
-plt.tight_layout()
 fig.savefig('district_heating_partload.svg')
 plt.close()
 # %%[sec_6]

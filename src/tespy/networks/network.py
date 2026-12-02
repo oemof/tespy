@@ -14,37 +14,40 @@ SPDX-License-Identifier: MIT
 """
 import importlib
 import json
-import math
 import os
 import warnings
+import weakref
+from copy import deepcopy
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
-from time import time
 
 import numpy as np
 import pandas as pd
-from numpy.linalg import norm
-from scipy.optimize import brentq
 from tabulate import tabulate
 
-from tespy.components import CycleCloser
-from tespy.components import FuelCell
-from tespy.components import Source
-from tespy.components import WaterElectrolyzer
+from tespy import config
+from tespy.components.basics.subsystem_interface import SubsystemInterface
 from tespy.components.component import component_registry
+from tespy.components.subsystem import PATH_SEPARATOR
+from tespy.components.subsystem import Subsystem
+from tespy.components.subsystem import _innermost_common
+from tespy.components.subsystem import _owner
+from tespy.components.subsystem import _subsystem_membership
 from tespy.connections.connection import ConnectionBase
 from tespy.connections.connection import connection_registry
+from tespy.solver import Problem
+from tespy.solver.incidence_check import check_dependents
 from tespy.tools import helpers as hlp
 from tespy.tools import logger
-from tespy.tools.characteristics import CharLine
-from tespy.tools.characteristics import CharMap
-from tespy.tools.data_containers import ComponentCharacteristicMaps as dc_cm
-from tespy.tools.data_containers import ComponentCharacteristics as dc_cc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import DataContainer as dc
-from tespy.tools.data_containers import FluidProperties as dc_prop
-from tespy.tools.data_containers import ScalarVariable as dc_scavar
-from tespy.tools.data_containers import VectorVariable as dc_vecvar
+from tespy.tools.characteristics import characteristic_from_dict
+from tespy.tools.data_containers import ArrayParameter
+from tespy.tools.data_containers import CharacteristicData
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import DataContainer
+from tespy.tools.data_containers import ScalarParameter
 from tespy.tools.global_vars import ERR
+from tespy.tools.global_vars import INCREMENT_FILTER_RTOL
 from tespy.tools.units import SI_UNITS
 from tespy.tools.units import Units
 
@@ -54,18 +57,56 @@ try:
 except ModuleNotFoundError:
     cu = None
 
+# track which network a connection or component belongs to without attaching
+# state to the objects themselves, keeping them picklable and making
+# (deep)copies of a network independent of the original
+_network_ownership = weakref.WeakKeyDictionary()
+
+
+def _local_key(members, obj, default=None):
+    return next((key for key, member in members.items() if member is obj), default)
+
+
+def _claim_ownership(obj, network):
+    owner = _network_ownership.get(obj)
+    owner = owner() if owner is not None else None
+    if owner is not None and owner is not network:
+        msg = (
+            f"The {obj.__class__.__name__} {obj.label} is already part of a "
+            "different network. Sharing objects between networks is not "
+            "supported, because their specifications, results and design "
+            "point data would be a single shared state. To use the same "
+            "model in a second network create an independent copy of it, e.g. "
+            "by exporting and reloading the topology with Network.export() "
+            "and Network.from_json()."
+        )
+        logger.error(msg)
+        raise hlp.TESPyNetworkError(msg)
+    _network_ownership[obj] = weakref.ref(network)
+
 
 class Network:
     r"""
-    Class component is the base class of all TESPy components.
+    The container for TESPy simulations.
+
+    The network collects components, connections and user defined equations,
+    builds the system of equations describing the plant topology and
+    parametrization and solves it.
 
     Parameters
     ----------
     iterinfo : boolean
-        Print convergence progress to console.
+        Print convergence progress to console. Default: the value of an
+        applied configuration (:py:mod:`tespy.config`), else :code:`True`.
+
+    units : tespy.tools.units.Units
+        Default units of the network, default: SI units.
 
     h_range : list
-        List with minimum and maximum values for enthalpy value range.
+        List with minimum and maximum values for enthalpy value range of
+        fluid mixtures, default: :code:`None`. Without a range the enthalpy
+        of a mixture is only kept inside the temperature range its property
+        functions can be evaluated in.
 
     m_range : list
         List with minimum and maximum values for mass flow value range.
@@ -79,15 +120,19 @@ class Network:
     The specification is optional and will use SI units by default.
 
     Range specification is optional, too. The value range is used to stabilize
-    the newton algorithm. For more information see the "getting started"
-    section in the online-documentation.
+    the newton algorithm.
+
+    After a solve call the attribute :code:`status` holds the outcome, see
+    :py:attr:`~tespy.networks.network.Network.converged` and the
+    :ref:`solver documentation <modules_solver_label>`.
 
     Example
     -------
     Basic example for a setting up a :code:`tespy.networks.network.Network`
     object.
 
-    Standard value for iterinfo is :code:`True`. This will print out
+    Standard value for iterinfo is :code:`True`, unless a configuration
+    applied another default (:py:mod:`tespy.config`). This will print out
     convergence progress to the console. You can stop the printouts by setting
     this property to :code:`False`.
 
@@ -137,17 +182,13 @@ class Network:
     >>> nw.print_results()
     """
 
-    def __init__(self, iterinfo=True, units=None, m_range=None, p_range=None, h_range=None, **kwargs):
+    def __init__(self, iterinfo=None, units=None, m_range=None, p_range=None, h_range=None):
         self._set_defaults()
-        self.iterinfo = iterinfo
+        self.iterinfo = config._iterinfo(iterinfo)
 
         if units is not None:
             self.units = units
 
-        self.set_attr(**kwargs)
-
-        # because the units can still be specified via the deprecated API of
-        # set_attr, ranges need to be updated after set_attr!
         if m_range is not None:
             self.m_range = m_range
         if p_range is not None:
@@ -156,12 +197,23 @@ class Network:
             self.h_range = h_range
 
     def _serialize(self):
-        return {
-            "m_range": list(self.m_range.magnitude),
-            "p_range": list(self.p_range.magnitude),
-            "h_range": list(self.h_range.magnitude),
+        # the ranges are interpreted in the default units at load time, so
+        # they have to be exported in exactly those units independent of
+        # which defaults were active when the range was assigned
+        data = {
+            "m_range": list(
+                self.m_range.m_as(self.units.default["mass_flow"])
+            ),
+            "p_range": list(
+                self.p_range.m_as(self.units.default["pressure"])
+            ),
             "units": self.units._serialize()
         }
+        if self.h_range is not None:
+            data["h_range"] = list(
+                self.h_range.m_as(self.units.default["enthalpy"])
+            )
+        return data
 
     def _set_defaults(self):
         """Set default network properties."""
@@ -185,9 +237,11 @@ class Network:
         self.comps = pd.DataFrame(columns=list(dtypes.keys())).astype(dtypes)
         # user defined function dictionary for fast access
         self.user_defined_eq = {}
+        self.user_defined_var = {}
         self.subsystems = {}
         # results and specification dictionary
-        self.results = {}
+        self._results = {}
+        self._results_stale = False
 
         # in case of a design calculation after an offdesign calculation
         self.redesign = False
@@ -195,6 +249,8 @@ class Network:
         self.checked = False
         self.design_path = None
         self.iterinfo = True
+        self._problem = None
+        self._presolve_pending = False
         self.units = Units()
 
         msg = 'Default unit specifications:\n'
@@ -208,72 +264,10 @@ class Network:
         # generic value range
         self.m_range_SI = [-1e12, 1e12]
         self.p_range_SI = [2e2, 300e5]
-        self.h_range_SI = [1e3, 7e6]
+        self.h_range = None
 
         self.m_range = self.m_range_SI
         self.p_range = self.p_range_SI
-        self.h_range = self.h_range_SI
-
-    def set_attr(self, **kwargs):
-        r"""
-        Set, resets or unsets attributes of a network.
-
-        Parameters
-        ----------
-        iterinfo : boolean
-            Print convergence progress to console.
-
-        h_range : list
-            List with minimum and maximum values for enthalpy value range.
-
-        m_range : list
-            List with minimum and maximum values for mass flow value range.
-
-        p_range : list
-            List with minimum and maximum values for pressure value range.
-        """
-        if kwargs:
-            msg = (
-                "The set_attr method of Network is deprecated and will be "
-                "removed in the next major release. Please explicitly call "
-                "the respective set methods for specification of value "
-                "ranges, units or iterinfo."
-            )
-        self.units = kwargs.get('units', self.units)
-        for key in kwargs:
-            if "_unit" in key:
-                msg = (
-                    f"Passing '{key}' to Network.set_attr is no longer "
-                    "supported. Use Network.units.set_defaults() instead."
-                )
-                raise TypeError(msg)
-
-        for prop in ['m', 'p', 'h']:
-            key = f"{prop}_range"
-            if key in kwargs:
-                msg = (
-                    "Setting variable ranges through the Network.set_attr "
-                    f"is deprecated. Please use Network.set_{key} in the "
-                    "future."
-                )
-                warnings.warn(msg, FutureWarning)
-                logger.warning(msg)
-                if key == "m_range":
-                    self.m_range = kwargs[key]
-                elif key == "p_range":
-                    self.p_range = kwargs[key]
-                else:
-                    self.h_range = kwargs[key]
-
-        self.iterinfo = kwargs.get('iterinfo', self.iterinfo)
-        if "iterinfo" in kwargs:
-            msg = (
-                "Setting iterinfo through the Network.set_attr is deprecated. "
-                "Please directly specify Network.iterinfo=True/False in the "
-                "future."
-            )
-            warnings.warn(msg, FutureWarning)
-            logger.warning(msg)
 
     def _set_iterinfo(self, value):
         if not isinstance(value, bool):
@@ -305,7 +299,7 @@ class Network:
         quantity = "mass_flow"
         unit = self.units.default[quantity]
         self._m_range = self.units.ureg.Quantity(np.array(value), unit)
-        self.m_range_SI = self.m_range.to(SI_UNITS[quantity]).magnitude
+        self.m_range_SI = self.m_range.m_as(SI_UNITS[quantity])
 
     def _get_m_range(self):
         return self._m_range
@@ -315,17 +309,21 @@ class Network:
         quantity = "pressure"
         unit = self.units.default[quantity]
         self._p_range = self.units.ureg.Quantity(np.array(value), unit)
-        self.p_range_SI = self.p_range.to(SI_UNITS[quantity]).magnitude
+        self.p_range_SI = self.p_range.m_as(SI_UNITS[quantity])
 
     def _get_p_range(self):
         return self._p_range
 
     def _set_h_range(self, value):
+        if value is None:
+            self._h_range = None
+            self.h_range_SI = None
+            return
         self._check_range_dtype(value, "enthalpy")
         quantity = "enthalpy"
         unit = self.units.default[quantity]
         self._h_range = self.units.ureg.Quantity(np.array(value), unit)
-        self.h_range_SI = self.h_range.to(SI_UNITS[quantity]).magnitude
+        self.h_range_SI = self.h_range.m_as(SI_UNITS[quantity])
 
     def _get_h_range(self):
         return self._h_range
@@ -347,33 +345,6 @@ class Network:
     p_range = property(_get_p_range, _set_p_range)
     h_range = property(_get_h_range, _set_h_range)
 
-    def get_attr(self, key):
-        r"""
-        Get the value of a network attribute.
-
-        Parameters
-        ----------
-        key : str
-            The attribute you want to retrieve.
-
-        Returns
-        -------
-        out :
-            Specified attribute.
-        """
-        msg = (
-            "The Network.get_attr method is deprecated and will be removed "
-            "in the next major release."
-        )
-        warnings.warn(msg, FutureWarning)
-        logger.warning(msg)
-
-        if key in self.__dict__:
-            return self.__dict__[key]
-        else:
-            msg = f"Network has no attribute '{key}'."
-            logger.error(msg)
-            raise KeyError(msg)
 
     def add_subsystems(self, *args):
         r"""
@@ -381,11 +352,18 @@ class Network:
 
         Parameters
         ----------
-        c : tespy.components.subsystem.Subsystem
-            The subsystem to be added to the network, subsystem objects si
-            :code:`network.add_subsystems(s1, s2, s3, ...)`.
+        *args : tespy.components.subsystem.Subsystem
+            The subsystems to add, :code:`add_subsystems(s1, s2, ...)`. The
+            nested subsystems are added with them.
         """
         for subsystem in args:
+            if subsystem.parent is not None:
+                msg = (
+                    f"The subsystem {subsystem.path} is part of another "
+                    "subsystem, add the top level subsystem to the network."
+                )
+                logger.error(msg)
+                raise ValueError(msg)
             if subsystem.label in self.subsystems:
                 msg = (
                     'There is already a subsystem with the label '
@@ -394,26 +372,47 @@ class Network:
                 logger.error(msg)
                 raise ValueError(msg)
 
+            for sub in subsystem._walk():
+                _claim_ownership(sub, self)
             self.subsystems[subsystem.label] = subsystem
 
-            for c in subsystem.conns.values():
-                self.add_conns(c)
+            for sub in subsystem._walk():
+                for c in sub.conns.values():
+                    self.add_conns(c)
 
-    def del_subsystems(self, *args):
+    def del_subsystems(self, *args, with_boundary=True):
         r"""
         Delete one or more subsystems from the network.
 
+        The connections inside of the subsystems and the connections attached
+        to them from outside are removed.
+
         Parameters
         ----------
-        c : tespy.components.subsystem.Subsystem
-            The subsystem to be deleted from the network, subsystem objects si
-            :code:`network.del_subsystems(s1, s2, s3, ...)`.
+        *args : tespy.components.subsystem.Subsystem
+            The subsystems to delete, :code:`del_subsystems(s1, s2, ...)`.
+
+        with_boundary : boolean
+            Also remove the connections attached to the subsystems from
+            outside, default: :code:`True`. Without them the network is not
+            valid until they are removed or the subsystem is added again.
         """
         for subsystem in args:
-            if subsystem.label in self.subsystems:
-                for c in subsystem.conns.values():
-                    self.del_conns(c)
+            if self.subsystems.get(subsystem.label) is subsystem:
+                members = set(subsystem.get_components(recursive=True))
+                inner = [
+                    c for c in self.conns["object"]
+                    if c.source in members and c.target in members
+                ]
+                boundary = subsystem.boundary_connections
+                # released first, so the deleted subsystem keeps its members
+                # and can be added again
+                for sub in subsystem._walk():
+                    _network_ownership.pop(sub, None)
                 del self.subsystems[subsystem.label]
+                self.del_conns(*inner)
+                if with_boundary:
+                    self.del_conns(*boundary)
 
     def get_subsystem(self, label):
         r"""
@@ -422,19 +421,259 @@ class Network:
         Parameters
         ----------
         label : str
-            Label of the Subsystem object.
+            Label of a top level subsystem or path of a nested one, e.g.
+            :code:`"plant/drive"`.
 
         Returns
         -------
         tespy.components.subsystem.Subsystem
-            Subsystem objectt with specified label, None if no Subsystem of
-            the network has this label.
+            Subsystem object with specified label.
         """
+        top, _, rest = label.partition(PATH_SEPARATOR)
         try:
-            return self.subsystems[label]
+            subsystem = self.subsystems[top]
+            return subsystem.get_subsystem(rest) if rest else subsystem
         except KeyError:
-            logger.warning(f"Subsystem with label {label} not found.")
+            msg = f"Subsystem with label {label} not found."
+            logger.error(msg)
+            raise KeyError(msg)
+
+    def group(self, label, *members, parent=None):
+        r"""
+        Group components and subsystems of the network into a subsystem.
+
+        The members keep their labels and the network does not change, the
+        group only adds a level to the structure of the network. Connections
+        through the border of the group stay single connections, the group has
+        no interface components. Use
+        :py:meth:`~tespy.components.subsystem.Subsystem.add_port` to make the
+        group connectable by port name.
+
+        Parameters
+        ----------
+        label : str
+            Label of the group, unique on its level.
+
+        *members : tespy.components.component.Component, tespy.components.subsystem.Subsystem
+            Components and subsystems on the level of :code:`parent`.
+
+        parent : tespy.components.subsystem.Subsystem
+            Group to create the new group in, default: :code:`None` for the
+            network level.
+
+        Returns
+        -------
+        tespy.components.subsystem.Subsystem
+            The group.
+
+        Example
+        -------
+        >>> from tespy.components import Pipe, Sink, Source
+        >>> from tespy.connections import Connection
+        >>> from tespy.networks import Network
+        >>> nw = Network()
+        >>> so = Source("source")
+        >>> pipe1 = Pipe("pipe 1")
+        >>> pipe2 = Pipe("pipe 2")
+        >>> si = Sink("sink")
+        >>> nw.add_conns(
+        ...     Connection(so, "out1", pipe1, "in1", label="1"),
+        ...     Connection(pipe1, "out1", pipe2, "in1", label="2"),
+        ...     Connection(pipe2, "out1", si, "in1", label="3"),
+        ... )
+        >>> line = nw.group("line", pipe1, pipe2)
+        >>> nw.subsystem_of(pipe1).path
+        'line'
+        >>> [c.label for c in line.get_connections()]
+        ['2']
+        >>> sorted(c.label for c in line.boundary_connections)
+        ['1', '3']
+        >>> pipe1.label
+        'pipe 1'
+        """
+        if parent is not None and (
+                parent._network() is not self or not parent.is_group):
+            msg = (
+                "The parent of a group must be a group of the same network."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        siblings = self.subsystems if parent is None else parent.subsystems
+        if label in siblings:
+            msg = f"There is already a subsystem with the label {label}."
+            logger.error(msg)
+            raise ValueError(msg)
+
+        level = parent.path if parent is not None else "the network level"
+        components = [m for m in members if not isinstance(m, Subsystem)]
+        subsystems = [m for m in members if isinstance(m, Subsystem)]
+        for comp in components:
+            if (
+                    comp.label not in self.comps.index
+                    or self.comps.loc[comp.label, "object"] is not comp):
+                msg = f"The component {comp.label} is not part of the network."
+            elif self.subsystem_of(comp) is not parent:
+                msg = (
+                    f"The component {comp.label} is not on {level}, group its "
+                    "subsystem instead."
+                )
+            else:
+                continue
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        for sub in subsystems:
+            if siblings.get(sub.label) is not sub:
+                msg = f"The subsystem {sub.label} is not on {level}."
+                logger.error(msg)
+                raise hlp.TESPyNetworkError(msg)
+
+        group = Subsystem._create_group(label)
+        group.parent = parent
+        _claim_ownership(group, self)
+        siblings[label] = group
+        # a group adds no prefix, so its members keep their local labels
+        for comp in components:
+            local = comp.label if parent is None else _local_key(parent.comps, comp)
+            if parent is not None:
+                del parent.comps[local]
+            group.comps[local] = comp
+            _subsystem_membership[comp] = weakref.ref(group)
+        for sub in subsystems:
+            del siblings[sub.label]
+            group.subsystems[sub.label] = sub
+            sub.parent = group
+
+        members = set(group.get_components(recursive=True))
+        for conn in self.conns["object"]:
+            if (
+                    conn.source in members and conn.target in members
+                    and self.subsystem_of(conn) is group):
+                local = conn.label
+                if parent is not None:
+                    local = _local_key(parent.conns, conn, conn.label)
+                    parent.conns.pop(local, None)
+                group.conns[local] = conn
+        self._update_subsystem_column()
+        return group
+
+    def ungroup(self, group):
+        r"""
+        Remove a group created with :py:meth:`group`.
+
+        The members of the group move to the level of the group, their labels
+        and the network stay the same.
+
+        Parameters
+        ----------
+        group : tespy.components.subsystem.Subsystem
+            The group to remove.
+        """
+        if group._network() is not self or not group.is_group:
+            msg = "Only groups of this network can be ungrouped."
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        parent = group.parent
+        siblings = self.subsystems if parent is None else parent.subsystems
+        clashes = [label for label in group.subsystems if label in siblings]
+        if clashes:
+            msg = (
+                f"The subsystems {', '.join(clashes)} of the group "
+                f"{group.path} have the same label as a subsystem on the level "
+                "of the group."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+
+        del siblings[group.label]
+        _network_ownership.pop(group, None)
+        for local, comp in group.comps.items():
+            if parent is None:
+                _subsystem_membership.pop(comp, None)
+            else:
+                parent.comps[local] = comp
+                _subsystem_membership[comp] = weakref.ref(parent)
+        for label, sub in group.subsystems.items():
+            siblings[label] = sub
+            sub.parent = parent
+        if parent is not None:
+            parent.conns.update(group.conns)
+        group.parent = None
+        group.comps = {}
+        group.conns = {}
+        group.subsystems = {}
+        group.ports = {}
+        self._update_subsystem_column()
+
+    def _update_subsystem_column(self):
+        connection_types = set(self.conns["conn_type"])
+        for key, frame in self._results.items():
+            objects = self.conns if key in connection_types else self.comps
+            frame["subsystem"] = [
+                self._subsystem_path(objects.loc[label, "object"])
+                for label in frame.index
+            ]
+
+    def get_results(self, subsystem=None, recursive=True):
+        r"""
+        Get the results, optionally restricted to the objects of a subsystem.
+
+        Parameters
+        ----------
+        subsystem : tespy.components.subsystem.Subsystem
+            Subsystem to restrict the results to, default: :code:`None` for
+            all results.
+
+        recursive : boolean
+            Include the objects of the nested subsystems, default:
+            :code:`True`.
+
+        Returns
+        -------
+        dict
+            One :code:`pandas.DataFrame` per connection and component class
+            name, like :py:attr:`results`. The column :code:`subsystem` holds
+            the path of the innermost subsystem of every object.
+        """
+        if subsystem is None:
+            return {key: frame.copy() for key, frame in self.results.items()}
+        components = {c.label for c in subsystem.get_components(recursive)}
+        connections = {c.label for c in subsystem.get_connections(recursive)}
+        connection_types = set(self.conns["conn_type"])
+        results = {}
+        for key, frame in self.results.items():
+            labels = connections if key in connection_types else components
+            results[key] = frame.loc[[c for c in frame.index if c in labels]]
+        return results
+
+    def _subsystem_path(self, obj):
+        sub = self.subsystem_of(obj)
+        return sub.path if sub is not None else ""
+
+    def subsystem_of(self, obj):
+        r"""
+        Get the innermost subsystem a component or connection belongs to.
+
+        A connection belongs to the deepest subsystem that contains the
+        components at both of its ends.
+
+        Parameters
+        ----------
+        obj : tespy.components.component.Component, tespy.connections.connection.ConnectionBase
+            The component or connection.
+
+        Returns
+        -------
+        tespy.components.subsystem.Subsystem
+            The subsystem, :code:`None` if the object is on the network level.
+        """
+        if isinstance(obj, ConnectionBase):
+            return _innermost_common(
+                self.subsystem_of(obj.source), self.subsystem_of(obj.target)
+            )
+        owner = _owner(obj)
+        if owner is None or owner._network() is not self:
             return None
+        return owner
 
     def get_conn(self, label):
         r"""
@@ -448,19 +687,14 @@ class Network:
         Returns
         -------
         c : tespy.connections.connection.Connection
-            Connection object with specified label, None if no Connection of
-            the network has this label.
+            Connection object with specified label.
         """
         try:
             return self.conns.loc[label, 'object']
         except KeyError:
-            warnings.warn(
-                f"Connection with label {label} not found. Returning None is "
-                "deprecated and will raise a KeyError in a future version.",
-                FutureWarning,
-                stacklevel=2,
-            )
-            return None
+            msg = f"Connection with label {label} not found."
+            logger.error(msg)
+            raise KeyError(msg)
 
     def get_comp(self, label):
         r"""
@@ -474,19 +708,14 @@ class Network:
         Returns
         -------
         c : tespy.components.component.Component
-            Component object with specified label, None if no Component of
-            the network has this label.
+            Component object with specified label.
         """
         try:
             return self.comps.loc[label, 'object']
         except KeyError:
-            warnings.warn(
-                f"Component with label {label} not found. Returning None is "
-                "deprecated and will raise a KeyError in a future version.",
-                FutureWarning,
-                stacklevel=2,
-            )
-            return None
+            msg = f"Component with label {label} not found."
+            logger.error(msg)
+            raise KeyError(msg)
 
     def add_conns(self, *args):
         r"""
@@ -494,9 +723,8 @@ class Network:
 
         Parameters
         ----------
-        c : tespy.connections.connection.Connection
-            The connection to be added to the network, connections objects ci
-            :code:`add_conns(c1, c2, c3, ...)`.
+        *args : tespy.connections.connection.ConnectionBase
+            The connections to add, :code:`add_conns(c1, c2, ...)`.
         """
         for c in args:
             if not isinstance(c, ConnectionBase):
@@ -514,6 +742,8 @@ class Network:
                 )
                 logger.error(msg)
                 raise ValueError(msg)
+
+            _claim_ownership(c, self)
 
             c.good_starting_values = False
 
@@ -537,17 +767,24 @@ class Network:
 
         Parameters
         ----------
-        c : tespy.connections.connection.Connection
-            The connection to be removed from the network, connections objects
-            ci :code:`del_conns(c1, c2, c3, ...)`.
+        *args : tespy.connections.connection.ConnectionBase
+            The connections to remove, :code:`del_conns(c1, c2, ...)`.
         """
         comps = list({cp for c in args for cp in [c.source, c.target]})
+        subsystems = [
+            s for sub in self.subsystems.values() for s in sub._walk()
+        ]
         for c in args:
-            self.conns.drop(c.label, inplace=True)
-            if c.__class__.__name__ in self.results:
-                self.results[c.__class__.__name__].drop(
-                    c.label, inplace=True, errors="ignore"
-                )
+            for sub in subsystems:
+                local = _local_key(sub.conns, c)
+                if local is not None:
+                    del sub.conns[local]
+            self.conns = self.conns.drop(c.label)
+            _network_ownership.pop(c, None)
+            if c.__class__.__name__ in self._results:
+                self._results[c.__class__.__name__] = self._results[
+                    c.__class__.__name__
+                ].drop(c.label, errors="ignore")
             msg = f'Deleted connection {c.label} from network.'
             logger.debug(msg)
 
@@ -586,6 +823,8 @@ class Network:
                     )
                     raise hlp.TESPyNetworkError(msg)
 
+            _claim_ownership(comp, self)
+
             comp_type = comp.__class__.__name__
             self.comps.loc[comp.label, 'comp_type'] = comp_type
             self.comps.loc[comp.label, 'object'] = comp
@@ -609,24 +848,33 @@ class Network:
                 comp not in self.conns["source"].values and
                 comp not in self.conns["target"].values
             ):
-                self.comps.drop(comp.label, inplace=True)
+                owner = self.subsystem_of(comp)
+                if owner is not None:
+                    del owner.comps[_local_key(owner.comps, comp)]
+                    _subsystem_membership.pop(comp, None)
+                    for sub in owner._get_subsystems_path():
+                        sub.ports = {
+                            key: port for key, port in sub.ports.items()
+                            if port[0] is not comp
+                        }
+                self.comps = self.comps.drop(comp.label)
+                _network_ownership.pop(comp, None)
                 comp_type = comp.__class__.__name__
-                if comp_type in self.results:
-                    self.results[comp_type].drop(
-                        comp.label, inplace=True, errors="ignore"
+                if comp_type in self._results:
+                    self._results[comp_type] = self._results[comp_type].drop(
+                        comp.label, errors="ignore"
                     )
                 msg = f"Deleted component {comp.label} from network."
                 logger.debug(msg)
 
     def add_ude(self, *args):
         r"""
-        Add a user defined function to the network.
+        Add one or more user defined equations to the network.
 
         Parameters
         ----------
-        c : tespy.tools.helpers.UserDefinedEquation
-            The objects to be added to the network, UserDefinedEquation objects
-            ci :code:`add_ude(c1, c2, c3, ...)`.
+        *args : tespy.tools.helpers.UserDefinedEquation
+            The equations to add, :code:`add_ude(ude1, ude2, ...)`.
         """
         for c in args:
             if not isinstance(c, hlp.UserDefinedEquation):
@@ -646,22 +894,24 @@ class Network:
                 logger.error(msg)
                 raise ValueError(msg)
 
+            _claim_ownership(c, self)
+
             self.user_defined_eq[c.label] = c
             msg = f"Added UserDefinedEquation {c.label} to network."
             logger.debug(msg)
 
     def del_ude(self, *args):
         """
-        Remove a user defined function from the network.
+        Remove one or more user defined equations from the network.
 
         Parameters
         ----------
-        c : tespy.tools.helpers.UserDefinedEquation
-            The objects to be deleted from the network,
-            UserDefinedEquation objects ci :code:`del_ude(c1, c2, c3, ...)`.
+        *args : tespy.tools.helpers.UserDefinedEquation
+            The equations to remove, :code:`del_ude(ude1, ude2, ...)`.
         """
         for c in args:
             del self.user_defined_eq[c.label]
+            _network_ownership.pop(c, None)
             msg = f"Deleted UserDefinedEquation {c.label} from network."
             logger.debug(msg)
 
@@ -677,27 +927,97 @@ class Network:
         Returns
         -------
         c : tespy.tools.helpers.UserDefinedEquation
-            UserDefinedEquation object with specified label, None if no
-            UserDefinedEquation of the network has this label.
+            UserDefinedEquation object with specified label.
         """
         try:
             return self.user_defined_eq[label]
         except KeyError:
-            warnings.warn(
-                f"UserDefinedEquation with label {label} not found. Returning "
-                "None is deprecated and will raise a KeyError in a future version.",
-                FutureWarning,
-                stacklevel=2,
-            )
-            return None
+            msg = f"UserDefinedEquation with label {label} not found."
+            logger.error(msg)
+            raise KeyError(msg)
+
+    def add_udv(self, *args):
+        r"""
+        Add one or more user defined variables to the network.
+
+        Parameters
+        ----------
+        *args : tespy.tools.helpers.UserDefinedVariable
+            The variables to add, :code:`add_udv(udv1, udv2, ...)`.
+        """
+        for c in args:
+            if not isinstance(c, hlp.UserDefinedVariable):
+                msg = (
+                    'Must provide tespy.tools.helpers.UserDefinedVariable '
+                    'objects as parameters.'
+                )
+                logger.error(msg)
+                raise TypeError(msg)
+
+            elif c.label in self.user_defined_var:
+                msg = (
+                    'There is already a UserDefinedVariable with the label '
+                    f'{c.label} . The UserDefinedVariable labels must be '
+                    'unique within a network'
+                )
+                logger.error(msg)
+                raise ValueError(msg)
+
+            _claim_ownership(c, self)
+
+            self.user_defined_var[c.label] = c
+            msg = f"Added UserDefinedVariable {c.label} to network."
+            logger.debug(msg)
+
+    def del_udv(self, *args):
+        """
+        Remove one or more user defined variables from the network.
+
+        Parameters
+        ----------
+        *args : tespy.tools.helpers.UserDefinedVariable
+            The variables to remove, :code:`del_udv(udv1, udv2, ...)`.
+        """
+        for c in args:
+            del self.user_defined_var[c.label]
+            _network_ownership.pop(c, None)
+            msg = f"Deleted UserDefinedVariable {c.label} from network."
+            logger.debug(msg)
+
+    def get_udv(self, label):
+        r"""
+        Get UserDefinedVariable via label.
+
+        Parameters
+        ----------
+        label : str
+            Label of the UserDefinedVariable object.
+
+        Returns
+        -------
+        c : tespy.tools.helpers.UserDefinedVariable
+            UserDefinedVariable object with specified label.
+        """
+        return self.user_defined_var[label]
 
     def assert_convergence(self):
         """Check convergence status of a simulation."""
-        msg = 'Calculation did not converge!'
-        assert self.converged, msg
+        if not self.converged:
+            raise AssertionError("Calculation did not converge!")
 
     @property
     def converged(self):
+        """Solution found in the last solve call.
+
+        Returns
+        -------
+        bool
+            :code:`True` if :code:`status` is 0 (converged) or 1 (converged,
+            but some results violate physical limits). The other values are
+            2 (no convergence), 3 (linear dependency in the jacobian), 11
+            and 12 (too few or too many specifications), 20 (paused at a
+            failed block) and 99 (calculation crashed).
+        """
         if hasattr(self, "status"):
             return self.status == 0 or self.status == 1
         else:
@@ -706,6 +1026,21 @@ class Network:
                 "call of the solve method"
             )
             raise AttributeError(msg)
+
+    @property
+    def problem(self):
+        """Solver :code:`Problem` instance of the most recent solve call.
+
+        Holds the variable space, equation lookups and the state of the
+        newton algorithm (residual vector, jacobian, increment).
+        """
+        if self._problem is None:
+            msg = (
+                "The network does not hold a problem instance yet. It is "
+                "created with the first call of the solve method."
+            )
+            raise hlp.TESPyNetworkError(msg)
+        return self._problem
 
     def check_topology(self):
         r"""Check if components are connected properly within the network."""
@@ -768,83 +1103,77 @@ class Network:
             logger.error(msg)
             raise hlp.TESPyNetworkError(msg)
 
-    def _init_connection_result_datastructure(self):
-
-        for conn_type in self.conns["conn_type"].unique():
-            if conn_type in self.results:
-                del self.results[conn_type]
-
-        for conn in self.conns["object"]:
-            conn_type = conn.__class__.__name__
-            # this will move somewhere else!
-            # set up results dataframe for connections
-            # this should be done based on the connections
-            if conn_type not in self.results:
-                cols = conn._get_result_cols(set(self.all_fluids))
-                self.results[conn_type] = pd.DataFrame(columns=cols, dtype='float64')
-
     def _init_components(self):
         r"""Set up necessary component information."""
-        for comp in self.comps["object"]:
-            source_mask = self.conns["source"] == comp
-            target_mask = self.conns["target"] == comp
+        # port ids are unique per component, see _check_connections
+        inlets = {comp: {} for comp in self.comps["object"]}
+        outlets = {comp: {} for comp in self.comps["object"]}
+        for conn in self.conns["object"]:
+            outlets[conn.source][conn.source_id] = conn
+            inlets[conn.target][conn.target_id] = conn
 
+        for comp in self.comps["object"]:
             comp.inl, comp.outl = self._resolve_comp_conn_domain(
-                source_mask, target_mask, comp.inlets(), comp.outlets()
+                inlets[comp], outlets[comp], comp.inlets(), comp.outlets()
             )
             comp.power_inl, comp.power_outl = self._resolve_comp_conn_domain(
-                source_mask, target_mask,
+                inlets[comp], outlets[comp],
                 comp.powerinlets(), comp.poweroutlets(), "PowerConnection"
             )
-            comp.num_power_i = len(comp.powerinlets())
-            comp.num_power_o = len(comp.poweroutlets())
-
             comp.heat_inl, comp.heat_outl = self._resolve_comp_conn_domain(
-                source_mask, target_mask,
+                inlets[comp], outlets[comp],
                 comp.heatinlets(), comp.heatoutlets(), "HeatConnection"
             )
-            comp.num_heat_i = len(comp.heatinlets())
-            comp.num_heat_o = len(comp.heatoutlets())
 
-            # set up results and specification dataframes
-            comp_type = comp.__class__.__name__
-            if comp_type not in self.results:
-                cols = [
-                    c for col, data in comp.parameters.items()
-                    if isinstance(data, dc_cp)
-                    for c in [col, f"{col}_unit"]
-                ]
-                self.results[comp_type] = pd.DataFrame(
-                    columns=cols, dtype='float64'
-                )
-
+    @staticmethod
     def _resolve_comp_conn_domain(
-        self, source_mask, target_mask, inlet_ids, outlet_ids, conn_type=None
+        inlets, outlets, inlet_ids, outlet_ids, conn_type=None
     ):
         """Return :code:`(inl, outl)` connection lists for one domain.
 
         Parameters
         ----------
-        source_mask, target_mask : boolean Series
-            Rows in :code:`self.conns` where the component is source / target.
+        inlets, outlets : dict
+            Connections attached to the component's inlet / outlet ports,
+            keyed by port ID.
         inlet_ids, outlet_ids : list[str]
             Port IDs returned by the component's :code:`*inlets()` / :code:`*outlets()`.
         conn_type : str, optional
-            If given, further restrict to rows whose :code:`conn_type` column
-            matches this class name (e.g. :code:`"PowerConnection"`).
+            If given, further restrict to connections of this class name
+            (e.g. :code:`"PowerConnection"`).
         """
-        if conn_type is not None:
-            type_mask = self.conns["conn_type"] == conn_type
-            src = self.conns[source_mask & self.conns["source_id"].isin(outlet_ids) & type_mask]
-            tgt = self.conns[target_mask & self.conns["target_id"].isin(inlet_ids) & type_mask]
-        else:
-            src = self.conns[source_mask & self.conns["source_id"].isin(outlet_ids)]
-            tgt = self.conns[target_mask & self.conns["target_id"].isin(inlet_ids)]
+        def resolve(conns, port_ids):
+            return [
+                conns[port] for port in port_ids
+                if port in conns and (
+                    conn_type is None
+                    or conns[port].__class__.__name__ == conn_type
+                )
+            ]
 
-        return (
-            self.conns.loc[tgt["target_id"].sort_values().index, "object"].tolist(),
-            self.conns.loc[src["source_id"].sort_values().index, "object"].tolist(),
-        )
+        return resolve(inlets, inlet_ids), resolve(outlets, outlet_ids)
+
+    def _ensure_result_frames(self):
+        """Create empty results DataFrames for types not holding results."""
+        for conn in self.conns["object"]:
+            conn_type = conn.__class__.__name__
+            if conn_type not in self._results:
+                cols = conn._get_result_cols(set(self.all_fluids))
+                self._results[conn_type] = pd.DataFrame(
+                    columns=cols, dtype="float64"
+                ).assign(subsystem=pd.Series(dtype=str))
+
+        for comp in self.comps["object"]:
+            comp_type = comp.__class__.__name__
+            if comp_type not in self._results:
+                cols = [
+                    c for col, data in comp.parameters.items()
+                    if isinstance(data, ComponentParameter)
+                    for c in [col, f"{col}_unit"]
+                ]
+                self._results[comp_type] = pd.DataFrame(
+                    columns=cols, dtype="float64"
+                ).assign(subsystem=pd.Series(dtype=str))
 
     def _check_components(self):
         for comp in self.comps['object']:
@@ -865,12 +1194,7 @@ class Network:
         - Set component and connection design point properties.
         - Switch from design/offdesign parameter specification.
         """
-        # keep track of the number of component and connection equations
-        # as well as number of component variables
-        self.num_comp_eq = 0
-        self.num_conn_eq = 0
-        self.variable_counter = 0
-        self.variables_dict = {}
+        self._problem = Problem(self)
 
         # in multiprocessing copies are made of all connections
         # the mass flow branches and fluid branches hold references to
@@ -883,22 +1207,24 @@ class Network:
         # checking whether a network holds a massflow branch with some
         # connections and compare that with the connection object actually
         # present in the network
-        for k, v in self.fluid_wrapper_branches.items():
-            if self.conns.loc[v["connections"][0].label, "object"] != v["connections"][0]:
+        for branch_data in self.fluid_wrapper_branches.values():
+            first = branch_data["connections"][0]
+            if self.conns.loc[first.label, "object"] != first:
                 self._create_fluid_wrapper_branches()
-            continue
+                break
 
         self._propagate_fluid_wrappers()
-        self._init_connection_result_datastructure()
+        # the fluid composition may have changed, the frames are rebuilt
+        # lazily on access of the results
+        for conn_type in self.conns["conn_type"].unique():
+            self._results.pop(conn_type, None)
 
         self._prepare_solve_mode()
         # this method will distribute units and set SI values from given values
         # and units
         self._transform_user_input_to_SI()
-        self._create_structure_matrix()
 
-        self._presolve()
-        self._prepare_for_solver()
+        self._problem.build()
 
         # generic fluid property initialisation
         self._set_starting_values()
@@ -910,7 +1236,7 @@ class Network:
 
         connections_in_wrapper_branches = []
         self.all_fluids = []
-        for branch_data in self.fluid_wrapper_branches.values():
+        for branch_name, branch_data in self.fluid_wrapper_branches.items():
             all_connections = [c for c in branch_data["connections"]]
 
             any_fluids_set = []
@@ -919,18 +1245,37 @@ class Network:
             wrapper_kwargs = {}
             any_fluids = []
 
+            mixing_rules = [
+                c.mixing_rule for c in all_connections
+                if c.mixing_rule is not None
+            ]
+            mixing_rule = list(set(mixing_rules))
+            if len(mixing_rule) > 1:
+                msg = (
+                    "You have provided more than one mixing rule in the "
+                    "branches including the following connections: "
+                    f"{', '.join([c.label for c in all_connections])}"
+                )
+                raise hlp.TESPyNetworkError(msg)
+            elif len(mixing_rule) == 0:
+                mixing_rule = "ideal-cond"
+            else:
+                mixing_rule = mixing_rules[0]
+
+            # the mixing rule can complete the fluid information of a
+            # connection, e.g. the components of a working pair
+            for c in all_connections:
+                c.mixing_rule = mixing_rule
+
             all_components = [c for c in branch_data["components"]]
             for cp in all_components:
                 any_fluids += cp._add_missing_fluids(all_connections)
 
             any_fluids0 = []
-            mixing_rules = []
             for c in all_connections:
                 any_fluids_set += list(c.fluid.is_set)
                 any_fluids += list(c.fluid.val.keys())
                 any_fluids0 += list(c.fluid.val0.keys())
-                if c.mixing_rule is not None:
-                    mixing_rules += [c.mixing_rule]
 
             for c in all_connections:
                 for f in set(any_fluids):
@@ -949,19 +1294,6 @@ class Network:
                             raise ValueError("")
                         wrapper_kwargs[f] = c.fluid.wrapper_kwargs[f]
 
-            mixing_rule = list(set(mixing_rules))
-            if len(mixing_rule) > 1:
-                msg = (
-                    "You have provided more than one mixing rule in the "
-                    "branches including the following connections: "
-                    f"{', '.join([c.label for c in all_connections])}"
-                )
-                raise hlp.TESPyNetworkError(msg)
-            elif len(mixing_rule) == 0:
-                mixing_rule = "ideal-cond"
-            else:
-                mixing_rule = mixing_rules[0]
-
             if not any_fluids_set:
                 msg = "You are missing fluid specifications."
 
@@ -977,7 +1309,6 @@ class Network:
                 raise hlp.TESPyNetworkError(msg)
 
             for c in all_connections:
-                c.mixing_rule = mixing_rule
                 c._potential_fluids = potential_fluids
                 if num_potential_fluids == 1:
                     f = list(potential_fluids)[0]
@@ -999,11 +1330,18 @@ class Network:
 
                 c._create_fluid_wrapper()
 
+            msg = (
+                f"Fluid domain {branch_name} ({len(all_connections)} "
+                "connections): potential fluids "
+                f"[{', '.join(sorted(potential_fluids))}], mixing rule "
+                f"{mixing_rule}."
+            )
+            logger.debug(msg)
+
             connections_in_wrapper_branches += all_connections
 
-        mask = self.conns["conn_type"] == "Connection"
         missing_wrappers = (
-            set(self.conns.loc[mask, "object"].tolist())
+            {c for c in self.conns["object"] if c._has_fluid_vector}
             - set(connections_in_wrapper_branches)
         )
         if len(missing_wrappers) > 0:
@@ -1037,478 +1375,10 @@ class Network:
             # reset any preceding offdesign calculation
             self._prepare_design()
 
-    def _presolve_fluid_vectors(self):
-
-        # right now, this ignores potential factors and offsets between the
-        # fluids.
-        # On top of that, branches of constant fluid composition are not
-        # caught, if they only consist of a single connection!
-        for linear_dependents in self._variable_dependencies:
-            reference = linear_dependents["reference"]
-
-            if self._variable_lookup[reference]["property"] != "fluid":
-                continue
-
-            all_connections = [
-                self._variable_lookup[var]["object"]
-                for var in linear_dependents["variables"]
-            ]
-            reference_container = self._reference_container_lookup[reference]
-            reference_conn = all_connections[0]
-
-            fluid_specs = [f for c in all_connections for f in c.fluid.is_set]
-            fluid0 = {
-                f: value for c in all_connections
-                for f, value in c.fluid.val0.items()
-            }
-            if len(fluid_specs) == 0:
-
-                if len(reference_conn._potential_fluids) > 1:
-                    reference_container.is_var = {
-                        f for f in reference_conn._potential_fluids
-                    }
-                    reference_container.val = {
-                        f: 1 / len(reference_container.is_var)
-                        for f in reference_container.is_var
-                    }
-                    # load up specification of starting values if any are
-                    # available
-                    reference_container.val.update(fluid0)
-                else:
-                    reference_container.val[
-                        list(reference_conn._potential_fluids)[0]
-                    ] = 1
-
-            elif len(fluid_specs) != len(set(fluid_specs)):
-                msg = (
-                    "The mass fraction of a single fluid has been been "
-                    "specified more than once in the following linear branch "
-                    "of connections: "
-                    f"{', '.join([c.label for c in all_connections])}."
-                )
-                raise hlp.TESPyNetworkError(msg)
-            else:
-                fixed_fractions = {
-                    f: c.fluid._val[f]
-                    for c in all_connections
-                    for f in fluid_specs
-                    if f in c.fluid._is_set
-                }
-                mass_fraction_sum = sum(fixed_fractions.values())
-                if mass_fraction_sum > 1 + ERR:
-                    msg = (
-                        "The mass fraction of fluids within a linear branch "
-                        "of connections cannot exceed 1: "
-                        f"{', '.join([c.label for c in all_connections])}."
-                    )
-                    raise ValueError(msg)
-                elif mass_fraction_sum < 1 - ERR:
-                    # set the fluids with specified mass fraction
-                    # remaining fluids are variable, create wrappers for them
-                    all_fluids = reference_conn._potential_fluids
-                    num_remaining_fluids = len(all_fluids) - len(fixed_fractions)
-                    if num_remaining_fluids == 1:
-                        missing_fluid = list(
-                            set(all_fluids) - set(fixed_fractions.keys())
-                        )[0]
-                        fixed_fractions[missing_fluid] = 1 - mass_fraction_sum
-                        variable = set()
-                    else:
-                        missing_fluids = (
-                            set(all_fluids) - set(fixed_fractions.keys())
-                        )
-                        variable = {f for f in missing_fluids}
-
-                else:
-                    # fluid mass fraction is 100 %, all other fluids are 0 %
-                    all_fluids = reference_container.val.keys()
-                    remaining_fluids = (
-                        reference_container.val.keys() - fixed_fractions.keys()
-                    )
-                    for f in remaining_fluids:
-                        fixed_fractions[f] = 0
-
-                    variable = set()
-
-                reference_container.val.update(fixed_fractions)
-                reference_container.is_set = {f for f in fixed_fractions}
-                reference_container.is_var = variable
-                # this seems to be a problem in some cases, e.g. the basic
-                # gas turbine tutorial
-                num_var = len(variable)
-                for f in variable:
-                    reference_container.val[f] = (1 - mass_fraction_sum) / num_var
-                    if f in fluid0:
-                        reference_container.val[f] = fluid0[f]
-
-            for fluid in reference_container.is_var:
-                reference_container._J_col[fluid] = self.variable_counter
-                self.variables_dict[self.variable_counter] = {
-                    "obj": reference_container,
-                    "variable": "fluid",
-                    "fluid": fluid,
-                    "_represents": linear_dependents["variables"]
-                }
-                self.variable_counter += 1
-
-    def _create_structure_matrix(self):
-        self._structure_matrix = {}
-        self._rhs = {}
-        self._variable_lookup = {}
-        self._object_to_variable_lookup = {}
-        self._equation_set_lookup = {}
-        self._presolved_equations = []
-        self._reference_container_lookup = {}
-        self._equation_lookup = {}
-        self._equation_obj_lookup = {}
-        self._incidence_matrix = {}
-
-        num_vars = self._prepare_variables()
-
-        self._reassign_ude_objects()
-
-        sum_eq = 0
-        sum_eq = self._preprocess_network_parts(self.conns["object"], sum_eq)
-        sum_eq = self._preprocess_network_parts(self.comps["object"], sum_eq)
-        sum_eq = self._preprocess_network_parts(self.user_defined_eq.values(), sum_eq)
-
-        _linear_dependencies = self._find_linear_dependent_variables(
-            self._structure_matrix, self._rhs
-        )
-        _linear_dependent_variables = [
-            var for linear_dependents in _linear_dependencies
-            for var in linear_dependents["variables"]
-        ]
-        _missing_variables = [
-            {
-                "variables": [var],
-                "reference": var,
-                "factors": {var: 1.0},
-                "offsets": {var: 0.0},
-                "equation_indices": {}
-            }
-            for var in set(range(num_vars)) - set(_linear_dependent_variables)
-        ]
-        self._variable_dependencies = _missing_variables + _linear_dependencies
-
-        for linear_dependents in self._variable_dependencies:
-            reference_variable = self._variable_lookup[
-                linear_dependents["reference"]
-            ]
-            reference = reference_variable["object"].get_attr(
-                reference_variable["property"]
-            )
-            d = reference.d
-            if hasattr(reference, "min_val"):
-                min_val = reference.min_val
-                max_val = reference.max_val
-            else:
-                min_val = None
-                max_val = None
-
-            if reference_variable["property"] != "fluid":
-                DataContainer = dc_scavar
-                reference_container = DataContainer(
-                    _is_var=True,
-                    _d=d,
-                    min_val=min_val,
-                    max_val=max_val,
-                )
-            else:
-                DataContainer = dc_vecvar
-                reference_container = DataContainer(
-                    _d=d
-                )
-
-            self._reference_container_lookup[
-                linear_dependents['reference']
-            ] = reference_container
-
-            for variable in linear_dependents["variables"]:
-                variable_data = self._variable_lookup[variable]
-                if variable_data["property"] != reference_variable["property"]:
-                    msg = (
-                        "There is a direct linear dependency between two "
-                        "variables of different properties. This is unexpected "
-                        "and might not work as intended: "
-                        f"{reference_variable['object'].label}: "
-                        f"{reference_variable['property']} and "
-                        f"{variable_data['object'].label}: "
-                        f"{variable_data['property']}."
-                    )
-                    logger.warning(msg)
-
-                container = variable_data["object"].get_attr(variable_data["property"])
-                container._reference_container = reference_container
-                container._factor = linear_dependents["factors"][variable]
-                container._offset = linear_dependents["offsets"][variable]
-
-        # impose set values in the reference containers
-        for conn in self.conns["object"]:
-            for prop, container in conn.get_variables().items():
-                if conn.get_attr(prop).is_set:
-                    conn.get_attr(prop).set_reference_val_SI(conn.get_attr(prop)._val_SI)
-
-        # collect all presolved equations
-        self._presolved_equations = [
-            indices
-            for dependents in self._variable_dependencies
-            for indices in dependents["equation_indices"].values()
-        ]
-
-    def _prepare_variables(self):
-        num_vars = 0
-        for conn in self.conns["object"]:
-            for prop, container in conn.get_variables().items():
-                # flag potential variables
-                container._potential_var = not container.is_set
-                container.sm_col = num_vars
-                num_vars += 1
-
-                self._variable_lookup[container.sm_col] = {
-                    "object": conn, "property": prop
-                }
-                if conn not in self._object_to_variable_lookup:
-                    self._object_to_variable_lookup[conn] = {}
-                self._object_to_variable_lookup[conn].update(
-                    {prop: container.sm_col}
-                )
-
-            if hasattr(conn, "fluid"):
-                # fluid is handled separately
-                container = conn.fluid
-                container.sm_col = num_vars
-                num_vars += 1
-                self._variable_lookup[container.sm_col] = {
-                    "object": conn, "property": "fluid"
-                }
-                if conn not in self._object_to_variable_lookup:
-                    self._object_to_variable_lookup[conn] = {}
-                self._object_to_variable_lookup[conn].update(
-                    {"fluid": container.sm_col}
-                )
-
-        for comp in self.comps["object"]:
-            for prop, container in comp.get_variables().items():
-                container.sm_col = num_vars
-                num_vars += 1
-
-                self._variable_lookup[container.sm_col] = {
-                    "object": comp, "property": prop
-                }
-                if comp not in self._object_to_variable_lookup:
-                    self._object_to_variable_lookup[comp] = {}
-                self._object_to_variable_lookup[comp].update(
-                    {prop: container.sm_col}
-                )
-        return num_vars
-
-    def _reassign_ude_objects(self):
-        for ude in self.user_defined_eq.values():
-            ude.conns = [self.get_conn(c.label) for c in ude.conns]
-            ude.comps = [self.get_comp(c.label) for c in ude.comps]
-
-    def _preprocess_network_parts(self, parts, eq_counter):
-
-        for obj in parts:
-            obj._preprocess(eq_counter)
-            self._structure_matrix.update(obj._structure_matrix)
-            self._rhs.update(obj._rhs)
-            eq_map = {
-                eq_num: (obj.label, eq_name)
-                for eq_num, eq_name in obj._equation_set_lookup.items()
-            }
-            self._equation_set_lookup.update(eq_map)
-            eq_counter += obj.num_eq
-
-        return eq_counter
-
-    def _find_linear_dependent_variables(self, sparse_matrix, rhs):
-        if len(sparse_matrix) == 0:
-            return []
-
-        adjacency_list, eq_idx, edges_with_factors, rhs_offsets = (
-            self._build_graph(sparse_matrix, rhs)
-        )
-        # Detect cycles (to check for circular dependencies)
-        cycle = self._find_cycles_in_graph(
-            {k: [x[0] for x in v] for k, v in adjacency_list.items()}
-        )
-        if cycle is not None:
-            self._raise_error_if_cycle(cycle, edges_with_factors, eq_idx)
-
-        # Find connected components and compute factors/offsets
-        visited = set()
-        variables_factors_offsets = []
-
-        def dfs_component(node, current_factor, current_offset):
-            """DFS to calculate factors and offsets relative to the reference
-            variable."""
-            stack = [(node, current_factor, current_offset)]
-            factors = {node: current_factor}
-            offsets = {node: current_offset}
-            equation_indices = {}
-
-            while stack:
-                curr_node, curr_factor, curr_offset = stack.pop()
-                visited.add(curr_node)
-
-                for neighbor, edge_factor in adjacency_list.get(curr_node, []):
-                    if neighbor not in factors:  # Process unvisited neighbor
-                        # Calculate edge offset
-                        idx_f = neighbor, curr_node
-                        idx_b = curr_node, neighbor
-                        edge_offset = (
-                            rhs_offsets.get(idx_b, 0.0)
-                            or -rhs_offsets.get(idx_f, 0.0)
-                        )
-                        # Determine which equation to use
-                        if idx_f in rhs_offsets:
-                            equation_indices[idx_f] = eq_idx[idx_f]
-                        else:
-                            equation_indices[idx_b] = eq_idx[idx_b]
-
-                        # Compute new factor and offset
-                        new_factor = curr_factor * edge_factor
-                        new_offset = curr_offset * edge_factor + edge_offset
-
-                        # Store and continue traversal
-                        factors[neighbor] = new_factor
-                        offsets[neighbor] = new_offset
-                        stack.append((neighbor, new_factor, new_offset))
-
-            return factors, offsets, equation_indices
-
-        # Process each connected component
-        for node in adjacency_list:
-            if node not in visited:
-                reference = node
-                factors, offsets, equation_indices = dfs_component(
-                    reference, 1.0, 0.0
-                )
-
-                variables_factors_offsets.append({
-                    'variables': list(factors.keys()),
-                    'reference': reference,
-                    'factors': factors,
-                    'offsets': offsets,
-                    'equation_indices': equation_indices
-                })
-
-        return variables_factors_offsets
-
-    def _build_graph(self, sparse_matrix, rhs):
-        edges_with_factors = []
-        rhs_offsets = {}
-        eq_idx = {}
-        # The equation indices keep track of which equations to eliminate
-        # Extract edges and offsets from rows with two non-zero entries
-        rows = {k[0] for k in sparse_matrix}
-        # sorting needs to be applied to always have same orientation on edges
-        # otherwise duplicate edges are not found if one is just in reverse
-        rows_with_cols = {
-            row: sorted([k[1] for k in sparse_matrix if k[0] == row])
-            for row in rows
-        }
-        for row, cols in rows_with_cols.items():
-            if len(cols) == 2:
-                non_zero_values = (
-                    sparse_matrix[(row, cols[0])], sparse_matrix[(row, cols[1])]
-                )
-                col1, col2 = cols
-                val1, val2 = non_zero_values
-                factor = -val1 / val2
-                offset = rhs[row] / val2
-                edges_with_factors.append((col1, col2, factor))
-                rhs_offsets[(col1, col2)] = offset
-                if (col1, col2) in eq_idx:
-                    variables = self._get_variables_before_presolve_by_number([col1, col2])
-                    equations = self._get_equation_sets_by_eq_set_number(
-                        [eq_idx[(col1, col2)], row]
-                    )
-                    var_str = ", ".join(f"{lbl} ({prop})" for lbl, prop in variables)
-                    eq_str = ", ".join(f"{lbl}.{eq}" for lbl, eq in equations)
-                    msg = (
-                        "Two variables are directly linked by two equations. "
-                        "This overdetermines the problem.\n"
-                        f"  Variables:  {var_str}\n"
-                        f"  Equations:  {eq_str}"
-                    )
-                    raise hlp.TESPyNetworkError(msg)
-
-                eq_idx[(col1, col2)] = row
-
-        # Build adjacency list for the graph
-        adjacency_list = {}
-        for col1, col2, factor in edges_with_factors:
-            if col1 not in adjacency_list:
-                adjacency_list[col1] = []
-            if col2 not in adjacency_list:
-                adjacency_list[col2] = []
-
-            # Add edge with factor and reverse edge with reciprocal value
-            adjacency_list[col1].append((col2, factor))
-            adjacency_list[col2].append((col1, 1 / factor))
-
-        return adjacency_list, eq_idx, edges_with_factors, rhs_offsets
-
-    def _find_cycles_in_graph(self, graph):
-        visited = set()
-        parent = {}
-
-        def dfs(node, prev):
-            visited.add(node)
-            for neighbor in graph.get(node, []):
-                if neighbor not in visited:
-                    parent[neighbor] = node
-                    result = dfs(neighbor, node)
-                    if result:
-                        return result
-                elif neighbor != prev:
-                    # Cycle found, reconstruct it
-                    cycle = [neighbor, node]
-                    while cycle[-1] != neighbor:
-                        cycle.append(parent[cycle[-1]])
-                    cycle.reverse()
-                    return cycle
-            return None
-
-        for node in graph:
-            if node not in visited:
-                parent[node] = None
-                cycle = dfs(node, None)
-                if cycle:
-                    return set(cycle)
-
-        return None
-
-    def _raise_error_if_cycle(self, cycle, edges_with_factors, eq_idx):
-        edge_list = [
-            e[:2] for e in edges_with_factors
-            if e[0] in cycle or e[1] in cycle
-        ]
-        cycling_eqs = [v for k, v in eq_idx.items() if k in edge_list]
-        variable_names = self._get_variables_before_presolve_by_number(cycle)
-        equations = self._get_equation_sets_by_eq_set_number(cycling_eqs)
-        var_str = ", ".join(f"{lbl} ({prop})" for lbl, prop in variable_names)
-        eq_str = ", ".join(f"{lbl}.{eq}" for lbl, eq in equations)
-        msg = (
-            "A circular dependency has been detected. This overdetermines the problem.\n"
-            f"  Variables:  {var_str}\n"
-            f"  Equations:  {eq_str}"
-        )
-        raise hlp.TESPyNetworkError(msg)
-
     def _create_fluid_wrapper_branches(self):
 
         self.fluid_wrapper_branches = {}
-        mask = self.comps["object"].apply(
-            lambda x:
-            isinstance(x, Source)
-            or isinstance(x, CycleCloser)
-            or isinstance(x, WaterElectrolyzer)
-            or isinstance(x, FuelCell)
-        )
+        mask = self.comps["object"].apply(lambda x: x._is_wrapper_branch_source)
         start_components = self.comps["object"].loc[mask]
 
         for start in start_components:
@@ -1536,143 +1406,6 @@ class Network:
 
         self.fluid_wrapper_branches = merged
 
-    def _presolve(self):
-        # handle the fluid vector variables
-        self._presolve_fluid_vectors()
-        # set up the actual list of equations for connections, components,
-
-        for c in self.conns['object']:
-            self._presolved_equations += c._presolve()
-
-        self._presolve_linear_dependents()
-
-        # iteratively check presolvable fluid properties
-        # and distribute presolved variables to all linear dependents
-        # until the number of variables does not change anymore
-        number_variables = sum([
-            variable.is_var
-            for conn in self.conns['object']
-            for variable in conn.get_variables().values()
-        ])
-        while True:
-            for c in self.conns['object']:
-                self._presolved_equations += c._presolve()
-            self._presolve_linear_dependents()
-            reduced_variables = [
-                variable.is_var
-                for conn in self.conns['object']
-                for variable in conn.get_variables().values()
-            ]
-            reduced_variables = sum(reduced_variables)
-            if reduced_variables == number_variables:
-                break
-
-            number_variables = reduced_variables
-
-    def _prepare_for_solver(self):
-        for variable in self._variable_dependencies:
-            reference = self._variable_lookup[variable["reference"]]
-            represents = variable["variables"]
-            if reference["property"] != "fluid":
-                self._assign_variable_space(reference, represents)
-
-        eq_counter = 0
-
-        _eq_counter = self._prepare_network_parts(self.comps["object"], eq_counter)
-        self.num_comp_eq = _eq_counter - eq_counter
-        eq_counter = _eq_counter
-
-        _eq_counter = self._prepare_network_parts(self.conns["object"], eq_counter)
-        self.num_conn_eq = _eq_counter - eq_counter
-        eq_counter = _eq_counter
-
-        _eq_counter = self._prepare_network_parts(self.user_defined_eq.values(), eq_counter)
-        self.num_ude_eq = _eq_counter - eq_counter
-        eq_counter = _eq_counter
-
-    def _prepare_network_parts(self, parts, eq_counter):
-        for obj in parts:
-            eq_counter = obj._prepare_for_solver(self._presolved_equations, eq_counter)
-            eq_map = {
-                eq_num: (obj.label, eq_name)
-                for eq_num, eq_name in obj._equation_lookup.items()
-            }
-            self._equation_lookup.update(eq_map)
-            self._equation_obj_lookup.update(
-                {eq_num: obj for eq_num in obj._equation_lookup}
-            )
-
-            dependents_map = {
-                eq_num: [dependent.J_col for dependent in dependents]
-                for eq_num, dependents in obj._equation_scalar_dependents_lookup.items()
-            }
-            self._incidence_matrix.update(dependents_map)
-
-            dependents_map = {
-                eq_num: [
-                    dependent.J_col[key]
-                    for dependent, keys in dependents.items()
-                    for key in keys
-                ]
-                for eq_num, dependents in obj._equation_vector_dependents_lookup.items()
-            }
-            for eq_num, dependents in dependents_map.items():
-                if eq_num in self._incidence_matrix:
-                    self._incidence_matrix[eq_num] += dependents
-
-                else:
-                    self._incidence_matrix[eq_num] = dependents
-
-        return eq_counter
-
-    def _presolve_linear_dependents(self):
-        for linear_dependents in self._variable_dependencies:
-            reference = linear_dependents["reference"]
-
-            if self._variable_lookup[reference]["property"] == "fluid":
-                continue
-
-            all_containers = [
-                self._variable_lookup[var]["object"].get_attr(
-                    self._variable_lookup[var]["property"]
-                ) for var in linear_dependents["variables"]
-            ]
-
-            number_specifications = sum(
-                [not c._potential_var for c in all_containers]
-            )
-            if number_specifications > 1:
-                variables_properties = [
-                    f"{self._variable_lookup[var]['object'].label} "
-                    f"({self._variable_lookup[var]['property']})"
-                    for var in linear_dependents["variables"]
-                ]
-                var_str = ", ".join(variables_properties)
-                msg = (
-                    "You specified more than one variable within a set of "
-                    "linearly dependent variables.\n"
-                    f"  Variables:  {var_str}"
-                )
-                raise hlp.TESPyNetworkError(msg)
-            elif number_specifications == 1:
-                reference_data = self._variable_lookup[reference]
-                reference_container = reference_data["object"].get_attr(
-                    reference_data["property"]
-                )._reference_container
-                reference_container.is_var = False
-
-    def _assign_variable_space(self, reference, represents):
-        container = reference["object"].get_attr(reference["property"])._reference_container
-        if container.is_var:
-            container.J_col = self.variable_counter
-            self.variables_dict[self.variable_counter] = {
-                "obj": container,
-                "variable": reference["property"],
-                "fluid": None,
-                "_represents": represents
-            }
-            self.variable_counter += 1
-
     def _transform_user_input_to_SI(self):
         """Specification of SI values for user set values."""
         # fluid property values
@@ -1687,24 +1420,20 @@ class Network:
 
                 param = c.get_attr(key)
                 if param.is_set:
-                    if "ref" in key:
-                        unit = self.units.default[param.quantity]
-                        param.ref.delta_SI = self.units.ureg.Quantity(
-                            param.ref.delta,
-                            unit
-                        ).to(SI_UNITS[param.quantity]).magnitude
-                    else:
-                        param.set_SI_from_val(self.units)
-        msg = (
-            "Updated fluid property SI values and fluid mass fraction for user "
-            "specified connection parameters."
-        )
-        logger.debug(msg)
+                    param.set_SI_from_val(self.units)
+                reference = getattr(param, "reference", None)
+                if reference is not None and reference.is_set:
+                    reference.set_SI_from_val(self.units)
 
         for cp in self.comps["object"]:
             for param, value in cp.parameters.items():
-                if isinstance(value, dc_prop) and value.is_set:
-                    value.set_SI_from_val(self.units)
+                if isinstance(value, (ScalarParameter, ArrayParameter)):
+                    if value.is_set:
+                        value.set_SI_from_val(self.units)
+                elif isinstance(value, CharacteristicData):
+                    value._bind_units(self.units, f"{cp.label}: {param}")
+
+        self.units._conversions_applied = True
 
     def _prepare_design(self):
         r"""
@@ -1717,7 +1446,6 @@ class Network:
         unset, the offdesign values set.
         """
         # connections
-        self._conn_variables = []
         for c in self.conns['object']:
             # read design point information of connections with
             # local_offdesign activated from their respective design path
@@ -1739,7 +1467,9 @@ class Network:
                 for var in c.offdesign:
                     c.get_attr(var).is_set = True
 
-                entries = self._load_network_state(path)[c.__class__.__name__]
+                entries = self._load_network_state(path).get(
+                    c.__class__.__name__, {}
+                )
                 # write data to connections
                 self._write_design_state_to_connection(c, entries)
 
@@ -1798,22 +1528,34 @@ class Network:
                     cp.get_attr(var).is_set = False
 
                 # set offdesign parameters
-                switched = False
-                msg = 'Set component attributes '
-
+                set_values = []
+                activated = []
                 for var in cp.offdesign:
                     # set variables provided in .offdesign attribute
                     data = cp.get_attr(var)
                     data.is_set = True
 
                     # take nominal values from design point
-                    if isinstance(data, dc_cp):
-                        cp.get_attr(var).val = cp.get_attr(var).design
-                        switched = True
-                        msg += var + ", "
+                    if isinstance(data, ComponentParameter):
+                        data.val_SI = data.design
+                        data.set_val_from_SI(self.units)
+                        set_values.append(var)
+                    else:
+                        activated.append(var)
 
-                if switched:
-                    msg = f"{msg[:-2]} to design value at component {cp.label}."
+                if cp.design or cp.offdesign:
+                    parts = [f"unset [{', '.join(cp.design)}]"]
+                    if set_values:
+                        parts.append(
+                            f"set [{', '.join(set_values)}] to design point "
+                            "values"
+                        )
+                    if activated:
+                        parts.append(f"activated [{', '.join(activated)}]")
+                    msg = (
+                        f"Switched component {cp.label} to local offdesign: "
+                        f"{', '.join(parts)}."
+                    )
                     logger.debug(msg)
 
                 cp.new_design = True
@@ -1827,7 +1569,7 @@ class Network:
                     for var in cp.offdesign:
                         cp.get_attr(var).is_set = False
 
-                cp._set_design_parameters(self.mode, series)
+                cp._set_design_parameters(self.mode, series, self.units)
 
     def _prepare_offdesign(self):
         r"""
@@ -1851,15 +1593,15 @@ class Network:
         :code:`cp.offdesign` will be set instead. This does also affect
         referenced values!
         """
-        self._conn_variables = []
         for c in self.conns['object']:
             if not c.local_design:
                 # switch connections to offdesign mode
                 for var in c.design:
                     param = c.get_attr(var)
                     param.is_set = False
-                    if f"{var}_ref" in c.property_data:
-                        c.get_attr(f"{var}_ref").is_set = False
+                    reference = getattr(param, "reference", None)
+                    if reference is not None:
+                        reference.is_set = False
 
                 for var in c.offdesign:
                     param = c.get_attr(var)
@@ -1867,10 +1609,15 @@ class Network:
                     param.val_SI = param.design
                     param.set_val_from_SI(self.units)
 
-                c.new_design = False
+                if c.design or c.offdesign:
+                    msg = (
+                        f"Switched connection {c.label} to offdesign: unset "
+                        f"[{', '.join(c.design)}], set "
+                        f"[{', '.join(c.offdesign)}] to design point values."
+                    )
+                    logger.debug(msg)
 
-        msg = 'Switched connections from design to offdesign.'
-        logger.debug(msg)
+                c.new_design = False
 
         for cp in self.comps['object']:
             if not cp.local_design:
@@ -1878,29 +1625,37 @@ class Network:
                 for var in cp.design:
                     cp.get_attr(var).is_set = False
 
-                switched = False
-                msg = 'Set component attributes '
-
+                set_values = []
+                activated = []
                 for var in cp.offdesign:
                     # set variables provided in .offdesign attribute
                     data = cp.get_attr(var)
                     data.is_set = True
 
                     # take nominal values from design point
-                    if isinstance(data, dc_cp):
+                    if isinstance(data, ComponentParameter):
                         data.val_SI = data.design
                         data.set_val_from_SI(self.units)
-                        switched = True
-                        msg += var + ', '
+                        set_values.append(var)
+                    else:
+                        activated.append(var)
 
-                if switched:
-                    msg = f"{msg[:-2]} to design value at component {cp.label}."
+                if cp.design or cp.offdesign:
+                    parts = [f"unset [{', '.join(cp.design)}]"]
+                    if set_values:
+                        parts.append(
+                            f"set [{', '.join(set_values)}] to design point "
+                            "values"
+                        )
+                    if activated:
+                        parts.append(f"activated [{', '.join(activated)}]")
+                    msg = (
+                        f"Switched component {cp.label} to offdesign: "
+                        f"{', '.join(parts)}."
+                    )
                     logger.debug(msg)
 
                 cp.new_design = False
-
-        msg = 'Switched components from design to offdesign.'
-        logger.debug(msg)
 
     def _load_offdesign_state(self):
         r"""
@@ -1920,7 +1675,7 @@ class Network:
         state = self._load_network_state(self.design_path)
         # iter through all components of this type and set data
         for _, row in df_comps.iterrows():
-            entries = state[row["comp_type"]]
+            entries = state.get(row["comp_type"], {})
             comp = row["object"]
             path = comp.design_path
             # in offdesign mode any individually specified design_path is used
@@ -1928,7 +1683,7 @@ class Network:
             # local_offdesign
             if path is not None:
                 _individual_design = self._load_network_state(path)
-                data = _individual_design[row["comp_type"]]
+                data = _individual_design.get(row["comp_type"], {})
                 label = self._find_isolated_comp_label(comp, data)
                 self._write_design_state_to_component(comp, data, label)
                 # write adjacent connections design state from individual
@@ -1956,22 +1711,16 @@ class Network:
                 # write data to components
                 self._write_design_state_to_component(comp, entries, comp.label)
 
-        msg = 'Done reading design point information for components.'
-        logger.debug(msg)
-
         # iter through connections
         for c in self.conns['object']:
             conn_type = c.__class__.__name__
-            entries = state[conn_type]
+            entries = state.get(conn_type, {})
             # read data of connections with individual design_path
             path = c.design_path
             if path is not None:
-                entries = self._load_network_state(path)[conn_type]
+                entries = self._load_network_state(path).get(conn_type, {})
 
             self._write_design_state_to_connection(c, entries)
-
-        msg = 'Done reading design point information for connections.'
-        logger.debug(msg)
 
     def _find_isolated_comp_label(self, comp, comp_entries):
         """
@@ -1988,7 +1737,13 @@ class Network:
             return comp.label
         elif len(comp_entries) == 1:
             return next(iter(comp_entries))
-        return None
+        msg = (
+            f"Could not unambiguously resolve the label for component "
+            f"'{comp.label}' in the isolated design file: "
+            f"{len(comp_entries)} entries of this component type exist "
+            "and none match exactly."
+        )
+        raise hlp.TESPyNetworkError(msg)
 
     def _find_conn_in_isolated_design(self, adj_conn, comp, comp_label, conn_entries):
         """
@@ -2073,7 +1828,7 @@ class Network:
             logger.debug(msg)
             return
         # write component design data
-        c._set_design_parameters(self.mode, entries[label])
+        c._set_design_parameters(self.mode, entries[label], self.units)
 
     def _write_design_state_to_connection(self, c, entries):
         r"""
@@ -2095,7 +1850,7 @@ class Network:
                 "components have been relabeled for your offdesign "
                 "calculation."
             )
-            logger.exception(msg)
+            logger.error(msg)
             raise hlp.TESPyNetworkError(msg)
 
         c._set_design_params(entries[c.label], self.units)
@@ -2116,10 +1871,11 @@ class Network:
             # no matches in the connections of the network and the design files
             msg = f"Could not find connection {c.label} in init path file."
             logger.debug(msg)
-            return
+            return False
 
         c._set_starting_values(entries[c.label], self.units)
         c.good_starting_values = True
+        return True
 
     def _set_starting_values(self):
         """
@@ -2137,11 +1893,69 @@ class Network:
         # improved starting values for referenced connections,
         # specified vapour content values, temperature values as well as
         # subccooling/overheating and state specification
+        num_init_path = 0
+        num_previous = 0
+        num_generic = 0
         for c in self.conns['object']:
-            if self.init_path is not None:
-                self._write_starting_values_to_connection(c, state[c.__class__.__name__])
+            if self.init_path is not None and self._write_starting_values_to_connection(
+                    c, state.get(c.__class__.__name__, {})
+                ):
+                num_init_path += 1
+            elif c.good_starting_values:
+                num_previous += 1
+            else:
+                num_generic += 1
 
-            c._guess_starting_values(self.units)
+        # known values - specifications, presolved values and user provided
+        # starting values - propagate through the approximate affine
+        # relations of the components. Pressures and mass flows propagate
+        # first, so the component anchors and the temperature and quality
+        # based enthalpy precalculation compute from propagated pressures.
+        # Their results then act as additional sources of the enthalpy
+        # propagation, which fills the gaps between them.
+        seeded = []
+        for c in self.conns["object"]:
+            seeded += c._seed_starting_values(self.units)
+
+        covered = self._problem.propagate_starting_values(seeded, ("m", "p"))
+        num_propagated = len(covered)
+        covered |= set(seeded)
+
+        # the reconciled temperatures carry known levels across heat
+        # exchangers into coupled circuits: two phase positions receive
+        # their saturation pressure, declared single phase positions their
+        # enthalpy at the reconciled temperature
+        seeded_set = set(seeded)
+        temperature_field = self._problem.starting_temperature_field()
+        h_sources = []
+        for c in self.conns["object"]:
+            h_sources += c._apply_temperature_field(
+                temperature_field, covered, seeded_set
+            )
+
+        for c in self.conns["object"]:
+            h_sources += c._guess_starting_values(self.units, covered)
+
+        assigned = self._problem.propagate_starting_values(
+            seeded + h_sources, ("h",)
+        )
+        num_propagated += len(assigned)
+        covered |= assigned
+
+        seeded = set(seeded)
+        for c in self.conns["object"]:
+            c._finalize_starting_values(self.units, covered, seeded, self)
+
+        # with the property field complete, the flow determining equations
+        # are linear in the mass and energy flow variables and solve their
+        # levels and branch ratios exactly with respect to the field
+        num_propagated += self._problem.presolve_flow_variables(seeded)
+
+        # only after the flow presolve: an exactly zero enthalpy difference
+        # self-guards its energy balance rows there, while a small one would
+        # imply arbitrarily large mass flows
+        for cp in self.comps["object"]:
+            num_propagated += cp._separate_flat_enthalpy_starts(seeded)
 
         # here reference values can be updated, e.g. a reference temperature
         # if the starting value of the reference connection is not yet updated
@@ -2160,7 +1974,17 @@ class Network:
                 variable.set_SI_from_val(self.units)
                 variable.set_reference_val_SI(variable._val_SI)
 
-        msg = 'Generic fluid property specification complete.'
+        for udv in self.user_defined_var.values():
+            for key, variable in udv.get_variables().items():
+                # user defined variables are SI only, the local container
+                # always holds a value
+                variable.set_reference_val_SI(variable._val_SI)
+
+        msg = (
+            f"Starting values: {num_init_path} connections from init_path, "
+            f"{num_previous} from a previous solution, {num_generic} generic, "
+            f"{num_propagated} variables assigned by propagation."
+        )
         logger.debug(msg)
 
 
@@ -2189,27 +2013,84 @@ class Network:
                         "%s"
                     )
                     logger.debug(msg, str(json_path))
-                    pass
             if data is None:
                 with open(json_path, "r") as f:
                     data = json.load(f)
+        _check_meta(data, "state")
 
         def _row(d):
             return {col: np.nan if val is None else val for col, val in d.items()}
 
         state = {}
-        if any(k in data["Connection"] for k in ("Connection", "PowerConnection", "HeatConnection")):
-            for key, value in data["Connection"].items():
-                state[key] = {str(k): _row(v) for k, v in value.items()}
-        # TODO: deprecate
-        # this is for compatibility of older savestates
-        else:
-            state["Connection"] = {str(k): _row(v) for k, v in data["Connection"].items()}
+        for key, value in data["Connection"].items():
+            state[key] = {str(k): _row(v) for k, v in value.items()}
 
         for key, value in data["Component"].items():
             state[key] = {str(k): _row(v) for k, v in value.items()}
 
         return state
+
+    def get_structure(self) -> dict:
+        """Get a serializable description of the mathematical structure.
+
+        The result joins with the class level schema of
+        :py:mod:`tespy.tools.schema` through class names, parameter names and
+        quantities and with the network serialization through object labels
+        and port identifiers. The problem has to be prepared, e.g. by solving
+        with :code:`init_only=True`.
+
+        Returns
+        -------
+        dict
+            Dictionary with the keys :code:`variables`, :code:`equations`,
+            :code:`connections` and :code:`components`. Variables carry their
+            state (:code:`specified`, :code:`presolved` or :code:`variable`),
+            their affine relation to the reference variable and the solver
+            column. Equations carry their mathematical kind (:code:`affine`,
+            :code:`linear` or :code:`nonlinear`), their origin
+            (:code:`topology` or :code:`specification`), their state
+            (:code:`consumed` or :code:`active`) and the structural variables
+            they relate.
+        """
+        warnings.warn(
+            "The structure API is not yet stable and may change without "
+            "notice in future releases.",
+            FutureWarning,
+            stacklevel=2,
+        )
+        if self._problem is None or self._problem.structure_graph is None:
+            msg = (
+                "The mathematical structure is only available after "
+                "preprocessing, e.g. by calling "
+                "nw.solve(mode, init_only=True) first."
+            )
+            raise hlp.TESPyNetworkError(msg)
+
+        variables = self._problem.structure_variables()
+        equations = self._problem.structure_equations()
+
+        connections = [
+            {
+                "label": c.label,
+                "source": c.source.label,
+                "source_id": c.source_id,
+                "target": c.target.label,
+                "target_id": c.target_id,
+                "class_name": type(c).__name__,
+            }
+            for c in self.conns["object"]
+        ]
+        components = [
+            {"label": c.label, "class_name": type(c).__name__}
+            for c in self.comps["object"]
+        ]
+
+        return {
+            "variables": variables,
+            "equations": equations,
+            "connections": connections,
+            "components": components,
+        }
 
     def get_linear_dependent_variables(self) -> list:
         """Get a list with sublists containing linear dependent variables
@@ -2219,25 +2100,7 @@ class Network:
         list
             List of lists of linear dependent variables
         """
-        variable_list = []
-        for dependents in self._variable_dependencies:
-            variables = [
-                self._variable_lookup[v] for v in dependents["variables"]
-            ]
-            variable_list += [
-                [(v["object"].label, v["property"]) for v in variables]
-            ]
-        return variable_list
-
-    def _get_equation_sets_by_eq_set_number(self, number_list) -> list:
-        return [self._equation_set_lookup[num] for num in number_list]
-
-    def _get_variables_before_presolve_by_number(self, number_list) -> list:
-        return [
-            (v["object"].label, v["property"])
-            for k, v in self._variable_lookup.items()
-            if k in number_list
-        ]
+        return self.problem.get_linear_dependent_variables()
 
     def get_presolved_equations(self) -> list:
         """Get the list of equations, that has been presolved with their
@@ -2248,10 +2111,7 @@ class Network:
         list
             list of presolved equations
         """
-        return [
-            v for k, v in self._equation_set_lookup.items()
-            if k in self._presolved_equations
-        ]
+        return self.problem.get_presolved_equations()
 
     def print_presolved_equations(self):
         """Print a formatted table of presolved equations."""
@@ -2268,10 +2128,7 @@ class Network:
         list
             list of original variables
         """
-        return [
-            (v["object"].label, v["property"])
-            for v in self._variable_lookup.values()
-        ]
+        return self.problem.get_variables_before_presolve()
 
     def print_variables_before_presolve(self):
         """Print a formatted table of all variables before presolving."""
@@ -2279,6 +2136,18 @@ class Network:
         print(f"Variables before presolving ({len(rows)} total):")
         if rows:
             print(tabulate(rows, headers=["Object", "Property"], tablefmt="simple"))
+
+    def get_presolve_log(self) -> list:
+        """Get the presolve determinations with the original
+        specifications that enabled them.
+
+        Returns
+        -------
+        list
+            List of determination records, see
+            :code:`Problem.get_presolve_log`.
+        """
+        return self.problem.get_presolve_log()
 
     def get_presolved_variables(self) -> list:
         """Get the list of presolved variables with their respective parent
@@ -2289,16 +2158,7 @@ class Network:
         list
             list of presolved variables
         """
-        represented_variables = []
-        for v in self.variables_dict.values():
-            represented_variables += v["_represents"]
-        if len(self.variables_dict) == 0 and len(self._presolved_equations) == 0:
-            return []
-        return [
-            (v["object"].label, v["property"])
-            for key, v in self._variable_lookup.items()
-            if key not in represented_variables
-        ]
+        return self.problem.get_presolved_variables()
 
     def print_presolved_variables(self):
         """Print a formatted table of presolved variables."""
@@ -2316,16 +2176,7 @@ class Network:
         dict
             variable number and property with the list of represented variables
         """
-        return {
-            (key, data["variable"]):
-            [
-                (
-                    self._variable_lookup[v]["object"].label,
-                    self._variable_lookup[v]["property"]
-                ) for v in data["_represents"]
-            ]
-            for key, data in self.variables_dict.items()
-        }
+        return self.problem.get_variables()
 
     def print_variables(self):
         """Print a formatted table of variables after presolving."""
@@ -2342,25 +2193,101 @@ class Network:
         if rows:
             print(tabulate(rows, headers=["#", "Property", "Represents"], tablefmt="simple"))
 
-    def _get_variables_by_number(self, number_list) -> dict:
-        """Get all variables of the presolved problem by variable numbers.
+    def get_variable_values(self, block=None) -> dict:
+        """Get the current values of all variables of the presolved problem.
+
+        Every variable is listed with all of the original variables it
+        represents and their individual SI values, which can differ through
+        the affine relation between linearly dependent variables.
+
+        Parameters
+        ----------
+        block : int
+            Restrict the result to the variables of the block with the
+            given id of the block decomposition, default: :code:`None`
+            (all variables).
 
         Returns
         -------
         dict
-            variable number and property with the list of represented variables
+            Variable number and property with the list of represented
+            variables as tuples of object label, property and SI value.
         """
-        return {
-            (key, data["variable"]):
-            [
-                (
-                    self._variable_lookup[v]["object"].label,
-                    self._variable_lookup[v]["property"]
-                ) for v in data["_represents"]
-            ]
-            for key, data in self.variables_dict.items()
-            if key in number_list
-        }
+        return self.problem.get_variable_values(block=block)
+
+    def print_variable_values(self, block=None):
+        """Print a formatted table of the current variable values.
+
+        Parameters
+        ----------
+        block : int
+            Restrict the table to the variables of the block with this id,
+            default: :code:`None` (all variables).
+        """
+        variables = self.get_variable_values(block=block)
+        if block is not None:
+            print(
+                f"Current variable values of block {block} "
+                f"({len(variables)} total):"
+            )
+        else:
+            print(f"Current variable values ({len(variables)} total):")
+        rows = [
+            (var_idx, var_type, f"{lbl} ({prop})", value)
+            for (var_idx, var_type), represents in variables.items()
+            for lbl, prop, value in represents
+        ]
+        if rows:
+            print(tabulate(
+                rows,
+                headers=["#", "Property", "Represents", "SI value"],
+                tablefmt="simple",
+                floatfmt=".6e",
+            ))
+
+    def set_variable_value(self, label, prop, value):
+        """Set the SI value of a variable of the presolved problem.
+
+        The value can be set through any of the linearly dependent variables
+        a solver variable represents, it propagates to the underlying
+        reference container through the affine relation. For example setting
+        the enthalpy of a connection whose enthalpy is linked to another
+        connection updates both.
+
+        Parameters
+        ----------
+        label : str
+            Label of the connection or component holding the variable.
+
+        prop : str
+            Name of the variable (e.g. :code:`'m'` or :code:`'h'`).
+
+        value : float
+            SI value to impose.
+
+        Raises
+        ------
+        KeyError
+            In case no object with the given label exists or the object does
+            not have a variable of the given name.
+        tespy.tools.helpers.TESPyNetworkError
+            In case the property is not part of the variable space, e.g.
+            because it is specified or has been presolved.
+        """
+        if label in self.conns.index:
+            obj = self.conns.loc[label, "object"]
+        elif label in self.comps.index:
+            obj = self.comps.loc[label, "object"]
+        elif label in self.user_defined_var:
+            obj = self.user_defined_var[label]
+        else:
+            msg = (
+                f"There is no connection, component or user defined variable "
+                f"with label {label}."
+            )
+            raise KeyError(msg)
+
+        self.problem.set_variable_value(obj, prop, value)
 
     def get_equations(self) -> dict:
         """Get the actual equations after presolving the problem
@@ -2372,28 +2299,14 @@ class Network:
             parameter defining the equation. In case one parameter defines
             multiple equations, the same equation is repeated.
         """
-        return self._equation_lookup
-
-    def _format_var_label(self, v_idx):
-        v_data = self.variables_dict[v_idx]
-        v_type = v_data["variable"]
-        if v_type == "fluid" and v_data["fluid"] is not None:
-            return f"{v_data['fluid']}{v_idx}"
-        return f"{v_type}{v_idx}"
-
-    @staticmethod
-    def _format_eq_name(eq_name):
-        if isinstance(eq_name, tuple):
-            name, sub_idx = eq_name
-            return f"{name}{{{sub_idx}}}" if sub_idx > 0 else name
-        return eq_name
+        return self.problem.get_equations()
 
     def print_equations(self):
         """Print a formatted table of equations after presolving."""
         equations = self.get_equations()
         print(f"Equations after presolving ({len(equations)} total):")
         rows = [
-            (eq_num, label, self._format_eq_name(eq_name))
+            (eq_num, label, self._problem.format_eq_name(eq_name))
             for eq_num, (label, eq_name) in sorted(equations.items())
         ]
         if rows:
@@ -2409,25 +2322,23 @@ class Network:
             the variables it depends on as a list
             (variable number, variable type)
         """
-        dependencies = {}
-        for eq_idx, dependents in self._incidence_matrix.items():
-            dependencies.update({
-                self._equation_lookup[eq_idx]:
-                list(self._get_variables_by_number(dependents).keys())
-            })
-        return dependencies
+        return self.problem.get_equations_with_dependents()
 
     def print_equations_with_dependents(self):
         """Print a formatted table of equations and the variables they depend on."""
-        print(f"Equations with dependent variables ({len(self._incidence_matrix)} total):")
+        incidence = self.problem.get_incidence()
+        equations = self.problem.get_equations()
+        variable_order = [key for key, _ in self.problem.get_variables()]
+        print(f"Equations with dependent variables ({len(incidence)} total):")
         rows = []
-        for eq_idx, dependents in sorted(self._incidence_matrix.items()):
-            label, eq_name = self._equation_lookup[eq_idx]
+        for eq_idx, dependents in sorted(incidence.items()):
+            label, eq_name = equations[eq_idx]
+            dep_set = set(dependents)
             dep_str = ", ".join(
-                self._format_var_label(v_idx)
-                for v_idx, _ in self._get_variables_by_number(dependents).keys()
+                self.problem.format_var_label(v_idx)
+                for v_idx in variable_order if v_idx in dep_set
             )
-            rows.append((eq_idx, label, self._format_eq_name(eq_name), dep_str))
+            rows.append((eq_idx, label, self.problem.format_eq_name(eq_name), dep_str))
         if rows:
             print(tabulate(
                 rows,
@@ -2435,61 +2346,399 @@ class Network:
                 tablefmt="simple",
             ))
 
-    def print_incidence_matrix(self):
-        """Print the incidence matrix with equation rows and variable columns."""
-        eq_indices = sorted(self._incidence_matrix.keys())
-        all_var_indices = sorted({
-            v_idx
-            for deps in self._incidence_matrix.values()
-            for v_idx in deps
-        })
+    def print_incidence_matrix(self, block_order=False):
+        """Print the incidence matrix with equation rows and variable columns.
 
-        col_labels = [self._format_var_label(v_idx) for v_idx in all_var_indices]
+        Parameters
+        ----------
+        block_order : boolean
+            Sort the equations and variables in the solve order of the block
+            decomposition, so the block lower triangular form of the problem
+            becomes visible, default: :code:`False`.
+        """
+        incidence = self.problem.get_incidence()
+        equations = self.problem.get_equations()
+        if block_order:
+            decomposition = self.problem.decompose()
+            eq_indices = [
+                eq for block in decomposition.blocks for eq in block.equations
+            ]
+            all_var_indices = [
+                col for block in decomposition.blocks
+                for col in block.variables
+            ]
+            block_of_eq = {
+                eq: block.id
+                for block in decomposition.blocks for eq in block.equations
+            }
+            block_of_var = {
+                col: block.id
+                for block in decomposition.blocks for col in block.variables
+            }
+        else:
+            eq_indices = sorted(incidence.keys())
+            all_var_indices = sorted({
+                v_idx
+                for deps in incidence.values()
+                for v_idx in deps
+            })
+
+        col_labels = [
+            self.problem.format_var_label(v_idx) for v_idx in all_var_indices
+        ]
 
         rows = []
+        previous_block = None
         for eq_idx in eq_indices:
-            label, eq_name = self._equation_lookup[eq_idx]
-            row_label = f"{label}.{self._format_eq_name(eq_name)}"
-            dep_set = set(self._incidence_matrix[eq_idx])
-            rows.append(
-                [row_label] + ["x" if v in dep_set else "-" for v in all_var_indices]
-            )
+            label, eq_name = equations[eq_idx]
+            row_label = f"{label}.{self.problem.format_eq_name(eq_name)}"
+            dep_set = set(incidence[eq_idx])
+            if block_order:
+                # entries within the equation's own block are marked with X,
+                # dependencies on variables of other blocks with x
+                block_id = block_of_eq[eq_idx]
+                entries = [
+                    (
+                        "X" if block_of_var.get(v) == block_id else "x"
+                    ) if v in dep_set else "-"
+                    for v in all_var_indices
+                ]
+                marker = block_id if block_id != previous_block else ""
+                previous_block = block_id
+                rows.append([marker, row_label] + entries)
+            else:
+                rows.append(
+                    [row_label]
+                    + ["x" if v in dep_set else "-" for v in all_var_indices]
+                )
 
         print("Incidence matrix:")
-        print(tabulate(rows, headers=[""] + col_labels, tablefmt="simple"))
+        headers = ["Block", ""] if block_order else [""]
+        print(tabulate(rows, headers=headers + col_labels, tablefmt="simple"))
 
-    def print_residuals(self):
-        """Print a formatted table of equation residuals, sorted by magnitude."""
-        if not hasattr(self, "residual"):
-            print("Residuals are not available before the first solve call.")
-            return
-        rows = []
-        for eq_idx in self.get_sorted_residual_index():
-            label, eq_name = self._equation_lookup[eq_idx]
-            rows.append((eq_idx, label, self._format_eq_name(eq_name), self.residual[eq_idx]))
-        print(f"Residuals per equation ({len(rows)} total, sorted by magnitude):")
+    def get_blocks(self) -> list:
+        """Get the block lower triangular decomposition of the problem.
+
+        Returns
+        -------
+        list
+            One dictionary per block in solve order with the block id, its
+            kind, the ids of the blocks it depends on, the equations as
+            tuples of object label and equation name, the short variable
+            labels and the solve status (:code:`None` before solving).
+        """
+        decomposition = self.problem.decompose()
+        return [
+            {
+                "id": block.id,
+                "kind": block.kind,
+                "prerequisites": decomposition.precedence.get(block.id, []),
+                "equations": list(block.equation_labels),
+                "variables": list(block.variable_labels),
+                "status": block.status,
+            }
+            for block in decomposition.blocks
+        ]
+
+    def print_blocks(self):
+        """Print a formatted table of the block decomposition in solve order."""
+        blocks = self.get_blocks()
+        print(f"Block lower triangular decomposition ({len(blocks)} blocks):")
+        rows = [
+            (
+                block["id"],
+                block["kind"],
+                ", ".join(str(dep) for dep in block["prerequisites"]),
+                ", ".join(
+                    f"{lbl}.{self._problem.format_eq_name(name)}"
+                    for lbl, name in block["equations"]
+                ),
+                ", ".join(block["variables"]),
+            )
+            for block in blocks
+        ]
         if rows:
             print(tabulate(
                 rows,
-                headers=["Eq#", "Object", "Equation", "Residual"],
+                headers=["#", "Kind", "Needs", "Equations", "Variables"],
                 tablefmt="simple",
-                floatfmt=".3e",
             ))
 
-    def _get_equations_by_number(self, number_list) -> dict:
-        """Get the actual equations after presolving the problem by equation
-        number
+    def get_structural_analysis(self) -> list:
+        """Get the over- and under-determined parts of the problem.
+
+        Returns
+        -------
+        list
+            One dictionary per defective part of the maximum matching of
+            the incidence with its kind (:code:`"overdetermined"` or
+            :code:`"underdetermined"`), the equations as tuples of object
+            label and equation name and the short variable labels. An empty
+            list means the problem is structurally sound.
+        """
+        return self.problem.get_structural_analysis()
+
+    def print_structural_analysis(self):
+        """Print the over- and under-determined parts of the problem.
+
+        In an over-determined part more equations compete for the involved
+        variables than the variables can satisfy - one of the underlying
+        specifications must be removed. In an under-determined part the
+        involved equations cannot determine all of the variables - a
+        specification is missing. Prints that the problem is structurally
+        sound in case neither exists.
+        """
+        analysis = self.get_structural_analysis()
+        if not analysis:
+            print("The problem is structurally sound.")
+            return
+        for part in analysis:
+            eq_str = ", ".join(
+                f"{lbl}.{self._problem.format_eq_name(name)}"
+                for lbl, name in part["equations"]
+            )
+            var_str = ", ".join(part["variables"])
+            if part["kind"] == "overdetermined":
+                print(
+                    "Over-determined part - the following equations compete "
+                    "for the involved variables:"
+                )
+                print(f"  Equations: {eq_str}")
+                print(f"  Involved variables: {var_str}")
+            else:
+                print(
+                    "Under-determined part - the following variables cannot "
+                    "be determined by the involved equations:"
+                )
+                print(f"  Variables: {var_str}")
+                print(f"  Involved equations: {eq_str}")
+
+    def get_dependents_check(self) -> dict:
+        """Compare the dependents of the equations with their observed
+        dependence.
+
+        Every variable is perturbed once and the equations whose residual
+        changes are compared with the dependents the solver works with,
+        declared or inferred. The variable space must be loaded, e.g. after
+        :py:meth:`~tespy.networks.network.Network.presolve`, which starts
+        from the previous solution by default. The observation only holds
+        for that state: a dependence vanishing there is not seen.
 
         Returns
         -------
         dict
-            Lookup with equation number as index and tuple of label and
-            parameter defining the equation. In case one parameter defines
-            multiple equations, the same equation is repeated.
+            :code:`"missing"`: equations depending on variables that are not
+            part of their dependents, the block order can be wrong.
+            :code:`"unused_inferred"`: equations with an inferred dependence
+            on the composition that is not observed. :code:`"unused_declared"`:
+            equations with declared dependents that are not observed. Each
+            maps the equation, as tuple of object label and equation name,
+            to the short variable labels. :code:`"not_probed"` lists the
+            variables whose perturbation raised an error in an equation
+            evaluation.
         """
-        return {
-            k: v for k, v in self._equation_lookup.items() if k in number_list
+        if self._problem is None or not (
+                self._presolve_pending or self._problem.paused):
+            msg = (
+                "The dependents can only be checked with the variable space "
+                "loaded. Call Network.presolve first."
+            )
+            raise hlp.TESPyNetworkError(msg)
+        return check_dependents(self._problem)
+
+    def print_dependents_check(self, unused=False):
+        """Print the comparison of the dependents of the equations with their
+        observed dependence, see
+        :py:meth:`~tespy.networks.network.Network.get_dependents_check`.
+
+        Parameters
+        ----------
+        unused : bool
+            Also list the equations with dependents that are not observed.
+            Such a dependent is not an error: its derivative can vanish at
+            the state of the check only. Defaults to :code:`False`, which
+            prints their number.
+        """
+        check = self.get_dependents_check()
+        titles = {
+            "missing": "Missing dependents (observed, not declared or inferred)",
+            "unused_inferred": "Inferred composition dependence not observed",
+            "unused_declared": "Declared dependents not observed",
         }
+        for key, title in titles.items():
+            print(f"{title}: {len(check[key])} equations")
+            if key != "missing" and not unused:
+                continue
+            for (label, name), variables in check[key].items():
+                print(
+                    f"  {label}.{self._problem.format_eq_name(name)}: "
+                    f"{', '.join(variables)}"
+                )
+        if check["not_probed"]:
+            print(
+                "Not probed, the equation evaluation failed: "
+                f"{', '.join(check['not_probed'])}"
+            )
+
+    def get_block_jacobian(self, block) -> dict:
+        """Get the linear system of a failed block at its state of failure.
+
+        The jacobian and the residual vector restricted to the block's
+        equations and variables, recorded as evaluated in the failing
+        iteration of the block's last solution attempt. Only available for
+        blocks whose solution failed.
+
+        Parameters
+        ----------
+        block : int
+            Id of the block of the block decomposition.
+
+        Returns
+        -------
+        dict
+            Formatted equation and variable labels together with the
+            jacobian matrix and the residual vector of the block.
+        """
+        return self.problem.get_block_jacobian(block)
+
+    def print_block_jacobian(self, block):
+        """Print the jacobian and residual of a failed block at its state
+        of failure.
+
+        Entries the incidence matrix does not declare are left blank, a
+        derivative that evaluated to zero although its dependency is
+        declared is marked as :code:`missing`.
+
+        Parameters
+        ----------
+        block : int
+            Id of the block of the block decomposition.
+        """
+        data = self.get_block_jacobian(block)
+        print(f"Jacobian of block {block} at the state of failure:")
+        rows = [(
+            "(variable values)",
+            *(f"{value:.6e}" for value in data["values"]),
+            ""
+        )]
+        for i, equation in enumerate(data["equations"]):
+            cells = []
+            for j in range(len(data["variables"])):
+                value = data["jacobian"][i, j]
+                if value == 0.0 and data["expected"][i, j]:
+                    cells.append("missing")
+                elif value == 0.0:
+                    cells.append("")
+                else:
+                    cells.append(f"{value:.6e}")
+            rows.append((equation, *cells, f"{data['residual'][i]:.6e}"))
+        print(tabulate(
+            rows,
+            headers=["Equation"] + data["variables"] + ["Residual"],
+            tablefmt="simple",
+        ))
+
+    def get_block_states(self, block, at="current") -> list:
+        """Get the states of the connections a block touches.
+
+        The properties of every connection involved in the block's
+        equations and variables. What is reported comes from the connection
+        classes, e.g. mass flow, pressure, enthalpy, temperature and phase
+        for fluid connections, the energy flow for power connections.
+
+        Parameters
+        ----------
+        block : int
+            Id of the block of the block decomposition.
+
+        at : str
+            :code:`"current"` (default) evaluates the states from the
+            current variable values - while the solution process is paused
+            at the block this is its entry state, including any
+            modification made in between. :code:`"failure"` returns the
+            states as recorded in the failing iteration of the block's
+            last solution attempt, only available for blocks whose
+            solution failed.
+
+        Returns
+        -------
+        list
+            One dict per connection with its label, the reported properties
+            and the list of properties that are variables of the block.
+        """
+        return self.problem.get_block_states(block, at=at)
+
+    def print_block_states(self, block, at="current"):
+        """Print the states of the connections a block touches.
+
+        Parameters
+        ----------
+        block : int
+            Id of the block of the block decomposition.
+
+        at : str
+            :code:`"current"` (default) for the current variable values,
+            :code:`"failure"` for the states recorded in the failing
+            iteration of the block.
+        """
+        states = self.get_block_states(block, at=at)
+        props = []
+        for state in states:
+            for prop in state:
+                if prop in ("label", "block_variables") or prop in props:
+                    continue
+                props.append(prop)
+        rows = []
+        for state in states:
+            cells = [state["label"]]
+            for prop in props:
+                value = state.get(prop)
+                if value is None or (
+                        isinstance(value, float) and np.isnan(value)):
+                    cells.append("")
+                elif isinstance(value, str):
+                    cells.append(value)
+                else:
+                    mark = " *" if prop in state["block_variables"] else ""
+                    cells.append(f"{value:.6e}{mark}")
+            rows.append(cells)
+        if at == "failure":
+            reference = "at the state of failure"
+        else:
+            reference = "at the current variable values"
+        print(
+            f"States of the connections of block {block} {reference} "
+            "(*: variable of the block):"
+        )
+        print(tabulate(
+            rows, headers=["Connection"] + props, tablefmt="simple"
+        ))
+
+    def print_residuals(self):
+        """Print a formatted table of equation residuals, sorted by magnitude."""
+        if self._problem is None or self._problem.residual is None:
+            print("Residuals are not available before the first solve call.")
+            return
+        equations = self.problem.get_equations()
+        scaled = self.problem.scaled_residual()
+        rows = []
+        for eq_idx in self.problem.get_sorted_residual_index():
+            label, eq_name = equations[eq_idx]
+            rows.append((
+                eq_idx, label, self.problem.format_eq_name(eq_name),
+                scaled[eq_idx], self.problem.residual[eq_idx]
+            ))
+        print(
+            f"Residuals per equation ({len(rows)} total, sorted by scaled "
+            "magnitude):"
+        )
+        if rows:
+            print(tabulate(
+                rows,
+                headers=["Eq#", "Object", "Equation", "Scaled", "Residual"],
+                tablefmt="simple",
+                floatfmt=".3e",
+            ))
 
     def get_linear_dependents_by_object(self, obj, prop) -> list:
         """Get the list of linear dependent variables for a specified variable
@@ -2513,57 +2762,15 @@ class Network:
         KeyError
             In case the specified property is not a variable
         """
-        if obj not in self._object_to_variable_lookup:
-            msg = f"The object {obj.label} does not have any variables."
-            raise KeyError(msg)
-
-        if prop not in self._object_to_variable_lookup[obj]:
-            msg = f"The object {obj.label} does not have a variable {prop}."
-            raise KeyError(msg)
-
-        variable_idx = self._object_to_variable_lookup[obj][prop]
-        return self._get_linear_dependents_by_variable_index(variable_idx)
-
-    def _get_linear_dependents_by_variable_index(self, idx) -> list:
-        """Get the list of linear dependent variables for a specified variable
-
-        Parameters
-        ----------
-        idx : object
-            Index of the variable
-
-        Returns
-        -------
-        list
-            list of linear dependent variables
-        """
-        for dependents in self._variable_dependencies:
-            if idx in dependents["variables"]:
-                break
-        variables = [self._variable_lookup[v] for v in dependents["variables"]]
-        variable_list = [(v["object"].label, v["property"]) for v in variables]
-        return variable_list
-
-    def get_sorted_residual_index(self) -> list[int]:
-        """Get the sorted array of residual indices.
-
-        Returns
-        -------
-        list[int]
-            List of variable numbers, the index values.
-        """
-        # vars: dict[tuple[int, str], dict] = self.get_variables()
-        sidx: list[int] = list(np.argsort(np.abs(self.residual))[::-1])
-        # sres = np.array([self.residual[i] for i in sidx])
-        # chis = self.residual_history.shape[1]
-        # for i in range(2, n):
-        #     sres = np.vstack((sres, [self.residual_history[i-2][j] for j in sidx]))
-        #     sres = np.vstack((sres, self.residual_history[-n+1:, :][:, sidx].T))
-        return sidx
+        return self.problem.get_linear_dependents_by_object(obj, prop)
 
     def solve(self, mode, init_path=None, design_path=None,
-              max_iter=50, min_iter=4, init_only=False, init_previous=True,
-              use_cuda=False, print_results=True, robust_relax=False, skip_postprocess=False):
+              max_iter=50, min_iter=2, init_only=False, init_previous=True,
+              use_cuda=False, print_results=True, robust_relax=False, skip_postprocess=False,
+              oscillation_damping=False, block_solve=True,
+              pause_on_block_failure=False, line_search="always",
+              increment_filter=INCREMENT_FILTER_RTOL,
+              block_solve_fluid_composition=True, skip_fallbacks=False):
         r"""
         Solve the network.
 
@@ -2573,7 +2780,7 @@ class Network:
         - Postprocessing.
 
         It is possible to check programmatically, if a network was solved
-        successfully with the `.converged` attribute.
+        successfully with the :code:`.converged` attribute.
 
         Parameters
         ----------
@@ -2583,18 +2790,24 @@ class Network:
         init_path : str | Path | dict
             Path to a previously saved network state (e.g.
             :code:`nw.save('myplant/test.json')`), or the dict returned by
-            :code:`nw.save(as_dict=True)`.
+            :code:`nw.save()`.
 
         design_path : str | Path | dict
             Path to the saved design-case state (e.g.
             :code:`nw.save('myplant/test.json')`), or the dict returned by
-            :code:`nw.save(as_dict=True)`.
+            :code:`nw.save()`.
 
         max_iter : int
             Maximum number of iterations before calculation stops, default: 50.
 
         min_iter : int
-            Minimum number of iterations before calculation stops, default: 4.
+            Minimum number of iterations of the simultaneous solution before
+            convergence can be accepted, default: 2. Convergence is only
+            accepted in an iteration in which the value bounds and
+            convergence heuristics did not modify any variable, so the
+            parameter is a hard floor on top of that, not the primary guard.
+            Block-wise solving accepts every block individually on the same
+            criterion.
 
         init_only : boolean
             Perform initialisation only, default: :code:`False`.
@@ -2607,13 +2820,153 @@ class Network:
             Use cuda instead of numpy for matrix inversion, default:
             :code:`False`.
 
+        print_results : boolean
+            Print the convergence progress to the console if
+            :code:`iterinfo` is active, default: :code:`True`. It is logged
+            in any case.
+
+        robust_relax : boolean
+            Apply a ramped relaxation factor that starts near zero and grows to
+            1 over the first quarter of :code:`max_iter` iterations. Helps
+            avoid divergence from poor starting values, at the cost of slower
+            early convergence. Default: :code:`False`.
+
+        skip_postprocess : boolean
+            Skip the calculation of the connection and component results
+            after the solver finished, default: :code:`False`.
+
+        oscillation_damping : boolean
+            Detect Newton oscillations caused by non-smooth residuals (e.g.
+            phase-transition kinks in sectioned heat exchangers) and dampen
+            them automatically. When a residual component changes sign between
+            two consecutive iterations - indicating an overshoot - the
+            increments for all variables that equation depends on are halved
+            before being applied. This converts the oscillating Newton step
+            into a bisection-like contraction and restores monotone convergence
+            without requiring an external bracketing loop. Default:
+            :code:`False`.
+
+        block_solve : boolean
+            Decompose the equation system into its block lower triangular
+            form and solve the blocks in precedence order instead of solving
+            the full system simultaneously. Scalar blocks are solved with a
+            bracketing fallback on oscillation, default: :code:`True`.
+
+        pause_on_block_failure : boolean
+            Pause the block-wise solution process at the first block that
+            does not converge instead of escalating to the coupled solution
+            stages, default: :code:`False`. The variable space stays loaded
+            (:code:`status` is 20), the variables of the failed block can
+            be inspected with
+            :py:meth:`~tespy.networks.network.Network.print_variable_values`
+            and modified with
+            :py:meth:`~tespy.networks.network.Network.set_variable_value`,
+            and
+            :py:meth:`~tespy.networks.network.Network.solve_continue`
+            retries the block and continues the solution process.
+
+        line_search : str
+            Globalization of the newton steps by a backtracking line search
+            on the scaled residual norm: :code:`"always"` (default) applies
+            the line search from the first iteration. :code:`"stagnation"`
+            runs plain newton steps and, once the iteration stagnates or runs
+            out of iterations, the jacobian is singular or an equation
+            evaluation fails, returns to the state with the lowest residual
+            and continues with line search steps on a fresh budget of
+            :code:`max_iter` iterations. :code:`"off"` disables it.
+
+        increment_filter : float, optional
+            Derivatives of a variable are not recomputed while its last
+            increment relative to its magnitude stays below this value and
+            the iteration contracts (largest relative increment below
+            1e-3), default :code:`1e-6`. :code:`None` recomputes all
+            derivatives in every iteration.
+
+        block_solve_fluid_composition : boolean
+            Apply the block-wise solution also in case the fluid composition
+            is part of the variable space, default: :code:`True`. The
+            dependence of the fluid property equations on the composition is
+            inferred from their pressure and enthalpy dependents and the
+            respective derivatives enter the jacobian. With :code:`False` a
+            variable fluid composition is solved simultaneously. Only has an
+            effect with :code:`block_solve=True`.
+
+        skip_fallbacks : boolean
+            End the block-wise solution process without convergence
+            (:code:`status` is 2) instead of escalating to the simultaneous
+            solution, default: :code:`False`. This skips the simultaneous
+            solution of the remaining blocks after a failed block, the
+            restart with the full system and the simultaneous solution in
+            case the verification of the full residual vector fails. Use it
+            if a failed calculation is acceptable and its runtime matters,
+            e.g. in an optimization. Only has an effect with
+            :code:`block_solve=True`.
+
         Note
         ----
-        For more information on the solution process have a look at the online
-        documentation at tespy.readthedocs.io in the section "TESPy modules".
+        For more information on the solution process have a look at the
+        :ref:`solver documentation <modules_solver_label>`.
         """
-        ## to own function
+        self.presolve(
+            mode, init_path=init_path, design_path=design_path,
+            init_previous=init_previous, check=not init_only
+        )
+
+        if init_only:
+            return
+
+        self.solve_continue(
+            max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
+            print_results=print_results, robust_relax=robust_relax,
+            skip_postprocess=skip_postprocess,
+            oscillation_damping=oscillation_damping, block_solve=block_solve,
+            pause_on_block_failure=pause_on_block_failure,
+            line_search=line_search, increment_filter=increment_filter,
+            block_solve_fluid_composition=block_solve_fluid_composition,
+            skip_fallbacks=skip_fallbacks
+        )
+
+    def presolve(self, mode, init_path=None, design_path=None,
+                 init_previous=True, check=True):
+        r"""
+        Prepare and presolve the problem without running the solver.
+
+        The network is checked, the problem is built and presolved and the
+        starting values are assigned. The variable space stays loaded
+        afterwards, so it can be inspected through :code:`Network.problem`
+        and the print methods, and variable values can be modified before
+        continuing the solution process with
+        :py:meth:`~tespy.networks.network.Network.solve_continue`.
+
+        Parameters
+        ----------
+        mode : str
+            Choose from 'design' and 'offdesign'.
+
+        init_path : str | Path | dict
+            Path to a previously saved network state (e.g.
+            :code:`nw.save('myplant/test.json')`), or the dict returned by
+            :code:`nw.save()`.
+
+        design_path : str | Path | dict
+            Path to the saved design-case state (e.g.
+            :code:`nw.save('myplant/test.json')`), or the dict returned by
+            :code:`nw.save()`.
+
+        init_previous : boolean
+            Initialise the calculation with values from the previous
+            calculation, default: :code:`True`.
+
+        check : boolean
+            Check whether the number of parameters matches the number of
+            variables, default: :code:`True`. The check is skipped when
+            preparing with :code:`solve(mode, init_only=True)`, so ill
+            determined problems can be inspected.
+        """
         self.status = 99
+        if self._problem is not None and self._problem.paused:
+            self._problem._release_pause()
+            self._problem.unload_variables()
         self.new_design = False
         if self.design_path == design_path and design_path is not None:
             for c in self.conns['object']:
@@ -2631,28 +2984,7 @@ class Network:
 
         self.init_path = init_path
         self.design_path = design_path
-        self.max_iter = max_iter
-        self.min_iter = min_iter
         self.init_previous = init_previous
-        self.iter = 0
-        self.use_cuda = use_cuda
-        self.robust_relax = robust_relax
-        self.skip_postprocess = skip_postprocess
-
-        if self.skip_postprocess:
-            msg = (
-                "Postprocessing will be skipped, violations of "
-                "physical/operational are not reported or logged!"
-            )
-            logger.debug(msg)
-
-        if self.use_cuda and cu is None:
-            msg = (
-                'Specifying use_cuda=True requires cupy to be installed on '
-                'your machine. Numpy will be used instead.'
-            )
-            logger.warning(msg)
-            self.use_cuda = False
 
         if mode not in ['offdesign', 'design']:
             msg = 'Mode must be "design" or "offdesign".'
@@ -2672,49 +3004,119 @@ class Network:
         logger.debug(msg)
 
         self._prepare_problem()
+        self._presolve_pending = True
 
-        if init_only:
+        if not check:
             return
+
+        try:
+            self._problem.check_determination()
+        except hlp.TESPyNetworkError:
+            self.status = self._problem.status
+            raise
+
+    def solve_continue(self, max_iter=50, min_iter=2, use_cuda=False,
+                       print_results=True, robust_relax=False,
+                       skip_postprocess=False, oscillation_damping=False,
+                       block_solve=True, pause_on_block_failure=None,
+                       line_search="always",
+                       increment_filter=INCREMENT_FILTER_RTOL,
+                       block_solve_fluid_composition=True,
+                       skip_fallbacks=None):
+        r"""
+        Run the solver on the previously prepared problem.
+
+        Continues after :py:meth:`~tespy.networks.network.Network.presolve`
+        or :code:`solve(mode, init_only=True)`, taking into account any
+        modification of variable values made in between. When the solution
+        process is paused at a failed block, the block is retried with the
+        current variable values and the solution process continues from
+        there.
+
+        Parameters
+        ----------
+        max_iter, min_iter, use_cuda, print_results, robust_relax
+            See :py:meth:`~tespy.networks.network.Network.solve`.
+
+        skip_postprocess, oscillation_damping, block_solve, line_search
+            See :py:meth:`~tespy.networks.network.Network.solve`.
+
+        increment_filter, block_solve_fluid_composition
+            See :py:meth:`~tespy.networks.network.Network.solve`.
+
+        pause_on_block_failure : boolean
+            Default: :code:`None`, which keeps the value of the initiating
+            solve call. :code:`False` hands a still failing block over to
+            the standard escalation stages.
+
+        skip_fallbacks : boolean
+            Default: :code:`None`, which keeps the value of the initiating
+            solve call.
+        """
+        if self._problem is None or not (
+                self._presolve_pending or self._problem.paused):
+            msg = (
+                "There is no prepared problem to continue from. Call "
+                "Network.presolve or Network.solve first."
+            )
+            raise hlp.TESPyNetworkError(msg)
+
+        self.skip_postprocess = skip_postprocess
+        if self.skip_postprocess:
+            msg = (
+                "Postprocessing will be skipped, violations of "
+                "physical/operational are not reported or logged!"
+            )
+            logger.debug(msg)
+
+        if use_cuda and cu is None:
+            msg = (
+                'Specifying use_cuda=True requires cupy to be installed on '
+                'your machine. Numpy will be used instead.'
+            )
+            logger.warning(msg)
+            use_cuda = False
 
         msg = 'Starting solver.'
         logger.info(msg)
 
-        self._check_determination()
-
-        n = self.variable_counter
-        self._incidence_matrix_dense = np.zeros((n, n))
-        for row, cols in self._incidence_matrix.items():
-            self._incidence_matrix_dense[row, cols] = 1
-
+        self._presolve_pending = False
         try:
-            self._solve_loop(print_results=print_results)
+            self._problem.solve_loop(
+                max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
+                robust_relax=robust_relax,
+                oscillation_damping=oscillation_damping,
+                iterinfo=self.iterinfo, print_results=print_results,
+                block_solve=block_solve,
+                pause_on_block_failure=pause_on_block_failure,
+                line_search=line_search, increment_filter=increment_filter,
+                block_solve_fluid_composition=bool(
+                    block_solve_fluid_composition
+                ),
+                skip_fallbacks=skip_fallbacks
+            )
         except ValueError as e:
             self.status = 99
             msg = f"Simulation crashed due to an unexpected error:\n{e}"
             logger.exception(msg)
-            self._unload_variables()
+            self._problem._release_pause()
+            self._problem.unload_variables()
             return
 
-        self._unload_variables()
+        self.status = self._problem.status
+        if self._problem.paused:
+            # the variable space stays loaded for inspection and
+            # modification of the failed block's variables
+            return
+
+        self._problem.unload_variables()
 
         if self.status == 3:
-            logger.error(self.singularity_msg)
+            logger.error(self._problem.singularity_msg)
             return
 
         elif self.status == 2:
-            msg = (
-                "The solver does not seem to make any progress, aborting "
-                "calculation. Residual value is "
-                "{:.2e}".format(norm(self.residual)) +
-                "\nPossible reasons include:\n"
-                " - fluid properties moving outside the valid range of the "
-                "property database (consider adjusting p_range or h_range),\n"
-                " - an impossible constraint that can never be satisfied \n"
-                " - bad starting values causing the Newton solver to diverge.\n"
-                "Use nw.print_residuals() to identify which equations have "
-                "the largest residuals."
-            )
-            logger.warning(msg)
+            logger.warning(self._problem.no_progress_message())
             return
 
         self._postprocess()
@@ -2723,623 +3125,13 @@ class Network:
         logger.info(msg)
         return
 
-    def _solve_loop(self, print_results=True):
-        r"""Loop of the newton algorithm."""
-        # parameter definitions
-        self.residual_history = np.array([])
-        self.residual = np.zeros([self.variable_counter])
-        self.increment = np.ones([self.variable_counter])
-        self.jacobian = np.zeros((self.variable_counter, self.variable_counter))
-
-        self.start_time = time()
-
-        if self.iterinfo:
-            self._print_iterinfo_head(print_results)
-
-        for self.iter in range(self.max_iter):
-            self.increment_filter = np.absolute(self.increment) < ERR ** 2
-            self._solve_iteration()
-            self.residual_history = np.append(
-                self.residual_history, norm(self.residual)
-            )
-            if self.iterinfo:
-                self._print_iterinfo_body(print_results)
-
-            if self.lin_dep:
-                self.status = 3
-                break
-
-            elif self.iter > 40:
-                if (
-                    all(
-                        self.residual_history[(self.iter - 3):] >= self.residual_history[-3] * 0.95
-                    ) and self.residual_history[-1] >= self.residual_history[-2] * 0.95
-                ):
-                    self.status = 2
-                    break
-
-            if (
-                    self.iter >= self.min_iter - 1
-                    and (self.residual_history[-2:] < ERR ** 0.5).all()
-                    # the increment should also be small
-                    and (abs(self.increment) < ERR ** 0.5).all()
-                ):
-                self.status = 0
-                break
-
-        self.end_time = time()
-
-        if self.iterinfo:
-            self._print_iterinfo_tail(print_results)
-
-        if self.iter == self.max_iter - 1:
-            msg = (
-                f"Reached maximum iteration count ({self.max_iter}), "
-                "calculation stopped. Residual value is "
-                "{:.2e}. ".format(norm(self.residual)) +
-                "\nPossible reasons include:\n"
-                " - fluid properties moving outside the valid range of the "
-                "property database (consider adjusting p_range or h_range),\n"
-                " - an impossible constraint that can never be satisfied \n"
-                " - bad starting values causing the Newton solver to diverge.\n"
-                "Use nw.print_residuals() to identify which equations have "
-                "the largest residuals."
-            )
-            logger.warning(msg)
-            self.status = 2
-
-    def _check_determination(self):
-        r"""Check, if the number of supplied parameters is sufficient."""
-        msg = f'Number of connection equations: {self.num_conn_eq}.'
-        logger.debug(msg)
-        msg = f'Number of component equations: {self.num_comp_eq}.'
-        logger.debug(msg)
-        msg = f'Number of user defined equations: {self.num_ude_eq}.'
-        logger.debug(msg)
-
-        msg = f'Total number of variables: {self.variable_counter}.'
-        logger.debug(msg)
-
-        _hint = (
-            "\nUse nw.print_variables() and nw.print_equations() to inspect "
-            "which variables and equations are present, "
-            "nw.print_equations_with_dependents() to see which variables each "
-            "equation depends on, or nw.print_incidence_matrix() for a compact "
-            "overview."
-        )
-        n = self.num_comp_eq + self.num_conn_eq + self.num_ude_eq
-        if n > self.variable_counter:
-            msg = (
-                f"You have provided too many parameters: {self.variable_counter} "
-                f"required, {n} supplied. Aborting calculation!{_hint}"
-            )
-            logger.error(msg)
-            self.status = 12
-            raise hlp.TESPyNetworkError(msg)
-        elif n < self.variable_counter:
-            msg = (
-                f"You have not provided enough parameters: {self.variable_counter} "
-                f"required, {n} supplied. Aborting calculation!{_hint}"
-            )
-            logger.error(msg)
-            self.status = 11
-            raise hlp.TESPyNetworkError(msg)
-
-    def _print_iterinfo_head(self, print_results=True):
-        """Print head of convergence progress."""
-        # Start with defining the format here
-        self.iterinfo_fmt = ' {iter:5s} | {residual:10s} | {progress:10s} '
-        self.iterinfo_fmt += '| {massflow:10s} | {pressure:10s} | {enthalpy:10s} '
-        self.iterinfo_fmt += '| {fluid:10s} | {component:10s} '
-        # Use the format to create the first logging entry
-        msg = self.iterinfo_fmt.format(
-            iter='iter',
-            residual='residual',
-            progress='progress',
-            massflow='massflow',
-            pressure='pressure',
-            enthalpy='enthalpy',
-            fluid='fluid',
-            component='component'
-        )
-        logger.progress(0, msg)
-        msg2 = '-' * 7 + '+------------' * 7
-
-        logger.progress(0, msg2)
-        if print_results:
-            print('\n' + msg + '\n' + msg2)
-        return
-
-    def _print_iterinfo_body(self, print_results=True):
-        """Print convergence progress."""
-        m = [k for k, v in self.variables_dict.items() if v["variable"] == "m"]
-        p = [k for k, v in self.variables_dict.items() if v["variable"] == "p"]
-        h = [k for k, v in self.variables_dict.items() if v["variable"] == "h"]
-        fl = [k for k, v in self.variables_dict.items() if v["variable"] == "fluid"]
-        e = [k for k, v in self.variables_dict.items() if v["variable"] == "E"]
-        cp = [k for k in self.variables_dict if k not in m + p + h + fl]
-
-        iter_str = str(self.iter + 1)
-        residual_norm = norm(self.residual)
-        residual = 'NaN'
-        progress = 'NaN'
-        massflow = 'NaN'
-        pressure = 'NaN'
-        enthalpy = 'NaN'
-        fluid = 'NaN'
-        energy = 'NaN'
-        component = 'NaN'
-
-        progress_val = -1
-
-        if not np.isnan(residual_norm):
-            residual = '{:.2e}'.format(residual_norm)
-
-            if not self.lin_dep:
-                massflow = '{:.2e}'.format(norm(self.increment[m]))
-                pressure = '{:.2e}'.format(norm(self.increment[p]))
-                enthalpy = '{:.2e}'.format(norm(self.increment[h]))
-                fluid = '{:.2e}'.format(norm(self.increment[fl]))
-                energy  = '{:.2e}'.format(norm(self.increment[e]))
-                component  = '{:.2e}'.format(norm(self.increment[cp]))
-
-            # This should not be hardcoded here.
-            if residual_norm > np.finfo(float).eps * 100:
-                progress_min = math.log(ERR)
-                progress_max = math.log(ERR ** 0.5) * -1
-                progress_val = math.log(max(residual_norm, ERR)) * -1
-                # Scale to 0-1
-                progres_scaled = (
-                    (progress_val - progress_min)
-                    / (progress_max - progress_min)
-                )
-                progress_val = max(0, min(1, progres_scaled))
-                # Scale to 100%
-                progress_val = int(progress_val * 100)
-            else:
-                progress_val = 100
-
-            progress = '{:d} %'.format(progress_val)
-
-        msg = self.iterinfo_fmt.format(
-            iter=iter_str,
-            residual=residual,
-            progress=progress,
-            massflow=massflow,
-            pressure=pressure,
-            enthalpy=enthalpy,
-            fluid=fluid,
-            energy=energy,
-            component=component
-        )
-        logger.progress(progress_val, msg)
-        if print_results:
-            print(msg)
-        return
-
-    def _print_iterinfo_tail(self, print_results=True):
-        """Print tail of convergence progress."""
-        num_iter = self.iter + 1
-        clc_time = self.end_time - self.start_time
-        num_ips = num_iter / clc_time if clc_time > 1e-10 else np.inf
-        msg = '-' * 7 + '+------------' * 7
-        logger.progress(100, msg)
-        msg = (
-            "Total iterations: {0:d}, Calculation time: {1:.2f} s, "
-            "Iterations per second: {2:.2f}"
-        ).format(num_iter, clc_time, num_ips)
-        logger.debug(msg)
-        if print_results:
-            print(msg)
-        return
-
-    def _search_reducing_step(self, row, col):
-        """Find the increment for variable col that reduces equation row's
-        residual.
-
-        Searches both +/- directions with geometrically growing step sizes
-        (x2 per iteration, up to 20 iterations each). Works for both scalar
-        variables (m, h, p, E) and vector variables (fluid mass fractions).
-        Prefers the side that produces a sign change in the residual, which
-        guarantees a root in the bracket [x0, x0±d] by the IVT, and refines
-        its location with Brent's method. If both sides bracket a root, the
-        tighter one (smaller |r| at the probe point) is used. Falls back to a
-        secant step if brentq raises, and to the lower-magnitude heuristic
-        when neither side yields a sign change.
-
-        Returns the step to add to the variable, or None if neither direction
-        improves the residual.
-        """
-        obj = self._equation_obj_lookup.get(row)
-        if obj is None:
-            return None
-        _, (param_name, sub_idx) = self._equation_lookup[row]
-        if param_name not in obj.equations:
-            return None
-        data = obj.equations[param_name]
-
-        var_data = self.variables_dict[col]
-        container = var_data["obj"]
-
-        if var_data["variable"] == "fluid":
-            fluid_key = var_data["fluid"]
-            x0 = container.val[fluid_key]
-            # Maintain sum=1 by adjusting the largest other variable fluid by
-            # the same delta in the opposite direction.
-            other_var_fluids = [f for f in container.is_var if f != fluid_key]
-            if other_var_fluids:
-                companion = max(other_var_fluids, key=lambda f: container.val.get(f, 0))
-                companion_x0 = container.val[companion]
-            else:
-                companion = None
-                companion_x0 = None
-
-            def set_x(v):
-                container.val[fluid_key] = v
-                if companion is not None:
-                    container.val[companion] = companion_x0 - (v - x0)
-        else:
-            x0 = container._val_SI
-
-            def set_x(v):
-                container._val_SI = v
-
-        r0 = self.residual[row]
-        abs_r0 = abs(r0)
-
-        def eval_r(x):
-            set_x(x)
-            try:
-                result = data.func(**data.func_params)
-            except Exception:
-                return None
-            finally:
-                set_x(x0)
-            if hasattr(result, '__iter__'):
-                result = list(result)
-                return result[sub_idx] if sub_idx < len(result) else result[0]
-            return result
-
-        # Guard against x0 == 0 producing a zero initial step
-        d = max(abs(x0) * 0.1, 1e-3)
-        found_plus = None
-        found_minus = None
-
-        for _ in range(20):
-            if found_plus is None:
-                r = eval_r(x0 + d)
-                if r is not None and r != r0:
-                    found_plus = (d, r)
-
-            if found_minus is None:
-                r = eval_r(x0 - d)
-                if r is not None and r != r0:
-                    found_minus = (d, r)
-
-            if found_plus is not None and found_minus is not None:
-                break
-            d *= 2
-
-        plus_sign_change = found_plus is not None and r0 * found_plus[1] < 0
-        minus_sign_change = found_minus is not None and r0 * found_minus[1] < 0
-
-        if plus_sign_change or minus_sign_change:
-            # Both sides bracket a root: prefer the tighter probe (smaller |r|)
-            if plus_sign_change and minus_sign_change:
-                plus_d, plus_r = found_plus
-                minus_d, minus_r = found_minus
-                if abs(plus_r) <= abs(minus_r):
-                    sign, step_d, r_val = +1, plus_d, plus_r
-                else:
-                    sign, step_d, r_val = -1, minus_d, minus_r
-            elif plus_sign_change:
-                sign, step_d, r_val = +1, found_plus[0], found_plus[1]
-            else:
-                sign, step_d, r_val = -1, found_minus[0], found_minus[1]
-
-            a = x0
-            b = x0 + sign * step_d
-            try:
-                tol = max(abs(x0) * 1e-6, 1e-10)
-                x_root = brentq(
-                    eval_r, min(a, b), max(a, b), xtol=tol, maxiter=5
-                )
-                return x_root - x0
-            except Exception:
-                pass
-
-            # Secant fallback: linear interpolation between x0 and the probe
-            return sign * step_d * (-r0) / (r_val - r0)
-
-        # No sign change found - fall back to lower-magnitude direction
-        if found_plus is None and found_minus is None:
-            return None
-        if found_plus is None:
-            step_d, r_val = found_minus
-            return -step_d if abs(r_val) < abs_r0 else None
-        if found_minus is None:
-            step_d, r_val = found_plus
-            return +step_d if abs(r_val) < abs_r0 else None
-
-        plus_d, plus_r = found_plus
-        minus_d, minus_r = found_minus
-        if abs(plus_r) <= abs(minus_r):
-            return +plus_d if abs(plus_r) < abs_r0 else None
-        else:
-            return -minus_d if abs(minus_r) < abs_r0 else None
-
-    def _fill_jacobian_surrogates(self):
-        """Restore invertibility for all-zero rows and find better steps.
-
-        For each row that is entirely zero but expected to have non-zero
-        entries (per the incidence matrix), inserts 1 in the expected positions
-        so the Jacobian can be inverted for all other variables.
-        Subsequently searches value of associated variable(s) to find the
-        increment for the affected variable(s) that reduces that equation's
-        residual.
-
-        Returns a dict {col: step} of increment overrides to apply after the
-        inversion.
-        """
-        overrides = {}
-        for row in self._check_all_zero_rows(self.jacobian):
-            for col in self._incidence_matrix.get(row, []):
-                if self.jacobian[row, col] == 0.0:
-                    self.jacobian[row, col] = 1.0
-                    step = self._search_reducing_step(row, col)
-                    if step is not None:
-                        overrides[col] = step
-        return overrides
-
-    def _invert_jacobian(self):
-        """Compute Newton step, storing result in self.increment. Sets self.lin_dep."""
-        self.lin_dep = False
-        self.increment = self.residual * 0
-        if len(self.variables_dict) == 0:
-            return
-
-        overrides = self._fill_jacobian_surrogates()
-
-        try:
-            if self.use_cuda:
-                self.increment = cu.asnumpy(cu.dot(
-                    cu.linalg.inv(cu.asarray(self.jacobian)),
-                    -cu.asarray(self.residual)
-                ))
-            else:
-                row_scales = np.abs(self.jacobian).max(axis=1)
-                row_scales[row_scales == 0] = 1.0
-                J_eq = self.jacobian / row_scales[:, None]
-
-                col_scales = np.maximum(np.abs(J_eq).max(axis=0), 1e-10)
-                J_sc = J_eq / col_scales[None, :]
-                r_eq = -self.residual / row_scales
-
-                self.increment = np.linalg.solve(J_sc, r_eq) / col_scales
-        except np.linalg.LinAlgError:
-            self.lin_dep = True
-            return
-
-        for col, step in overrides.items():
-            self.increment[col] = step
-
-    def _diagnose_singularity(self):
-        """Build singularity_msg after a failed matrix solve."""
-        if self.iter == 0 and np.linalg.matrix_rank(self._incidence_matrix_dense) < self._incidence_matrix_dense.shape[0]:
-            self.singularity_msg = (
-                "Detected singularity in Jacobian matrix. This singularity "
-                "is most likely caused by the parametrization of your "
-                "problem and NOT a numerical issue. Double check your "
-                "setup.\n"
-            )
-            self._find_linear_dependencies(self.jacobian)
-            return
-
-        expected_entries = self._incidence_matrix_dense.astype(bool)
-        actual_entries = self.jacobian.astype(bool)
-        rows, cols = np.where(expected_entries != actual_entries)
-
-        missing_entries = []
-        for row, col in zip(rows, cols):
-            lbl, eq_name = self._equation_lookup[row]
-            eq_str = f"{lbl}.{self._format_eq_name(eq_name)}"
-            var_str = self._format_var_label(col)
-            missing_entries += [f"{eq_str}: {var_str}"]
-
-        entries_str = ", ".join(missing_entries)
-        self.singularity_msg = (
-            "Found singularity in Jacobian matrix, calculation aborted! "
-            "The setup of your problem seems to be solvable. It failed "
-            "due to partial derivatives in the Jacobian being zero where "
-            "a non-zero was expected, or vice versa. This usually lies in "
-            "starting value selection or bad convergence.\n"
-            "  The following equation/variable pairs may have an "
-            f"unexpected zero/non-zero partial derivative:  {entries_str}\n"
-        )
-        self._find_linear_dependencies(self.jacobian)
-
-    def _find_linear_dependencies(self, matrix):
-        all_zero_cols = self._check_all_zero_columns(matrix)
-        all_zero_rows = self._check_all_zero_rows(matrix)
-        if len(all_zero_cols) + len(all_zero_rows) == 0:
-            eq_indices = self._cauchy_schwarz_inequality(matrix)
-            eq_str = ", ".join(
-                f"{lbl}.{self._format_eq_name(eq_name)}"
-                for lbl, eq_name in self._get_equations_by_number(eq_indices).values()
-            )
-            self.singularity_msg += (
-                "The following equations form a linear dependency:\n"
-                f"  {eq_str}\n"
-            )
-        else:
-            if len(all_zero_cols) > 0:
-                var_str = ", ".join(self._format_var_label(i) for i in all_zero_cols)
-                self.singularity_msg += (
-                    "The following variables are not associated with any equation:\n"
-                    f"  {var_str}\n"
-                )
-            if len(all_zero_rows) > 0:
-                eq_str = ", ".join(
-                    f"{lbl}.{self._format_eq_name(eq_name)}"
-                    for lbl, eq_name in self._get_equations_by_number(all_zero_rows).values()
-                )
-                self.singularity_msg += (
-                    "The following equations do not depend on any variable:\n"
-                    f"  {eq_str}\n"
-                )
-
-    def _check_all_zero_columns(self, matrix):
-        return np.where((matrix == 0).all(axis=0))[0]
-
-    def _check_all_zero_rows(self, matrix):
-        return np.where((matrix == 0).all(axis=1))[0]
-
-    def _cauchy_schwarz_inequality(self, matrix):
-        n = matrix.shape[0]
-        dependent_equations = []
-        for i in range(n):
-            for j in range(n):
-                if i != j:
-                    inner_product = np.inner(
-                        matrix[i,:],
-                        matrix[j,:]
-                    )
-                    norm_i = np.linalg.norm(matrix[i,:])
-                    norm_j = np.linalg.norm(matrix[j,:])
-
-                    if np.abs(inner_product - norm_j * norm_i) < 1e-5:
-                        dependent_equations += [i]
-        return list(set(dependent_equations))
-
-    def _update_variables(self):
-        # cast dtype to float from numpy float64
-        # this is necessary to keep the doctests running and note make them
-        # look ugly all over the place
-        # I have yet to come up with a better idea, or vectorize all operations
-        # which requires major changes in tespy
-        increment = [float(val) for val in self.increment]
-        # the J_cols here point to actual variables, no need to call to
-        # get_J_col yet
-        relax = 1
-        if self.robust_relax:
-            relax = 0.05 + 0.95 * min(1, self.iter / (0.25 * self.max_iter))
-
-        for _, data in self.variables_dict.items():
-            if data["variable"] in ["m", "h", "E"]:
-                container = data["obj"]
-                container._val_SI += increment[container.J_col] * relax
-            elif data["variable"] in ["p"]:
-                container = data["obj"]
-                p_relax = max(
-                    1, -2 * increment[container.J_col] / container.val_SI
-                )
-                container._val_SI += increment[container.J_col] / p_relax
-            elif data["variable"] == "fluid":
-                container = data["obj"]
-                inc = increment[container.J_col[data["fluid"]]]
-                value = container.val[data["fluid"]]
-                if value > ERR:
-                    f_relax = max(1, -2 * inc / value)
-                else:
-                    f_relax = 1
-
-                container.val[data["fluid"]] += inc / f_relax
-
-                if container.val[data["fluid"]] < ERR:
-                    container.val[data["fluid"]] = 0
-                elif container.val[data["fluid"]] > 1 - ERR:
-                    container.val[data["fluid"]] = 1
-            else:
-                # add increment
-                data["obj"]._val_SI += increment[data["obj"].J_col] * relax
-
-                # keep value within specified value range
-                if data["obj"].val_SI < data["obj"].min_val:
-                    data["obj"].val_SI = data["obj"].min_val
-                elif data["obj"].val_SI > data["obj"].max_val:
-                    data["obj"].val_SI = data["obj"].max_val
-
-    def _adapt_to_variable_bounds(self):
-
-        # this could be in a different place, its kind of in between
-        # network and connection
-        if self.iter < 10:
-            for data in self.variables_dict.values():
-                if type(data["obj"]) == dc_vecvar:
-                    total_mass_fractions = sum(data["obj"].val.values())
-                    for fluid in data["obj"].is_var:
-                        data["obj"]._val[fluid] /= total_mass_fractions
-
-        if norm(self.increment) > 1e-1:
-            for c in self.conns['object']:
-                # check the fluid properties for physical ranges
-                c._adjust_to_property_limits(self)
-
-            for cp in self.comps['object']:
-                cp._adjust_to_property_limits()
-
-        # second check based on component heuristics
-        # - for first three iterations
-        # - only if the increment is sufficiently large
-        # - only in design case
-        if (
-                self.iter < 3
-                and norm(self.increment) > 1e-1
-                and self.mode == "design"
-            ):
-            for cp in self.comps['object']:
-                cp.convergence_check()
-
-            for c in self.conns['object']:
-                c._adjust_to_property_limits(self)
-
-    def _solve_iteration(self):
-        r"""
-        Control iteration step of the newton algorithm.
-
-        - Calculate the residual value for each equation
-        - Calculate the jacobian matrix
-        - Calculate new values for variables
-        - Restrict fluid properties to value ranges
-        - Check component parameters for consistency
-        """
-        self._solve_equations()
-        self._invert_jacobian()
-
-        if self.lin_dep:
-            self._diagnose_singularity()
-            return
-
-        self._update_variables()
-        self._adapt_to_variable_bounds()
-
-    def _solve_equations(self):
-        r"""
-        Calculate the residual and derivatives of all equations.
-        """
-        to_solve = (
-            self.comps["object"].tolist()
-            + self.conns["object"].tolist()
-            + list(self.user_defined_eq.values())
-        )
-        for obj in to_solve:
-            hlp.solve(obj, self.increment_filter)
-            if len(obj.jacobian) > 0:
-                rows = list(obj.residual.keys())
-                data = list(obj.residual.values())
-                self.residual[rows] = data
-
-                rows = [k[0] for k in obj.jacobian]
-                columns = [k[1] for k in obj.jacobian]
-                data = list(obj.jacobian.values())
-                self.jacobian[rows, columns] = data
-
-            obj.it += 1
-
     def _postprocess(self):
         r"""Calculate connection and component parameters."""
         _converged = self._postprocess_connections()
         _converged = self._postprocess_components() and _converged
+
+        if not self.skip_postprocess:
+            self._results_stale = True
 
         if self.status == 0 and not _converged:
             self.status = 1
@@ -3347,81 +3139,69 @@ class Network:
         msg = 'Postprocessing complete.'
         logger.info(msg)
 
-    def _unload_variables(self):
-        for dependents in self._variable_dependencies:
-            for variable_num in dependents["variables"]:
-                variable_dict = self._variable_lookup[variable_num]
-                variable = variable_dict["object"].get_attr(variable_dict["property"])
-                if variable_dict["property"] != "fluid":
-                    variable.val_SI = variable.val_SI
-                else:
-                    variable.val = variable.val
-                variable._reference_container = None
-
     def _postprocess_connections(self):
         """Process the Connection results."""
         _converged = True
-        buckets = {}
         for c in self.conns['object']:
             c.good_starting_values = True
             _converged = c.calc_results(self.units, self.skip_postprocess) and _converged
-            if self.skip_postprocess:
-                continue
-            conn_type = c.__class__.__name__
-            if conn_type not in buckets:
-                buckets[conn_type] = ([], [])
-            buckets[conn_type][0].append(c.label)
-            buckets[conn_type][1].append(c.collect_results(self.all_fluids))
-        for conn_type, (labels, rows) in buckets.items():
-            cols = self.results[conn_type].columns
-            self.results[conn_type] = pd.DataFrame(rows, index=labels, columns=cols)
         return _converged
 
     def _postprocess_components(self):
         """Process the component results."""
-        # components
         _converged = True
         if self.skip_postprocess:
             return _converged
 
         for cp in self.comps['object']:
-            cp.calc_parameters()
-            _converged = _converged and cp.check_parameter_bounds()
-            # this thing could be somewhere else
-            for key, value in cp.parameters.items():
-                if isinstance(value, dc_prop):
-                    result = value._get_val_from_SI(self.units)
-                    if (
-                        value.is_set
-                        and not value.is_var
-                        and not np.isclose(result.magnitude, value.val, 1e-3, 1e-3)
-                        and not cp.bypass
-                    ):
-                        _converged = False
-                        msg = (
-                            "The simulation converged but the calculated "
-                            f"result {result} for the fixed input parameter "
-                            f"{key} is not equal to the originally specified "
-                            f"value: {value.val}. Usually, this can happen, "
-                            "when a method internally manipulates the "
-                            "associated equation during iteration in order to "
-                            "allow progress in situations, when the equation "
-                            "is otherwise not well defined for the current"
-                            "values of the variables, e.g. in case a negative "
-                            "root would need to be evaluated.  Often, this "
-                            "can happen during the first iterations and then "
-                            "will resolve itself as convergence progresses. "
-                            "In this case it did not, meaning convergence was "
-                            "not actually achieved."
-                        )
-                        logger.warning(msg)
-                        self.status = 2
-                    else:
-                        if not value.is_set or value.is_var:
-                            value.set_val_from_SI(self.units)
+            _bounds_ok, _specifications_matched = cp.calc_results(self.units)
+            _converged = _converged and _bounds_ok
+            if not _specifications_matched:
+                self.status = 2
 
         if self.status == 2:
             return False
+
+        return _converged
+
+    @property
+    def results(self):
+        """Results of the last solve call.
+
+        Returns
+        -------
+        dict
+            One :code:`pandas.DataFrame` per connection and component class
+            name, indexed by the labels of the objects.
+        """
+        optional_changed = any(
+            c._optional_results_stale for c in self.conns["object"]
+        )
+        if self._results_stale or optional_changed:
+            self._build_results()
+        self._ensure_result_frames()
+        return self._results
+
+    def _build_results(self):
+        """Build the results DataFrames from the last converged solution."""
+        self._results_stale = False
+        self._ensure_result_frames()
+        buckets = {}
+        for c in self.conns['object']:
+            conn_type = c.__class__.__name__
+            if conn_type not in buckets:
+                buckets[conn_type] = ([], [], [], [], c._get_result_cols(set(self.all_fluids)))
+            buckets[conn_type][0].append(c.label)
+            buckets[conn_type][1].append(c.collect_results(self.all_fluids))
+            buckets[conn_type][2].append(c.collect_optional_results())
+            buckets[conn_type][3].append(self._subsystem_path(c))
+        for conn_type, (labels, rows, optional, paths, cols) in buckets.items():
+            frame = pd.DataFrame(rows, index=labels, columns=cols)
+            optional = pd.DataFrame(optional, index=labels)
+            frame["subsystem"] = paths
+            if not optional.empty:
+                frame = frame.join(optional)
+            self._results[conn_type] = frame
 
         buckets = {}
         for cp in self.comps['object']:
@@ -3430,17 +3210,38 @@ class Network:
                 continue
             key = cp.__class__.__name__
             if key not in buckets:
-                buckets[key] = ([], [])
+                buckets[key] = ([], [], [])
             buckets[key][0].append(cp.label)
             buckets[key][1].append(result)
-        for key, (labels, rows) in buckets.items():
-            cols = self.results[key].columns
-            self.results[key] = pd.DataFrame(rows, index=labels, columns=cols)
-
-        return _converged
+            buckets[key][2].append(self._subsystem_path(cp))
+        for key, (labels, rows, paths) in buckets.items():
+            cols = [c for c in self._results[key].columns if c != "subsystem"]
+            frame = pd.DataFrame(rows, index=labels, columns=cols)
+            frame["subsystem"] = paths
+            self._results[key] = frame
 
     def print_results(self, colored=True, colors=None, print_results=True, subsystem=None):
-        r"""Print the calculations results to prompt."""
+        r"""
+        Print the calculations results to prompt.
+
+        Parameters
+        ----------
+        colored : boolean
+            Highlight specified values, variables and values out of their
+            bounds with colors, default: :code:`True`.
+
+        colors : dict
+            ANSI color codes replacing the defaults of the keys
+            :code:`"set"`, :code:`"var"`, :code:`"err"` and :code:`"end"`.
+
+        print_results : boolean
+            Print the tables to the console, default: :code:`True`. They are
+            logged in any case.
+
+        subsystem : tespy.components.subsystem.Subsystem
+            Restrict the tables to the components and connections of this
+            subsystem, default: :code:`None`.
+        """
         # Define colors for highlighting values in result table
         if colors is None:
             colors = {}
@@ -3481,7 +3282,7 @@ class Network:
             if df.size > 0:
                 if subsystem is not None:
                     component_labels = [
-                        c.label for c in subsystem.comps.values()
+                        c.label for c in subsystem.get_components(recursive=True)
                         if c.label in df.index
                     ]
                     df = df.loc[component_labels]
@@ -3498,7 +3299,7 @@ class Network:
                             self._color_component_prints, axis=1,
                             args=(col, colored, coloring))
 
-                    df.dropna(how='all', inplace=True)
+                    df = df.dropna(how="all")
 
                     if len(df) > 0:
                         # printout with tabulate
@@ -3520,13 +3321,16 @@ class Network:
             df = self.results[c_type].copy().loc[:, cols]
 
             if subsystem is not None:
-                connection_labels = [c.label for c in subsystem.conns.values()]
+                connection_labels = [
+                    c.label for c in subsystem.get_connections(recursive=True)
+                    if c.label in df.index
+                ]
                 df = df.loc[connection_labels]
 
             df = df.astype(str)
             for c in df.index:
                 if not self.get_conn(c).printout:
-                    df.drop([c], axis=0, inplace=True)
+                    df = df.drop([c], axis=0)
 
                 elif colored:
                     conn = self.get_conn(c)
@@ -3590,11 +3394,33 @@ class Network:
 
     @classmethod
     def from_dict(cls, network_data):
+        r"""
+        Load a network from the data of an export.
+
+        Parameters
+        ----------
+        network_data : dict
+            The data as returned by
+            :py:meth:`~tespy.networks.network.Network.export`.
+
+        Returns
+        -------
+        nw : tespy.networks.network.Network
+            TESPy networks object.
+        """
+        _check_meta(network_data, "network")
         # create network
         # get method to ensure compatibility with old style export
         units = Units.from_json(network_data["Network"].get("units", {}))
         network_data["Network"]["units"] = units
         nw = cls(**network_data["Network"])
+        # files written before the enthalpy range became optional always
+        # carry its former default, which is not a user specification
+        if (
+                nw.h_range_SI is not None
+                and np.allclose(nw.h_range_SI, [1e3, 7e6])
+            ):
+            nw.h_range = None
 
         # load components
         comps = {}
@@ -3614,40 +3440,50 @@ class Network:
                 raise hlp.TESPyNetworkError(msg)
 
             target_class = component_registry.items[component]
-            comps.update(_construct_components(target_class, data, nw))
+            comps.update(_construct_components(target_class, data))
 
         msg = 'Created network components.'
         logger.info(msg)
 
         conns = {}
         # load connections
-        if "Connection" not in network_data["Connection"]:
-            # v0.8 compatibility
-            target_class = connection_registry.items["Connection"]
-            conns.update(_construct_connections(
-                target_class, network_data["Connection"], comps)
-            )
-        else:
-            for connection, data in network_data["Connection"].items():
-                if connection not in connection_registry.items:
-                    msg = (
-                        f"A class {connection} is not available through the "
-                        "tespy.connections.connection.connection_registry "
-                        "decorator. If you are using a custom connection make "
-                        "sure to decorate the class."
-                    )
-                    logger.error(msg)
-                    raise hlp.TESPyNetworkError(msg)
+        for connection, data in network_data["Connection"].items():
+            if connection not in connection_registry.items:
+                msg = (
+                    f"A class {connection} is not available through the "
+                    "tespy.connections.connection.connection_registry "
+                    "decorator. If you are using a custom connection make "
+                    "sure to decorate the class."
+                )
+                logger.error(msg)
+                raise hlp.TESPyNetworkError(msg)
 
-                target_class = connection_registry.items[connection]
-                conns.update(_construct_connections(target_class, data, comps))
+            target_class = connection_registry.items[connection]
+            conns.update(_construct_connections(target_class, data, comps, nw.units))
 
         # add connections to network
         for c in conns.values():
             nw.add_conns(c)
 
+        # the results of a converged simulation are a starting point as good
+        # as the previous solution within the same session
+        if network_data.get("meta", {}).get("status") in (0, 1):
+            for c in conns.values():
+                for variable in c.get_variables().values():
+                    variable.set_val0_from_SI(nw.units)
+                if "fluid" in c.property_data:
+                    c.fluid.val0 = c.fluid.val.copy()
+                c.good_starting_values = True
+
         msg = 'Created connections.'
         logger.info(msg)
+
+        for label, data in network_data.get("Subsystem", {}).items():
+            prefix = "" if data.get("group") else f"{label}_"
+            sub = _construct_subsystems(label, data, comps, conns, prefix)
+            for s in sub._walk():
+                _claim_ownership(s, nw)
+            nw.subsystems[label] = sub
 
         msg = 'Created network.'
         logger.info(msg)
@@ -3659,31 +3495,18 @@ class Network:
     @classmethod
     def from_json(cls, json_file_path):
         r"""
-        Load a network from a base path.
+        Load a network from a json file.
 
         Parameters
         ----------
-        path : str
-            The path to the network data.
+        json_file_path : str
+            Path of the file written by
+            :py:meth:`~tespy.networks.network.Network.export`.
 
         Returns
         -------
         nw : tespy.networks.network.Network
             TESPy networks object.
-
-        Note
-        ----
-        If you export the network structure of an existing TESPy network, it
-        will be saved to the path you specified. The structure of the saved
-        data in that path is the structure you need to provide in the path for
-        loading the network.
-
-        The structure of the path must be as follows:
-
-        - Folder: path (e.g. 'mynetwork')
-        - Component.json
-        - Connection.json
-        - Network.json
 
         Example
         -------
@@ -3773,7 +3596,7 @@ class Network:
         >>> e4.set_attr(E=1)
         >>> nw.solve('design')
         >>> nw.assert_convergence()
-        >>> design_state = nw.save(as_dict=True)
+        >>> design_state = nw.save()
         >>> _ = nw.export('exported_nwk.json')
         >>> mass_flow = round(nw.get_conn('c01').m.val_SI, 1)
         >>> compressor.set_attr(igva='var')
@@ -3797,7 +3620,7 @@ class Network:
         >>> imported_nwk = Network.from_json('exported_nwk.json')
         >>> imported_nwk.iterinfo = False
         >>> imported_nwk.solve('design')
-        >>> imported_nwk.lin_dep
+        >>> imported_nwk.problem.lin_dep
         False
         >>> round(imported_nwk.get_conn('c01').m.val_SI, 1) == mass_flow
         True
@@ -3838,9 +3661,15 @@ class Network:
             Parametrization and structure of the Network instance.
         """
         export = {}
+        export["meta"] = _create_meta("network", getattr(self, "status", 99))
         export["Network"] = self._export_network()
         export["Connection"] = self._export_connections()
         export["Component"] = self._export_components()
+        if self.subsystems:
+            export["Subsystem"] = {
+                label: sub._serialize()
+                for label, sub in self.subsystems.items()
+            }
 
         if json_file_path:
             os.makedirs(os.path.dirname(os.path.abspath(json_file_path)), exist_ok=True)
@@ -3851,55 +3680,188 @@ class Network:
 
         return export
 
-    def save(self, json_file_path: str | Path | None = None, as_dict: bool = False) -> None | dict | str:
+    def save(self, json_file_path: str | Path | None = None, as_dict: bool | None = None) -> None | dict:
         r"""
         Dump the results to a json style output.
 
         Parameters
         ----------
         json_file_path : str | Path | None
-            Filename to dump results into. If :code:`None`, the state is returned
-            in-memory (as dict when :code:`as_dict=True`, otherwise as JSON string).
+            Filename to dump results into. If :code:`None`, the state is
+            returned as dict that can be passed directly as
+            :code:`design_path` or :code:`init_path` in a subsequent
+            :meth:`solve` call.
         as_dict : bool
-            If :code:`True` and :code:`json_file_path` is :code:`None`, return the state as
-            a dict that can be passed directly as :code:`design_path` or
-            :code:`init_path` in a subsequent :meth:`solve` call. Default
-            :code:`False`; the :code:`False` behaviour (returning a JSON string) is
-            deprecated and will be removed in a future release.
+            Deprecated and without effect, the state is always returned as
+            dict when no file path is given.
 
         Returns
         -------
         None
             If a file path is provided, results are saved to file.
         dict
-            If :code:`json_file_path` is :code:`None` and :code:`as_dict=True`.
-        str
-            If :code:`json_file_path` is :code:`None` and :code:`as_dict=False`
-            (deprecated).
+            If :code:`json_file_path` is :code:`None`.
         """
+        if as_dict is not None:
+            warnings.warn(
+                "The parameter as_dict of Network.save has no effect and will "
+                "be removed in version 0.13, the state is returned as dict "
+                "without a file path.",
+                FutureWarning, stacklevel=2
+            )
         dump = {}
 
         # save relevant state information only
         dump["Connection"] = self._save_connections()
         dump["Component"] = self._save_components()
 
-        dump = hlp._nested_dict_of_dataframes_to_dict(dump)
+        dump = {
+            "meta": _create_meta("state", getattr(self, "status", 99)),
+            **hlp._nested_dict_of_dataframes_to_dict(dump)
+        }
 
         if json_file_path is None:
-            if as_dict:
-                return dump
-            msg = (
-                "Calling Network.save() without a file path returns a JSON "
-                "string, which is deprecated and will be removed in a future "
-                "release. Use Network.save(as_dict=True) to get a dict that "
-                "can be passed directly as design_path or init_path."
-            )
-            warnings.warn(msg, FutureWarning)
-            return json.dumps(dump, indent=2)
+            return dump
 
         os.makedirs(os.path.dirname(os.path.abspath(json_file_path)), exist_ok=True)
         with open(json_file_path, "w") as f:
             json.dump(dump, f)
+
+    def save_specifications(self, json_file_path=None):
+        r"""
+        Save the currently set specifications of the network.
+
+        The result holds all specified values of connections, components,
+        activity of :code:`UserDefinedEquation` and state of
+        :code:`UserDefinedVariable` objects. It can be reapplied to the
+        topologically unchanged network with :py:meth:`restore_specifications`.
+
+        Parameters
+        ----------
+        json_file_path : str, optional
+            Path for exporting to filesystem. If path is None, the data are
+            only returned and not written to the filesystem, by default None.
+
+        Returns
+        -------
+        dict
+            Currently set specifications of the network.
+
+        Example
+        -------
+        Save the specifications of a network, clear them and restore them
+        afterwards.
+
+        >>> from tespy.components import Pipe, Sink, Source
+        >>> from tespy.connections import Connection
+        >>> from tespy.networks import Network
+        >>> nw = Network()
+        >>> nw.iterinfo = False
+        >>> so = Source('source')
+        >>> pi = Pipe('pipe', pr=1, Q=0)
+        >>> si = Sink('sink')
+        >>> c1 = Connection(so, 'out1', pi, 'in1')
+        >>> c2 = Connection(pi, 'out1', si, 'in1')
+        >>> nw.add_conns(c1, c2)
+        >>> c1.set_attr(fluid={'water': 1}, m=1, p=1e5, T=300)
+        >>> specs = nw.save_specifications()
+        >>> nw.clear_specifications()
+        >>> c1.m.is_set or pi.pr.is_set
+        False
+        >>> nw.restore_specifications(specs)
+        >>> c1.m.is_set and pi.pr.is_set
+        True
+        """
+        specs = {
+            "meta": _create_meta("specifications"),
+            "Connection": {}, "Component": {},
+            "UserDefinedEquation": {}, "UserDefinedVariable": {}
+        }
+        for c in self.conns["object"]:
+            data = c._save_specifications(self.units)
+            if data:
+                specs["Connection"][c.label] = data
+        for cp in self.comps["object"]:
+            data = cp._save_specifications(self.units)
+            if data:
+                specs["Component"][cp.label] = data
+        for label, ude in self.user_defined_eq.items():
+            specs["UserDefinedEquation"][label] = {"is_set": ude.is_set}
+        for label, udv in self.user_defined_var.items():
+            specs["UserDefinedVariable"][label] = {
+                "val": udv.variable.val_SI, "is_var": udv.variable.is_var
+            }
+
+        # decouple mutable values (e.g. dict or list type specifications)
+        # from the live containers, so the snapshot is unaffected by later
+        # in-place modifications
+        specs = deepcopy(specs)
+
+        if json_file_path:
+            os.makedirs(os.path.dirname(os.path.abspath(json_file_path)), exist_ok=True)
+            with open(json_file_path, "w") as f:
+                json.dump(specs, f, indent=2)
+
+        return specs
+
+    def clear_specifications(self):
+        r"""
+        Unset all specifications of the network.
+
+        Unsets every connection and component specification, deactivates all
+        :code:`UserDefinedEquation` objects and turns all
+        :code:`UserDefinedVariable` objects into constants. The network
+        topology, fluid property engines, design/offdesign setup and starting
+        values remain untouched.
+        """
+        for c in self.conns["object"]:
+            c._clear_specifications()
+        for cp in self.comps["object"]:
+            cp._clear_specifications()
+        for ude in self.user_defined_eq.values():
+            ude.is_set = False
+        for udv in self.user_defined_var.values():
+            udv.set_attr(is_var=False)
+
+    def restore_specifications(self, data):
+        r"""
+        Restore a set of specifications saved with
+        :py:meth:`save_specifications`.
+
+        All current specifications are cleared first, then the saved ones are
+        reapplied. The network must be topologically unchanged, i.e. all
+        labels in the saved data must still resolve to the same connections,
+        components, :code:`UserDefinedEquation` and
+        :code:`UserDefinedVariable` objects.
+
+        Parameters
+        ----------
+        data : dict, str
+            Specification data from :py:meth:`save_specifications` or path to a
+            json file holding them.
+        """
+        if not isinstance(data, dict):
+            with open(data, "r") as f:
+                data = json.load(f)
+        else:
+            data = deepcopy(data)
+        _check_meta(data, "specifications")
+
+        self.clear_specifications()
+
+        all_connections = {c.label: c for c in self.conns["object"]}
+        for label, specs in data.get("Connection", {}).items():
+            all_connections[label]._restore_specifications(
+                specs, all_connections, self.units
+            )
+        for label, specs in data.get("Component", {}).items():
+            self.get_comp(label)._restore_specifications(specs)
+        for label, specs in data.get("UserDefinedEquation", {}).items():
+            self.user_defined_eq[label].is_set = specs["is_set"]
+        for label, specs in data.get("UserDefinedVariable", {}).items():
+            self.user_defined_var[label].set_attr(
+                val=specs["val"], is_var=specs["is_var"]
+            )
 
     def save_csv(self, folder_path):
         """Export the results in multiple csv files in a folder structure
@@ -3970,7 +3932,7 @@ class Network:
             conn_type = c.__class__.__name__
             if conn_type not in connections:
                 connections[conn_type] = {}
-            connections[conn_type].update(c._serialize())
+            connections[conn_type].update(c._serialize(self.units))
         return connections
 
     def _export_components(self):
@@ -3985,19 +3947,168 @@ class Network:
         for c in self.comps["comp_type"].unique():
             components[c] = {}
             for cp in self.comps.loc[self.comps["comp_type"] == c, "object"]:
-                components[c].update(cp._serialize())
+                components[c].update(cp._serialize(self.units))
 
         return components
 
 
-def _construct_components(target_class, data, nw):
+FORMAT_VERSION = 2
+# files of earlier format versions carry parameter names that do not exist
+# anymore, tespy 0.11.4 writes the current names and migrates them
+_MIGRATION_VERSION = "0.11.4"
+
+_FILE_KINDS = {
+    "network": (
+        "a network export written by Network.export(), which is loaded with "
+        "Network.from_json() or Network.from_dict()"
+    ),
+    "state": (
+        "a network state written by Network.save(), which is passed as "
+        "design_path or init_path to Network.solve()"
+    ),
+    "specifications": (
+        "a set of specifications written by Network.save_specifications(), "
+        "which is loaded with Network.restore_specifications()"
+    ),
+    "subsystem": (
+        "a subsystem serialization created by Subsystem.from_network(), which "
+        "is loaded with Subsystem.from_dict()"
+    ),
+}
+
+
+def _create_meta(kind, status=None):
+    r"""
+    Create the :code:`meta` block of a serialized tespy artifact.
+
+    Parameters
+    ----------
+    kind : str
+        Kind of the artifact, one of :code:`network`, :code:`state`,
+        :code:`specifications` or :code:`subsystem`.
+
+    status : int, optional
+        Status of the last simulation of the network, only for data holding
+        results.
+
+    Returns
+    -------
+    dict
+        The meta block.
+    """
+    from tespy import __version__
+
+    meta = {
+        "kind": kind,
+        "format_version": FORMAT_VERSION,
+        "tespy_version": __version__,
+        "tespy_commit": logger.check_git_branch(),
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    if status is not None:
+        meta["status"] = status
+    return meta
+
+
+def _guess_kind(data):
+    # files written before the meta block was introduced can only be told
+    # apart by their top level keys
+    if "Subsystem" in data:
+        return "subsystem"
+    if "Network" in data:
+        return "network"
+    if "UserDefinedEquation" in data or "UserDefinedVariable" in data:
+        return "specifications"
+    if "Connection" in data and "Component" in data:
+        return "state"
+    return None
+
+
+def _check_meta(data, expected_kind):
+    r"""
+    Check that serialized data are of the expected kind and format version.
+
+    Data without a :code:`meta` block originate from tespy versions before the
+    block was introduced. Their kind is guessed from the top level keys and a
+    warning is issued.
+
+    Parameters
+    ----------
+    data : dict
+        The serialized data.
+
+    expected_kind : str
+        Kind of artifact the caller is able to load.
+    """
+    expected = _FILE_KINDS[expected_kind]
+    if not isinstance(data, dict):
+        msg = (
+            f"Expected {expected}, but the data are of type "
+            f"{type(data).__name__}."
+        )
+        logger.error(msg)
+        raise hlp.TESPyNetworkError(msg)
+
+    meta = data.get("meta")
+    if meta is None:
+        kind = _guess_kind(data)
+        if kind is None:
+            msg = (
+                f"Expected {expected}, but the data do not look like any file "
+                f"written by tespy. Found the top level keys {list(data)}."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        if kind == expected_kind:
+            msg = (
+                "The data do not contain a 'meta' block, so they were "
+                "created with a tespy version older than 0.11.3 and hold "
+                "parameter names this version does not know anymore. Load "
+                f"and save them again with tespy {_MIGRATION_VERSION} to "
+                "migrate them."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+    else:
+        kind = meta.get("kind")
+        format_version = meta.get("format_version")
+        if kind == expected_kind and (
+                not isinstance(format_version, int)
+                or format_version > FORMAT_VERSION):
+            msg = (
+                f"The data have the format version {format_version} and were "
+                f"created with tespy {meta.get('tespy_version')}, but this "
+                f"tespy version only supports format versions up to "
+                f"{FORMAT_VERSION}. Please update tespy."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        if kind == expected_kind and format_version < FORMAT_VERSION:
+            msg = (
+                f"The data have the format version {format_version} and were "
+                f"created with tespy {meta.get('tespy_version')}. They hold "
+                "parameter names this version does not know anymore. Load "
+                f"and save them again with tespy {_MIGRATION_VERSION} to "
+                "migrate them."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+
+    if kind != expected_kind:
+        found = _FILE_KINDS.get(kind, f"data of unknown kind '{kind}'")
+        msg = f"Expected {expected}, but got {found}."
+        logger.error(msg)
+        raise hlp.TESPyNetworkError(msg)
+
+
+def _construct_components(target_class, data):
     r"""
     Create TESPy component from class name and set parameters.
 
     Parameters
     ----------
-    component : str
-        Name of the component class to be constructed.
+    target_class : class
+        Class of the components to be constructed.
 
     data : dict
         Dictionary with component information.
@@ -4011,29 +4122,119 @@ def _construct_components(target_class, data, nw):
     for cp, cp_data in data.items():
         instances[cp] = target_class(cp)
         for param, param_data in cp_data.items():
-            container = instances[cp].get_attr(param)
-            if isinstance(container, dc):
+            try:
+                container = instances[cp].get_attr(param)
+            except KeyError:
+                msg = (
+                    f"The parameter {param} of component {cp} is not "
+                    "available anymore, ignoring the data from the file. "
+                    "The file may originate from an older version of tespy."
+                )
+                logger.warning(msg)
+                continue
+            if isinstance(container, DataContainer):
                 if "char_func" in param_data:
-                    if isinstance(container, dc_cc):
-                        param_data["char_func"] = CharLine(**param_data["char_func"])
-                    elif isinstance(container, dc_cm):
-                        param_data["char_func"] = CharMap(**param_data["char_func"])
+                    param_data["char_func"] = characteristic_from_dict(
+                        param_data["char_func"]
+                    )
 
-                if "val" in param_data:
-                    if "unit" in param_data and param_data["unit"] is not None:
-                        param_data["val"] = nw.units.ureg.Quantity(
-                            param_data["val"], param_data["unit"]
-                        )
-                    if "val0" in param_data:
-                        param_data["val0"] = param_data["val"]
-                container.set_attr(**param_data)
+                instances[cp]._deserialize_parameter(param, param_data)
             else:
                 instances[cp].set_attr(**{param: param_data})
 
     return instances
 
 
-def _construct_connections(target_class, data, comps):
+def _construct_subsystems(label, data, comps, conns, prefix="", parent=None, cls=Subsystem):
+    r"""
+    Create a subsystem and its nested subsystems on existing objects.
+
+    Parameters
+    ----------
+    label : str
+        Label of the subsystem.
+
+    data : dict
+        Structure of the subsystem.
+
+    comps : dict
+        Dictionary of all components by the label used in the data.
+
+    conns : dict
+        Dictionary of all connections by the label used in the data.
+
+    prefix : str
+        Prefix the labels of the members of the subsystem carry in the data.
+
+    parent : tespy.components.subsystem.Subsystem
+        Subsystem to add the subsystem to.
+
+    cls : class
+        Class to create the subsystem of.
+
+    Returns
+    -------
+    tespy.components.subsystem.Subsystem
+        The subsystem.
+    """
+    sub = cls.__new__(cls)
+    sub._prefix_members = not data.get("group", False)
+    sub._init_structure(label)
+    sub._class_name = data.get("class", cls.__name__)
+    sub.interface_map = data.get("interface_map", {})
+    if parent is not None:
+        parent.subsystems[label] = sub
+        sub.parent = parent
+
+    def get_component(name):
+        if name not in comps:
+            msg = f"The component {name} of the subsystem {sub.path} does not exist."
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        return comps[name]
+
+    for name in data["components"]:
+        comp = get_component(name)
+        owner = _owner(comp)
+        if owner is not None:
+            msg = (
+                f"The component {name} is a member of the subsystems "
+                f"{owner.path} and {sub.path}."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        local = name.removeprefix(prefix)
+        sub.comps[local] = comp
+        _subsystem_membership[comp] = weakref.ref(sub)
+        if local in ["inlet", "outlet"] and isinstance(comp, SubsystemInterface):
+            setattr(sub, local, comp)
+
+    for child_label, child_data in data.get("subsystems", {}).items():
+        child_prefix = prefix if child_data.get("group") else f"{prefix}{child_label}_"
+        _construct_subsystems(child_label, child_data, comps, conns, child_prefix, sub)
+
+    # a connection belongs to the deepest subsystem containing both ends
+    for name, conn in conns.items():
+        if _innermost_common(_owner(conn.source), _owner(conn.target)) is sub:
+            sub.conns[name.removeprefix(prefix)] = conn
+
+    inside = set(sub.get_components(recursive=True))
+    for key, port in data.get("ports", {}).items():
+        comp = get_component(port["component"])
+        if comp not in inside:
+            msg = (
+                f"The port {key} of the subsystem {sub.path} points to the "
+                f"component {port['component']}, which is not part of the "
+                "subsystem."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        sub.ports[key] = (comp, port["port"])
+
+    return sub
+
+
+def _construct_connections(target_class, data, comps, units=None):
     r"""
     Create TESPy connection from data in the .json-file and its parameters.
 
@@ -4063,6 +4264,6 @@ def _construct_connections(target_class, data, comps):
         )
 
     for label, conn_data in data.items():
-        conns[label]._deserialize(conn_data, conns)
+        conns[label]._deserialize(conn_data, conns, units)
 
     return conns

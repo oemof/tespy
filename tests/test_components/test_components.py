@@ -32,10 +32,11 @@ QUANTITY_EXEMPTIONS = {
     "HeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4"},
     "Condenser": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4"},
     "Desuperheater": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4"},
-    "SectionedHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4", "re_exp_r", "re_exp_sf"},
-    "MovingBoundaryHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4", "re_exp_r", "re_exp_sf"},
+    "SectionedHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4", "re_exp_r", "re_exp_sf", "re_exp_hot", "re_exp_cold"},
+    "MovingBoundaryHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4", "re_exp_r", "re_exp_sf", "re_exp_hot", "re_exp_cold"},
     "SimpleHeatExchanger": {"zeta", "zeta_d4", "ks_HW"},
     "ParabolicTrough": {"zeta", "zeta_d4", "c_1", "c_2", "iam_1", "iam_2", "ks_HW"},
+    "NTUHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4", "NTU"},
     "ParallelFlowHeatExchanger": {"zeta1", "zeta1_d4", "zeta2", "zeta2_d4"},
     "SolarCollector": {"zeta", "zeta_d4", "lkf_lin", "lkf_quad", "ks_HW"},
     "Pipe": {"zeta", "zeta_d4", "ks_HW"},
@@ -52,10 +53,18 @@ def properties_of(instance):
     ]
 
 
+DEPRECATED_PARAMETERS = {
+    "PolynomialCompressor": {"reference_state"},
+    "PolynomialCompressorWithCooling": {"reference_state"},
+}
+
+
 def all_properties_of(instance):
+    deprecated = DEPRECATED_PARAMETERS.get(type(instance).__name__, set())
     return [
         prop
-        for prop, container in instance.get_parameters().items()
+        for prop in instance.get_parameters()
+        if prop not in deprecated
     ]
 
 
@@ -127,4 +136,6 @@ def test_num_equations_with_func_or_structure_matrix(cls_name, prop):
 def test_unset(cls_name, prop):
 
     instance = component_registry.items[cls_name]("")
+    if instance.get_attr(prop).result_only:
+        pytest.skip("result-only parameter cannot be unset")
     instance.set_attr(**{prop: None})

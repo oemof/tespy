@@ -14,29 +14,34 @@ SPDX-License-Identifier: MIT
 
 import math
 import warnings
-from collections import deque
 
 import numpy as np
 import pandas as pd
+from tabulate import tabulate
 
 from tespy.tools import logger
 from tespy.tools.characteristics import CharLine
 from tespy.tools.characteristics import CharMap
 from tespy.tools.characteristics import load_default_char as ldc
-from tespy.tools.data_containers import ComponentCharacteristicMaps as dc_cm
-from tespy.tools.data_containers import ComponentCharacteristics as dc_cc
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import GroupedComponentCharacteristics as dc_gcc
-from tespy.tools.data_containers import GroupedComponentProperties as dc_gcp
-from tespy.tools.global_vars import ERR
+from tespy.tools.data_containers import ArrayParameter
+from tespy.tools.data_containers import CharacteristicData
+from tespy.tools.data_containers import CharacteristicEquation
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.data_containers import OptionalEquation
+from tespy.tools.data_containers import ParameterGroup
+from tespy.tools.data_containers import ScalarParameter
+from tespy.tools.data_containers import _display_repr
+from tespy.tools.data_containers import _format_value
+from tespy.tools.fluid_properties import h_mix_pT
+from tespy.tools.global_vars import LIMIT_RTOL
 from tespy.tools.helpers import TESPyNetworkError
 from tespy.tools.helpers import _get_dependents
 from tespy.tools.helpers import _get_vector_dependents
 from tespy.tools.helpers import _partial_derivative
 from tespy.tools.helpers import _partial_derivative_vecvar
-from tespy.tools.units import _UNITS
-from tespy.tools.units import SI_UNITS
+from tespy.tools.helpers import _topological_sort
+from tespy.tools.helpers import _validate_dependents
 
 
 def component_registry(type):
@@ -45,35 +50,6 @@ def component_registry(type):
 
 
 component_registry.items = {}
-
-
-def _topological_sort(calc_items):
-    """Return keys of calc_items in topological order based on calc_deps.
-
-    Raises ValueError if a dependency cycle is detected.
-    """
-    successors = {k: [] for k in calc_items}
-    in_degree = {k: 0 for k in calc_items}
-    for k, dc in calc_items.items():
-        for dep in dc.calc_deps:
-            if dep in calc_items:
-                successors[dep].append(k)
-                in_degree[k] += 1
-
-    queue = deque(k for k in calc_items if in_degree[k] == 0)
-    ordered = []
-    while queue:
-        k = queue.popleft()
-        ordered.append(k)
-        for succ in successors[k]:
-            in_degree[succ] -= 1
-            if in_degree[succ] == 0:
-                queue.append(succ)
-
-    if len(ordered) != len(calc_items):
-        cycle = set(calc_items) - set(ordered)
-        raise ValueError(f"Cycle detected in calc_deps: {cycle}")
-    return ordered
 
 
 @component_registry
@@ -132,7 +108,16 @@ class Component:
     <class 'tespy.components.component.Component'>
     """
 
+    # deprecated parameter names: old name -> (new name, removal version)
     _parameter_aliases = {}
+    _is_wrapper_branch_source = False
+
+    @classmethod
+    def _get_parameter_aliases(cls):
+        aliases = {}
+        for klass in reversed(cls.__mro__):
+            aliases.update(klass.__dict__.get("_parameter_aliases", {}))
+        return aliases
 
     def __init__(self, label, **kwargs):
 
@@ -156,18 +141,29 @@ class Component:
         self.bypass = False
         self.fkt_group = self.label
         self._local_connection_design_state = {}
+        # the network assigns the connections at the ports, the empty ports
+        # let the constraints be built before that
+        self.inl, self.outl = [], []
+        self.power_inl, self.power_outl = [], []
+        self.heat_inl, self.heat_outl = [], []
 
         # add container for components attributes
         self.parameters = self.get_parameters().copy()
         self.__dict__.update(self.parameters)
+        self._mark_consumed_parameters()
         self.set_attr(**kwargs)
 
-        self.num_i = len(self.inlets())
-        self.num_o = len(self.outlets())
-        self.num_power_i = len(self.powerinlets())
-        self.num_power_o = len(self.poweroutlets())
-        self.num_heat_i = len(self.heatinlets())
-        self.num_heat_o = len(self.heatoutlets())
+    def _mark_consumed_parameters(self):
+        """Parameters read by a group, an optional equation or a mandatory
+        constraint accept specifications although they carry no equation of
+        their own."""
+        consumers = list(self.parameters.values())
+        consumers += list(self.get_mandatory_constraints().values())
+        for consumer in consumers:
+            elements = getattr(consumer, "elements", [])
+            optional = getattr(consumer, "optional_elements", [])
+            for element in elements + optional:
+                self.parameters[element]._consumed = True
 
     def set_attr(self, **kwargs):
         r"""
@@ -181,8 +177,24 @@ class Component:
         offdesign : list
             List containing offdesign parameters (stated as String).
 
-        design_path: str
+        design_path : str
             Path to the components design case.
+
+        local_design : boolean
+            Treat this component in design mode in an offdesign calculation.
+
+        local_offdesign : boolean
+            Treat this component in offdesign mode in a design calculation.
+
+        printout : boolean
+            Include this component in the network's results printout.
+
+        char_warnings : boolean
+            Ignore warnings on default characteristics usage for this
+            component.
+
+        bypass : boolean
+            Bypass the component, i.e. pass the inlet states to the outlets.
 
         **kwargs :
             See the class documentation of desired component for available
@@ -194,16 +206,15 @@ class Component:
         components share the
         :py:meth:`tespy.components.component.Component.set_attr` method.
         """
-        for old, new in self._parameter_aliases.items():
-            if old in kwargs:
+        for old, (new, version) in self._get_parameter_aliases().items():
+            if old in kwargs and new in self.parameters:
                 warnings.warn(
                     f"The parameter '{old}' of component {self.label!r} is "
-                    f"deprecated. Use '{new}' instead.",
+                    f"deprecated and will be removed in version {version}. "
+                    f"Use '{new}' instead.",
                     FutureWarning, stacklevel=2
                 )
-                kwargs[new] = kwargs[old]
-                if kwargs[old] == 'var':
-                    del kwargs[old]
+                kwargs[new] = kwargs.pop(old)
         for key, value in kwargs.items():
             if key in self.parameters:
                 self._set_parameter(key, value)
@@ -238,6 +249,15 @@ class Component:
             )
             logger.error(msg)
             raise TypeError(msg)
+        for old, (new, version) in self._get_parameter_aliases().items():
+            if old in value and new in self.parameters:
+                warnings.warn(
+                    f"The parameter '{old}' of component {self.label!r} is "
+                    f"deprecated and will be removed in version {version}. "
+                    f"Use '{new}' instead.",
+                    FutureWarning, stacklevel=3
+                )
+                value = [new if v == old else v for v in value]
         if not set(value).issubset(self.parameters.keys()):
             keys = ", ".join(self.parameters.keys())
             msg = (
@@ -266,6 +286,51 @@ class Component:
         if key == 'design_path' and value is None:
             self._local_connection_design_state = {}
 
+    def __repr__(self):
+        return _display_repr(self)
+
+    __str__ = __repr__
+
+    def _repr_compact(self):
+        return f"{type(self).__name__}({self.label!r})"
+
+    def _repr_extensive(self):
+        title = f"{type(self).__name__}: {self.label}"
+        rows = []
+        for key, data in self.parameters.items():
+            if isinstance(data, ComponentParameter):
+                if not data.is_set and np.isnan(data.val):
+                    continue
+                spec = "var" if data.is_var else ("set" if data.is_set else "")
+                rows.append([
+                    key,
+                    _format_value(data.val),
+                    data._display_unit(),
+                    f"{data.val_SI:.4e}",
+                    spec
+                ])
+            elif isinstance(data, ArrayParameter):
+                val = data.val if data.val is not None else data.val_SI
+                if val is not None:
+                    rows.append([key, "[...]", data._display_unit(), "", ""])
+            elif isinstance(data, CharacteristicData):
+                if data.is_set:
+                    rows.append([key, "characteristic", "", "", "set"])
+            elif isinstance(data, ParameterGroup):
+                if data.is_set:
+                    rows.append([key, "parameter group", "", "", "set"])
+            elif isinstance(data, OptionalEquation):
+                if data.is_set:
+                    rows.append([key, "equation", "", "", "set"])
+        if not rows:
+            return f"{title}\nno specifications or results"
+        table = tabulate(
+            rows, headers=["parameter", "value", "unit", "SI value", "spec"],
+            tablefmt="simple", disable_numparse=True,
+            colalign=("left", "right", "left", "right", "left")
+        )
+        return "\n".join([title, "", table])
+
     def get_attr(self, key):
         r"""
         Get the value of a component's attribute.
@@ -287,13 +352,13 @@ class Component:
             logger.error(msg)
             raise KeyError(msg)
 
-    def _serialize(self):
+    def _serialize(self, units=None):
         export = {}
         for k in self._serializable():
             export.update({k: self.get_attr(k)})
         for k in self.parameters:
             data = self.get_attr(k)
-            export.update({k: data._serialize()})
+            export.update({k: data._serialize(units)})
 
         return {self.label: export}
 
@@ -304,9 +369,42 @@ class Component:
             "design_path", "printout", "fkt_group", "char_warnings", "bypass"
         ]
 
+    def _save_specifications(self, units):
+        specs = {}
+        for key, container in self.parameters.items():
+            if not container.is_set:
+                continue
+            if isinstance(container, ComponentParameter):
+                specs[key] = {
+                    "val": container.val,
+                    "unit": container._unit_for_export(units),
+                    "is_set": True,
+                    "is_var": container.is_var
+                }
+            else:
+                specs[key] = container._serialize(units)
+        return specs
+
+    def _clear_specifications(self):
+        for container in self.parameters.values():
+            container.is_set = False
+            if isinstance(container, ComponentParameter):
+                container.is_var = False
+
+    def _restore_specifications(self, data):
+        for key, param_data in data.items():
+            self._deserialize_parameter(key, param_data)
+
+    def _deserialize_parameter(self, key, data):
+        """Write the data of one parameter from a file or a specification
+        snapshot into its container. Components translate the data of
+        parameters whose container changed in earlier versions here."""
+        self.get_attr(key).set_attr(**data)
+
     def _get_result_attributes(self):
         return [
-            key for key, p in self.parameters.items() if isinstance(p, dc_cp)
+            key for key, p in self.parameters.items()
+            if isinstance(p, ComponentParameter)
         ]
 
     def collect_results(self):
@@ -314,7 +412,7 @@ class Component:
         for key in self._get_result_attributes():
             p = self.get_attr(key)
             if (p.func is not None or (p.func is None and p.is_set) or
-                    p.is_result or p.structure_matrix is not None):
+                    p.calc is not None or p.structure_matrix is not None):
                 result[key] = p.val
             else:
                 result[key] = np.nan
@@ -335,7 +433,7 @@ class Component:
     def get_variables(self):
         variables = {}
         for key, data in self.parameters.items():
-            if isinstance(data, dc_cp):
+            if isinstance(data, ComponentParameter):
                 if data.is_var:
                     variables.update({key: data})
 
@@ -382,25 +480,6 @@ class Component:
 
             sum_eq += constraint.num_eq_sets
 
-        for old, new in self._parameter_aliases.items():
-            if old not in self.parameters or new not in self.parameters:
-                continue
-            for lst_name in ('design', 'offdesign'):
-                lst = getattr(self, lst_name)
-                if old in lst:
-                    warnings.warn(
-                        f"Parameter '{old}' of component {self.label!r} is "
-                        f"deprecated. Use '{new}' instead.",
-                        FutureWarning, stacklevel=2
-                    )
-                    lst[lst.index(old)] = new
-            old_p = self.get_attr(old)
-            new_p = self.get_attr(new)
-            if old_p.is_set and not new_p.is_set:
-                new_p.is_set = True
-            if hasattr(old_p, 'design') and old_p.design and not getattr(new_p, 'design', None):
-                new_p.design = old_p.design
-
         if not self.bypass:
             sum_eq = self._setup_user_imposed_constraints(row_idx, sum_eq)
 
@@ -408,7 +487,7 @@ class Component:
 
     def _setup_user_imposed_constraints(self, row_idx, sum_eq):
         for key, data in self.parameters.items():
-            if isinstance(data, dc_cp):
+            if isinstance(data, ComponentParameter):
                 if data.is_var:
                     self.num_vars += 1
                     data._potential_var = True
@@ -417,32 +496,23 @@ class Component:
                 self.prop_specifications[key] = data.is_set
                 self.var_specifications[key] = data.is_var
 
-            # component characteristics
-            elif isinstance(data, dc_cc):
+            elif isinstance(data, CharacteristicData):
                 if data.func is not None:
                     self.char_specifications[key] = data.is_set
-                if data.char_func is None:
-                    try:
-                        data.char_func = ldc(
-                            self.__class__.__name__, key, 'DEFAULT', CharLine
-                        )
-                    except KeyError:
-                        data.char_func = CharLine()
+                char_type = data._char_types()[0]
+                if data.char_func is None and char_type in (CharLine, CharMap):
+                    for cls in type(self).__mro__:
+                        try:
+                            data.set_default(
+                                ldc(cls.__name__, key, 'DEFAULT', char_type)
+                            )
+                            break
+                        except KeyError:
+                            continue
+                    else:
+                        data.set_default(char_type())
 
-            # component characteristics
-            elif isinstance(data, dc_cm):
-                if data.func is not None:
-                    self.char_specifications[key] = data.is_set
-                if data.char_func is None:
-                    try:
-                        data.char_func = ldc(
-                            self.__class__.__name__, key, 'DEFAULT', CharMap
-                        )
-                    except KeyError:
-                        data.char_func = CharMap()
-
-            # grouped component properties
-            elif type(data) == dc_gcp:
+            elif isinstance(data, ParameterGroup):
                 is_set = True
                 for e in data.elements:
                     if not self.get_attr(e).is_set:
@@ -468,10 +538,11 @@ class Component:
                     data.set_attr(is_set=False)
                 self.group_specifications[key] = data.is_set
 
-            # grouped component characteristics
-            elif type(data) == dc_gcc:
+            elif isinstance(data, OptionalEquation):
                 self.group_specifications[key] = data.is_set
-            # add equations to structure matrix
+
+            if not hasattr(data, "num_eq_sets"):
+                continue
             structure_matrix = data.structure_matrix is not None
             func = data.func is not None
             if data.is_set and (structure_matrix or func):
@@ -495,6 +566,9 @@ class Component:
             vector_dependents = [{} for _ in range(data.num_eq)]
         else:
             dependents = data.dependents(**data.func_params)
+            _validate_dependents(
+                dependents, f"equation {value} of component {self.label}"
+            )
             if type(dependents) == list:
                 scalar_dependents = _get_dependents(dependents)
                 vector_dependents = [{} for _ in range(data.num_eq)]
@@ -507,6 +581,7 @@ class Component:
                     vector_dependents = [{} for _ in range(data.num_eq)]
 
         eq_dict[value]._scalar_dependents = scalar_dependents
+        eq_dict[value]._sorted_scalar_dependents = None
         eq_dict[value]._vector_dependents = vector_dependents
         eq_dict[value]._first_eq_index = eq_counter
 
@@ -525,7 +600,6 @@ class Component:
             Network this component is integrated in.
         """
         self.num_eq = 0
-        self.it = 0
         self.equations = {}
         self._equation_lookup = {}
         self._equation_scalar_dependents_lookup = {}
@@ -570,13 +644,13 @@ class Component:
 
     def get_mandatory_constraints(self):
         return {
-            'mass_flow_constraints': dc_cmc(**{
+            'mass_flow_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'm'},
                 'description': "mass flow equality constraint(s)"
             }),
-            'fluid_constraints': dc_cmc(**{
+            'fluid_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'fluid'},
@@ -609,8 +683,10 @@ class Component:
             ``"poweroutlets"``, ``"heatinlets"``, ``"heatoutlets"``.
             Each value is a dict with at least a ``"type"`` key:
 
-            ``{"type": "fixed", "ports": [...]}``
-                The port list is static.
+            ``{"type": "fixed", "ports": [...], "descriptions": {...}}``
+                The port list is static, ``descriptions`` holds the role of
+                a port by its name where :py:meth:`port_descriptions`
+                declares one.
 
             ``{"type": "variable", "parameter": str, "pattern": str, "min": int}``
                 Port count is controlled by *parameter*.  *pattern* is a
@@ -626,15 +702,26 @@ class Component:
         ):
             attr = inspect.getattr_static(cls, port_type, None)
             if isinstance(attr, staticmethod):
+                ports = getattr(cls, port_type)()
+                descriptions = cls.port_descriptions()
                 result[port_type] = {
                     "type": "fixed",
-                    "ports": getattr(cls, port_type)(),
+                    "ports": ports,
+                    "descriptions": {
+                        port: descriptions[port] for port in ports
+                        if port in descriptions
+                    },
                 }
             else:
                 # Instance method — subclass should override port_schema()
                 # but provide a safe fallback so schema generation never crashes.
                 result[port_type] = {"type": "unknown"}
         return result
+
+    @staticmethod
+    def port_descriptions():
+        """Role of the ports by name, e.g. :code:`{"in1": "hot side"}`."""
+        return {}
 
     @staticmethod
     def inlets():
@@ -659,6 +746,30 @@ class Component:
     @staticmethod
     def heatoutlets():
         return []
+
+    @property
+    def num_i(self):
+        return len(self.inlets())
+
+    @property
+    def num_o(self):
+        return len(self.outlets())
+
+    @property
+    def num_power_i(self):
+        return len(self.powerinlets())
+
+    @property
+    def num_power_o(self):
+        return len(self.poweroutlets())
+
+    @property
+    def num_heat_i(self):
+        return len(self.heatinlets())
+
+    @property
+    def num_heat_o(self):
+        return len(self.heatoutlets())
 
     @property
     def all_connections(self):
@@ -795,9 +906,157 @@ class Component:
                 return local_state[param]
         return getattr(conn, param).design
 
+    def initial_state(self, port):
+        r"""
+        Expected state at the given port for starting value selection.
+
+        Returns :code:`None` for no expectation or a dict with a
+        :code:`"phase"` key (:code:`"liquid"`, :code:`"gas"` or
+        :code:`"two-phase"`) and an optional temperature hint :code:`"T"`
+        in Kelvin. The phase refers to the side of the two phase dome
+        below the critical pressure and to the side of the critical
+        isotherm above it.
+        """
+        return None
+
+    def _initial_port_enthalpy(self, connection, port):
+        r"""
+        Enthalpy at a port for the initial state based guesses
+
+        Returns in order:
+
+        Either the connection's enthalpy when it already holds a value, the
+        enthalpy at the connection's temperature hint, the enthalpy of the
+        declared port state or the ambient temperature as fallback.
+        """
+        h = connection.h.val_SI
+        # 0 is the placeholder of unset enthalpies during the starting value
+        # assignment
+        if not np.isnan(h) and h != 0:
+            return h
+        T_hint = connection._temperature_hint()
+        if T_hint is not None:
+            try:
+                return h_mix_pT(
+                    connection.p.val_SI, T_hint, connection.fluid_data,
+                    connection.mixing_rule
+                )
+            except ValueError:
+                pass
+        state = self.initial_state(port)
+        if state is not None:
+            result = connection._h_for_state(state)
+            if result is not None:
+                return result[0]
+
+        # mixtures and undeclared ports: ambient temperature as
+        # representative state
+        return h_mix_pT(
+            connection.p.val_SI, 293.15, connection.fluid_data,
+            connection.mixing_rule
+        )
+
+    def _initial_temperature_edges(self):
+        r"""
+        Approximate temperature relations between the ports.
+
+        The relations reconcile a temperature per connection before the
+        starting enthalpies are selected. Every relation is a tuple
+        :code:`(connection_in, connection_out, offset, weight)` meaning
+        :code:`T_outlet = T_inlet + offset` as a rough guess. The default
+        assumes unchanged temperature for components with a single inlet
+        and a single outlet.
+        """
+        if len(self.inl) == 1 and len(self.outl) == 1:
+            return [(self.inl[0], self.outl[0], 0.0, 1.0)]
+        return []
+
+    def _initial_affine_edges(self):
+        r"""
+        Approximate affine relations between inlet and outlet properties.
+
+        The relations seed the starting value propagation: known values
+        travel along them through the network before the local component
+        anchors of :code:`initialise_source` and :code:`initialise_target`
+        fill whatever remains unreached. Every relation is a tuple
+        :code:`(container_in, container_out, factor, offset)` meaning
+        :code:`outlet = factor * inlet + offset` as a rough guess, with an
+        optional fifth element weighting the relation in the least squares
+        propagation (default 1). The
+        default assumes a small pressure drop and unchanged enthalpy for
+        components with a single inlet and a single outlet: the offset from
+        pressure equality keeps friction equations away from their zero
+        pressure difference boundary.
+        """
+        if len(self.inl) == 1 and len(self.outl) == 1:
+            return [
+                (self.inl[0].p, self.outl[0].p, 0.99, 0.0),
+                (self.inl[0].h, self.outl[0].h, 1.0, 0.0),
+            ]
+        return []
+
+    def _initial_flow_relations(self):
+        r"""
+        Approximate linear relations between the flow variables.
+        """
+        return []
+
+    def _initial_composition(self, outlet):
+        r"""
+        Approximate composition of a variable fluid composition at an outlet.
+
+        Returns
+        -------
+        dict
+            Mass fractions as generic starting values, :code:`None` if the
+            component has no information on the composition.
+        """
+        return None
+
+    def _flow_presolve_ignored_rows(self):
+        r"""
+        Equations to leave out of the flow presolve of the starting values.
+
+        Called after the starting values of pressure and enthalpy are
+        complete. A component returns the solver equation numbers of those
+        of its equations that would carry misleading information on the mass
+        and energy flows when evaluated on the guessed property field.
+
+        Returns
+        -------
+        list
+            Solver equation numbers.
+        """
+        return []
+
+    def _equation_rows(self, constraint):
+        r"""Solver equation numbers of one of the component's constraints."""
+        return [
+            eq_num for eq_num, (name, _) in self._equation_lookup.items()
+            if name == constraint
+        ]
+
+    def _separate_flat_enthalpy_starts(self, seeded):
+        r"""
+        Impose a minimum enthalpy difference on the starting values.
+
+        Called after the starting value generation is complete. Components
+        whose energy balance couples an unknown mass flow to an enthalpy
+        difference override this: a difference of exactly zero removes the
+        mass flow from the balance's derivatives and renders the Jacobian
+        singular at the starting point. Returns the number of modified
+        values.
+        """
+        return 0
+
     def initialise_source(self, c, key):
         r"""
-        Return a starting value for pressure and enthalpy at outlet.
+        Return a generic pressure starting value at the outlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -810,7 +1069,7 @@ class Component:
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
 
             .. math::
 
@@ -823,7 +1082,12 @@ class Component:
 
     def initialise_target(self, c, key):
         r"""
-        Return a starting value for pressure and enthalpy at inlet.
+        Return a generic pressure starting value at the inlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -836,7 +1100,7 @@ class Component:
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
 
             .. math::
 
@@ -847,7 +1111,7 @@ class Component:
         """
         return 0
 
-    def _set_design_parameters(self, mode, data):
+    def _set_design_parameters(self, mode, data, units):
         r"""
         Set or unset design values of component parameters.
 
@@ -865,16 +1129,16 @@ class Component:
             self.new_design = True
 
         for key, dc in self.parameters.items():
-            if isinstance(dc, dc_cp):
+            if isinstance(dc, ComponentParameter):
                 if (
                         ((mode == 'offdesign' and not self.local_design) or
                         (mode == 'design' and self.local_offdesign)) and
                         (data.get(key) is not None)
                     ):
                     if f"{key}_unit" in data:
-                        value = _UNITS.ureg.Quantity(
-                            data[key], data[f"{key}_unit"]
-                        ).to(SI_UNITS[dc.quantity]).magnitude
+                        value = units.value_to_SI(
+                            data[key], data[f"{key}_unit"], dc.quantity
+                        )
                     else:
                         value = data[key]
                     self.get_attr(key).design = float(value)
@@ -891,8 +1155,9 @@ class Component:
     def calc_parameters(self):
         r"""Postprocessing parameter calculation.
 
-        Each :py:class:`~tespy.tools.data_containers.ComponentProperties`
-        whose :code:`calc` attribute is set is called here in topological
+        Each :py:class:`~tespy.tools.data_containers.ComponentParameter` and
+        :py:class:`~tespy.tools.data_containers.ArrayParameter` whose
+        :code:`calc` attribute is set is called here in topological
         order (respecting :code:`calc_deps` dependencies).
 
         .. note::
@@ -906,7 +1171,7 @@ class Component:
             can also be used in the residual calculations during iterations.
 
             **Pattern B - derived properties** (T, v, x, ...): methods like
-            :code:`_calc_ttd_u` or :code:`_calc_td_log` call helpers such as
+            :code:`_calc_ttd_u` or :code:`_calc_lmtd` call helpers such as
             :code:`calc_T()` which rely on values that are computed during
             connection postprocessing (e.g. :code:`connection.T.val_SI`). These
             methods must **only** be called in postprocessing, never during
@@ -918,19 +1183,89 @@ class Component:
         """
         calc_items = {
             k: dc for k, dc in self.parameters.items()
-            if isinstance(dc, dc_cp) and dc.calc is not None
+            if isinstance(dc, (ComponentParameter, ArrayParameter))
+            and dc.calc is not None
         }
         for k in _topological_sort(calc_items):
             dc = calc_items[k]
             dc.val_SI = dc.calc(**dc.calc_params)
 
+    def calc_results(self, units):
+        r"""Postprocess this component's parameters.
+
+        Calculates the parameter results, checks the value limits and - for
+        fixed input parameters - compares the calculated result against the
+        originally specified value.
+
+        Returns
+        -------
+        tuple
+            Two booleans: no parameter limits violated, all fixed input
+            parameters match their calculated results.
+        """
+        self.calc_parameters()
+        _converged = self.check_parameter_bounds()
+        _specifications_matched = True
+        for key, value in self.parameters.items():
+            if isinstance(value, ArrayParameter):
+                value.set_val_from_SI(units)
+            elif isinstance(value, ScalarParameter):
+                if value.is_set and not value.is_var:
+                    if self.bypass:
+                        continue
+                    result = value.value_from_SI(units)
+                    if not np.isclose(result, value.val, 1e-3, 1e-3):
+                        _specifications_matched = False
+                        msg = (
+                            "The simulation converged but the calculated "
+                            f"result {result} {value.unit} for the fixed "
+                            "input parameter "
+                            f"{key} is not equal to the originally specified "
+                            f"value: {value.val}. Usually, this can happen, "
+                            "when a method internally manipulates the "
+                            "associated equation during iteration in order to "
+                            "allow progress in situations, when the equation "
+                            "is otherwise not well defined for the current"
+                            "values of the variables, e.g. in case a negative "
+                            "root would need to be evaluated.  Often, this "
+                            "can happen during the first iterations and then "
+                            "will resolve itself as convergence progresses. "
+                            "In this case it did not, meaning convergence was "
+                            "not actually achieved."
+                        )
+                        logger.warning(msg)
+                else:
+                    value.set_val_from_SI(units)
+        return _converged, _specifications_matched
+
     def check_parameter_bounds(self):
-        r"""Check parameter value limits."""
+        r"""Check parameter value limits and the range of the characteristics.
+
+        The check of a scalar parameter is relative to the magnitude of the
+        parameter itself or - where a value is small by construction, e.g. a
+        heat loss compared to the thermal input - to the magnitude of the
+        parameter named in :code:`limit_scale`. A value beyond a bound by less
+        than :code:`LIMIT_RTOL` times that scale is numerical noise of the
+        converged solution: it is snapped onto the bound instead of being
+        reported as a violation.
+
+        Every characteristic in use is checked at the inputs of its equation,
+        see :py:meth:`get_char_inputs`. An operating point outside the range
+        of the data is a violation, unless the characteristic extrapolates: it
+        then only logs a warning, the physical limits of the resulting
+        parameters are checked separately.
+        """
         _no_limit_violated = True
         for p in self.parameters.keys():
             data = self.get_attr(p)
-            if isinstance(data, dc_cp):
-                if data.val_SI > data.max_val + ERR:
+            if isinstance(data, ComponentParameter):
+                scale = max(abs(data.val_SI), 1.0)
+                if data.limit_scale is not None:
+                    reference = self.get_attr(data.limit_scale).val_SI
+                    if reference is not None and not np.isnan(reference):
+                        scale = max(scale, abs(reference))
+                tolerance = LIMIT_RTOL * scale
+                if data.val_SI > data.max_val + tolerance:
                     msg = (
                         f"Invalid value for {p}: {p} = {data.val_SI} above "
                         f"maximum value ({data.max_val}) at component "
@@ -939,7 +1274,7 @@ class Component:
                     logger.warning(msg)
                     _no_limit_violated = False
 
-                elif data.val_SI < data.min_val - ERR:
+                elif data.val_SI < data.min_val - tolerance:
                     msg = (
                         f"Invalid value for {p}: {p} = {data.val_SI} below "
                         f"minimum value ({data.min_val}) at component "
@@ -948,19 +1283,82 @@ class Component:
                     logger.warning(msg)
                     _no_limit_violated = False
 
-            elif isinstance(data, dc_cc) and data.is_set:
-                if data.param is not None:
-                    expr = self.get_char_expr(data.param, **data.char_params)
-                    data.char_func.get_domain_errors(expr, self.label)
+                elif data.val_SI > data.max_val:
+                    data.val_SI = data.max_val
 
-            elif isinstance(data, dc_gcc) and data.is_set:
-                for char in data.elements:
-                    char_data = self.get_attr(char)
-                    expr = self.get_char_expr(
-                        char_data.param, **char_data.char_params)
-                    char_data.char_func.get_domain_errors(expr, self.label)
+                elif data.val_SI < data.min_val:
+                    data.val_SI = data.min_val
+
+        for key in self.characteristics_in_use():
+            data = self.get_attr(key)
+            inputs = self.get_char_inputs(key)
+            if inputs is None:
+                continue
+            for violation in data.domain_violations(*inputs):
+                index = data.axes.index(violation.axis) if data.axes else 0
+                msg = violation.message(key, self.label, data.input_unit(index))
+                if data.extrapolate:
+                    msg += " The characteristic is extrapolated."
+                else:
+                    msg += " The characteristic is evaluated at that bound."
+                    _no_limit_violated = False
+                logger.warning(msg)
 
         return _no_limit_violated
+
+    def characteristics_in_use(self):
+        r"""Names of the characteristic parameters an active equation reads.
+
+        A :py:class:`~tespy.tools.data_containers.CharacteristicEquation` is
+        in use when it is set, a
+        :py:class:`~tespy.tools.data_containers.CharacteristicData` when it is
+        an element of an active optional equation or of a mandatory
+        constraint.
+
+        Returns
+        -------
+        list
+            Parameter names in the order of the parameters.
+        """
+        keys = {}
+        equations = dict(self.parameters)
+        equations.update(getattr(self, "constraints", {}))
+        for key, data in equations.items():
+            if isinstance(data, CharacteristicEquation):
+                if data.is_set:
+                    keys[key] = None
+            elif isinstance(data, (OptionalEquation, MandatoryConstraint)):
+                if isinstance(data, OptionalEquation) and not data.is_set:
+                    continue
+                for element in data.elements:
+                    if isinstance(self.get_attr(element), CharacteristicData):
+                        keys[element] = None
+        return list(keys)
+
+    def get_char_inputs(self, key):
+        r"""Inputs of a characteristic at the current state of the component.
+
+        The equation of the characteristic evaluates it at these inputs, the
+        range check after convergence tests them against the data. The base
+        implementation covers characteristics with a :code:`param`, see
+        :py:meth:`get_char_expr`. Components override this method for
+        characteristics with other inputs.
+
+        Parameters
+        ----------
+        key : str
+            Name of the characteristic parameter.
+
+        Returns
+        -------
+        tuple
+            SI inputs, one per input axis, :code:`None` if the inputs of the
+            characteristic are not known to the component.
+        """
+        data = self.get_attr(key)
+        if data.param is None:
+            return None
+        return (self.get_char_expr(data.param, **data.char_params),)
 
     def convergence_check(self):
         return
@@ -1022,8 +1420,9 @@ class Component:
         k : int
             equation number in systems of equations
 
-        variable : str
-            Connection variable name, e.g. :code:`h`.
+        **kwargs :
+            :code:`variable` (str) is the connection variable name, e.g.
+            :code:`h`.
         """
         variable = kwargs.get("variable")
         for count, (i, o) in enumerate(zip(self.inl, self.outl)):
@@ -1064,13 +1463,9 @@ class Component:
 
             .. math::
 
-                0 = \begin{cases}
-                p_{in} - p_{out} & |\dot{m}| < \epsilon \\
-                \frac{\zeta}{D^4} - \frac{(p_{in} - p_{out}) \cdot \pi^2}
-                {8 \cdot \dot{m}_{in} \cdot |\dot{m}_{in}| \cdot \frac{v_{in} +
-                v_{out}}{2}} &
-                |\dot{m}| > \epsilon
-                \end{cases}
+                0 = p_{in} - p_{out} - \frac{\zeta}{D^4} \cdot
+                \frac{8 \cdot \dot{m}_{in} \cdot |\dot{m}_{in}| \cdot
+                \frac{v_{in} + v_{out}}{2}}{\pi^2}
 
         Note
         ----
@@ -1083,21 +1478,24 @@ class Component:
 
             \frac{\zeta}{D^4} = \frac{\Delta p \cdot \pi^2}
             {8 \cdot \dot{m}^2 \cdot v}
+
+        The residual is formulated in terms of the pressure difference: the
+        coefficient formulation saturates at the :math:`\zeta` value with
+        vanishing derivatives when the pressure difference approaches zero
+        or the mass flow diverges, leaving the newton algorithm without
+        gradient information exactly where the equation is most violated.
         """
         data = self.get_attr(zeta)
         i = self.inl[inconn]
         o = self.outl[outconn]
 
-        if abs(i.m.val_SI) < 1e-4:
-            return i.p.val_SI - o.p.val_SI
-
-        else:
-            v_i = i.calc_vol(T0=i.T.val_SI)
-            v_o = o.calc_vol(T0=o.T.val_SI)
-            return (
-                data.val_SI - (i.p.val_SI - o.p.val_SI) * math.pi ** 2
-                / (8 * abs(i.m.val_SI) * i.m.val_SI * (v_i + v_o) / 2)
-            )
+        v_i = i.calc_vol(T0=i.T.val_SI)
+        v_o = o.calc_vol(T0=o.T.val_SI)
+        return (
+            i.p.val_SI - o.p.val_SI
+            - data.val_SI * 8 * abs(i.m.val_SI) * i.m.val_SI
+            * (v_i + v_o) / 2 / math.pi ** 2
+        )
 
     def zeta_d4_dependents(self, zeta=None, inconn=0, outconn=0):
         return [

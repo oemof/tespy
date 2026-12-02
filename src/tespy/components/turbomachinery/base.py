@@ -11,10 +11,14 @@ tespy/components/turbomachinery/base.py
 SPDX-License-Identifier: MIT
 """
 
+import numpy as np
+
 from tespy.components.component import Component
 from tespy.components.component import component_registry
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.fluid_properties import T_mix_ph
+from tespy.tools.fluid_properties import isentropic
 from tespy.tools.fluid_properties import single_fluid
 from tespy.tools.helpers import _numeric_deriv
 
@@ -23,6 +27,9 @@ from tespy.tools.helpers import _numeric_deriv
 class Turbomachine(Component):
     _p_in_adj = 0.9   # factor relative to o.p for priority-2 i.p adjustment
     _p_out_adj = 1.1  # factor relative to i.p for priority-3 o.p adjustment
+    _initial_pr_guess = 1.0
+    _initial_dh_fallback = 0.0
+    _initial_eta_guess = 0.9
     r"""
     Parent class for compressor, pump and turbine.
 
@@ -92,15 +99,16 @@ class Turbomachine(Component):
 
     def get_parameters(self):
         return {
-            'P': dc_cp(
+            'P': ComponentParameter(
                 num_eq_sets=1,
                 func=self.energy_balance_func,
                 dependents=self.energy_balance_dependents,
+                infer_composition=False,
                 quantity="power",
                 description="power input/output of the component",
                 calc=self._calc_P
             ),
-            'pr': dc_cp(
+            'pr': ComponentParameter(
                 num_eq_sets=1,
                 func_params={'pr': 'pr'},
                 structure_matrix=self.pr_structure_matrix,
@@ -108,7 +116,7 @@ class Turbomachine(Component):
                 description="outlet to inlet pressure ratio",
                 calc=self._calc_pr
             ),
-            'dp': dc_cp(
+            'dp': ComponentParameter(
                 num_eq_sets=1,
                 structure_matrix=self.dp_structure_matrix,
                 func_params={'dp': 'dp'},
@@ -120,22 +128,22 @@ class Turbomachine(Component):
 
     def get_bypass_constraints(self):
         return {
-            'mass_flow_constraints': dc_cmc(**{
+            'mass_flow_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'm'}
             }),
-            'pressure_constraints': dc_cmc(**{
+            'pressure_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'p'}
             }),
-            'enthalpy_constraints': dc_cmc(**{
+            'enthalpy_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'h'}
             }),
-            'fluid_constraints': dc_cmc(**{
+            'fluid_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'fluid'}
@@ -149,6 +157,65 @@ class Turbomachine(Component):
     @staticmethod
     def outlets():
         return ['out1']
+
+    def _initial_affine_edges(self):
+        # the state based enthalpy change is more trustworthy than the
+        # constant guesses of e.g. heat exchangers, its weight makes those
+        # absorb the closure residual of guess cycles
+        return [
+            (self.inl[0].p, self.outl[0].p, self._initial_pr_guess, 0.0),
+            (self.inl[0].h, self.outl[0].h, 1.0, self._initial_dh_guess(), 10.0),
+        ]
+
+    def _initial_temperature_edges(self):
+        # the state based temperature change of the machine, consistent
+        # with the enthalpy edge - for pumps this is close to zero, so the
+        # temperature level carries across them
+        i, o = self.inl[0], self.outl[0]
+        try:
+            h_in = self._initial_port_enthalpy(i, 'in1')
+            p_out = o.p.val_SI
+            if np.isnan(p_out) or p_out <= 0:
+                p_out = i.p.val_SI * self._initial_pr_guess
+            T_in = T_mix_ph(i.p.val_SI, h_in, i.fluid_data, i.mixing_rule)
+            T_out = T_mix_ph(
+                p_out, h_in + self._initial_dh_guess(), o.fluid_data,
+                o.mixing_rule
+            )
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            T_in = T_out = float("nan")
+        if np.isnan(T_in) or np.isnan(T_out):
+            state = self.initial_state('in1')
+            if state is not None and state.get("phase") == "liquid":
+                # liquid compression is near isothermal regardless of the
+                # unknown state, so the temperature level carries across
+                # the machine even when no pressure exists yet to evaluate
+                # the state based estimate
+                return [(i, o, 0.0, 5.0)]
+            return []
+        return [(i, o, T_out - T_in, 5.0)]
+
+    def _initial_dh_guess(self):
+        """Enthalpy change of an isentropic state change to the outlet
+        pressure with a generic efficiency, evaluated at the inlet state,
+        the inlet's temperature hint or the inlet phase expectation of the
+        component class."""
+        i, o = self.inl[0], self.outl[0]
+        try:
+            h_in = self._initial_port_enthalpy(i, 'in1')
+            p_out = o.p.val_SI
+            if np.isnan(p_out) or p_out <= 0:
+                p_out = i.p.val_SI * self._initial_pr_guess
+            dh_s = isentropic(
+                i.p.val_SI, h_in, p_out, i.fluid_data, i.mixing_rule
+            ) - h_in
+        except (ValueError, KeyError, IndexError, NotImplementedError):
+            return self._initial_dh_fallback
+        if np.isnan(dh_s):
+            return self._initial_dh_fallback
+        if dh_s > 0:
+            return dh_s / self._initial_eta_guess
+        return dh_s * self._initial_eta_guess
 
     def energy_balance_func(self):
         r"""

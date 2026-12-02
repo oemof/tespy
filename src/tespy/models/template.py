@@ -1,16 +1,23 @@
+import warnings
+
 import numpy as np
 import pandas as pd
-from fluprodia import FluidPropertyDiagram
-from matplotlib import pyplot as plt
 from scipy.spatial.distance import cdist
 
 from tespy.networks import Network
 from tespy.tools import OptimizationProblem
 from tespy.tools import get_plotting_data
+from tespy.tools import logger
 from tespy.tools.fluid_properties import single_fluid
 
 
 class ModelTemplate():
+    """Base class for reusable models with a flat parameter interface.
+
+    Subclasses build the network in :code:`_create_network` and map
+    parameter names to connection or component attributes in
+    :code:`_parameter_lookup`. The network is available as :code:`nw`.
+    """
 
     def __init__(self) -> None:
         self._diagram_cache = {}
@@ -56,6 +63,18 @@ class ModelTemplate():
         return {}
 
     def get_results(self, labels):
+        """Get the values of several parameters.
+
+        Parameters
+        ----------
+        labels : list
+            Names of the parameters as defined in the parameter lookup.
+
+        Returns
+        -------
+        dict
+            Value per parameter name.
+        """
         return {label: self.get_parameter(label) for label in labels}
 
     def _map_parameter(self, parameter: str) -> list:
@@ -68,6 +87,18 @@ class ModelTemplate():
         return mapped
 
     def get_parameter(self, parameter: str) -> float:
+        """Get the value of a parameter.
+
+        Parameters
+        ----------
+        parameter : str
+            Name of the parameter as defined in the parameter lookup.
+
+        Returns
+        -------
+        float
+            Value of the parameter.
+        """
         if parameter not in self.parameter_lookup:
             raise KeyError(f"'{parameter}' is not in parameter_lookup.")
         mapped = self.parameter_lookup[parameter]
@@ -81,6 +112,15 @@ class ModelTemplate():
             return self.nw.get_comp(mapped[1]).get_attr(mapped[2]).val
 
     def set_parameters(self, **kwargs) -> None:
+        """Set the values of parameters.
+
+        Parameters
+        ----------
+        **kwargs :
+            Values by parameter name as defined in the parameter lookup,
+            pass a dictionary for names with spaces:
+            :code:`set_parameters(**{"evaporator pinch": 5})`.
+        """
         conn_params = {}
         comp_params = {}
         for param, value in kwargs.items():
@@ -107,6 +147,13 @@ class ModelTemplate():
             self.nw.get_comp(label).set_attr(**params)
 
     def solve_model_design(self, **kwargs) -> None:
+        """Set parameters and solve the model in design mode.
+
+        Parameters
+        ----------
+        **kwargs :
+            Values by parameter name, see :py:meth:`set_parameters`.
+        """
         self.set_parameters(**kwargs)
 
         self._solved = False
@@ -129,6 +176,15 @@ class ModelTemplate():
             self.nw.solve("design", init_only=True, init_path=self._stable_solution)
 
     def solve_model_offdesign(self, **kwargs) -> None:
+        """Set parameters and solve the model in offdesign mode.
+
+        The design case must be saved with :py:meth:`save_design` before.
+
+        Parameters
+        ----------
+        **kwargs :
+            Values by parameter name, see :py:meth:`set_parameters`.
+        """
         self.set_parameters(**kwargs)
 
         self._solved = False
@@ -146,20 +202,117 @@ class ModelTemplate():
                 "offdesign", init_only=True, design_path=self._design_path, init_path=self._stable_solution
             )
 
-    def _get_diagram(self, fluid_name):
-        if fluid_name in self._diagram_cache:
-            return self._diagram_cache[fluid_name]
+    def create_diagram(self, fluid_name):
+        """Create and configure a fluid property diagram for a fluid.
 
-        else:
-            diagram = FluidPropertyDiagram(fluid_name)
-            diagram.set_unit_system(self.nw.units)
-            diagram.set_isolines_subcritical(-20, 200)
-            diagram.calc_isolines()
-            self._diagram_cache[fluid_name] = diagram
+        Override this method to customize the diagram, e.g. to adjust the
+        isoline ranges to the operating envelope of your model. The base
+        implementation creates subcritical isolines between -20 °C and 200 °C.
 
-            return diagram
+        Parameters
+        ----------
+        fluid_name : str
+            Name of the (pure) fluid.
 
-    def _prepare_diagram_and_process_data(self, connection_label):
+        Returns
+        -------
+        fluprodia.FluidPropertyDiagram
+            Diagram with calculated isolines.
+
+        Note
+        ----
+        Only the deprecated fluprodia based plot methods use this diagram,
+        it will be removed together with them in version 0.14. Customize the
+        diagrams of :py:meth:`plot_property_diagram` with its
+        :code:`diagram_hook`.
+        """
+        from fluprodia import FluidPropertyDiagram
+
+        diagram = FluidPropertyDiagram(fluid_name)
+        diagram.set_unit_system(self.nw.units)
+        diagram.set_isolines_subcritical(-20, 200)
+        diagram.calc_isolines()
+        return diagram
+
+    def register_diagram(self, fluid_name, diagram):
+        """Register a pre-configured fluid property diagram for a fluid.
+
+        A registered diagram replaces an existing cached diagram, which was
+        created earlier. This is useful in interactive sessions, where a
+        diagram can be configured once and reused for all subsequent plots.
+
+        Parameters
+        ----------
+        fluid_name : str
+            Name of the (pure) fluid.
+        diagram : fluprodia.FluidPropertyDiagram
+            Diagram with calculated isolines.
+        """
+        msg = (
+            "register_diagram is deprecated and will be removed in version 0.14, "
+            "use the diagram_hook of plot_property_diagram instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+        self._diagram_cache[fluid_name] = diagram
+
+    def _get_diagram(self, fluid_name, strict=False):
+        if fluid_name not in self._diagram_cache:
+            try:
+                self._diagram_cache[fluid_name] = self.create_diagram(fluid_name)
+            except Exception as e:
+                if strict:
+                    raise
+                logger.warning(
+                    f"Could not create a fluid property diagram for "
+                    f"'{fluid_name}' ({type(e).__name__}: {e}). Plots will "
+                    "only show the state points without isolines and process "
+                    "lines. Overwrite the create_diagram method or register a "
+                    "diagram with register_diagram to customize the isoline "
+                    "creation."
+                )
+                self._diagram_cache[fluid_name] = None
+
+        diagram = self._diagram_cache[fluid_name]
+        if diagram is None and strict:
+            msg = (
+                f"A fluid property diagram for '{fluid_name}' could not be "
+                "created."
+            )
+            raise ValueError(msg)
+        return diagram
+
+    def supports_fluid_diagram(self, connection_label):
+        """Check whether a fluid property diagram is available for the fluid
+        of a connection.
+
+        This is the case, if the fluid of the connection is a pure fluid
+        (fluprodia does not support mixtures) and the diagram creation via
+        :py:meth:`create_diagram` succeeds (or a diagram was registered with
+        :py:meth:`register_diagram`).
+
+        Parameters
+        ----------
+        connection_label : str
+            Label of the connection.
+
+        Returns
+        -------
+        bool
+        """
+        msg = (
+            "supports_fluid_diagram is deprecated and will be removed in "
+            "version 0.14, plot_property_diagram raises a ValueError for fluids "
+            "it cannot draw."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+        if connection_label not in self.nw.conns.index:
+            return False
+        fluid_name = single_fluid(self.nw.get_conn(connection_label).fluid_data)
+        if fluid_name is None:
+            return False
+        return self._get_diagram(fluid_name) is not None
+
+    def _prepare_diagram_and_process_data(self, connection_label, diagram=None, strict=False):
         if connection_label not in self.nw.conns.index:
             msg = f"There is no connection with the label {connection_label}."
             raise KeyError(msg)
@@ -167,13 +320,25 @@ class ModelTemplate():
         fluid_name = single_fluid(self.nw.get_conn(connection_label).fluid_data)
 
         if fluid_name is None:
-            raise ValueError(
-                "Fluid is mixture, and not supported by fluprodia"
+            msg = (
+                f"The fluid of connection {connection_label} is a mixture, "
+                "which is not supported by fluprodia. The plot will only show "
+                "the state points without isolines and process lines."
             )
+            if strict:
+                raise ValueError(msg)
+            logger.warning(msg)
+            _, points = get_plotting_data(self.nw, connection_label)
+            return {}, points, None
 
-        diagram = self._get_diagram(fluid_name)
+        if diagram is None:
+            diagram = self._get_diagram(fluid_name, strict=strict)
 
         processes, points = get_plotting_data(self.nw, connection_label)
+
+        if diagram is None:
+            return {}, points, None
+
         processes = {
             key: diagram.calc_individual_isoline(**value)
             for key, value in processes.items()
@@ -190,33 +355,81 @@ class ModelTemplate():
         for label, point in points.items():
             _ = ax.scatter(point[x_property], point[y_property], label=label, color="tab:red", zorder=10000)
 
+    def plot_Ts_diagram_matplotlib(self, connection_label, ax=None, save_dir=None, figsize=None, xlim=None, ylim=None, diagram=None, strict=False):
+        """Plot the process into a Ts diagram.
 
-    def plot_Ts_diagram_matplotlib(self, connection_label, ax=None, save_dir=None, figsize=None, xlim=None, ylim=None):
+        Parameters
+        ----------
+        connection_label : str
+            Label of any connection of the process to plot.
+        ax : matplotlib.axes.Axes, optional
+            Axes to plot into.
+        save_dir : str, optional
+            Directory to save the figure to.
+        figsize : tuple, optional
+            Figure size for a new figure.
+        xlim : tuple, optional
+            x axis limits.
+        ylim : tuple, optional
+            y axis limits.
+        diagram : fluprodia.FluidPropertyDiagram, optional
+            Pre-configured diagram to use instead of the one from
+            :py:meth:`create_diagram`.
+        strict : bool, optional
+            Raise instead of falling back to a state point only plot, if no
+            diagram is available for the fluid, default False.
+
+        Returns
+        -------
+        tuple
+            matplotlib figure and axes.
+        """
+        msg = (
+            "plot_Ts_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_property_diagram(..., 'Ts') instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
 
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
             fig = ax.get_figure()
 
-        processes, points, diagram = self._prepare_diagram_and_process_data(connection_label)
+        processes, points, diagram = self._prepare_diagram_and_process_data(
+            connection_label, diagram=diagram, strict=strict
+        )
 
         x_min, x_max = xlim or self._make_cycle_plot_limits(points, "s", "lin")
         if ylim:
             y_min, y_max = ylim
+        elif diagram is None:
+            y_min, y_max = self._make_cycle_plot_limits(points, "T", "lin")
         else:
             conn = self.nw.get_conn(connection_label)
             fluid_name = single_fluid(conn.fluid_data)
             ureg = self.nw.units.get_ureg()
             T_unit = self.nw.units.get_default('temperature')
-            T_crit = ureg.Quantity(conn.fluid.wrapper[fluid_name]._T_crit, 'K').to(T_unit).magnitude
+            T_crit = ureg.Quantity(conn.fluid.wrapper[fluid_name]._T_crit, 'K').m_as(T_unit)
             y_min, y_max = self._make_cycle_plot_limits(points, "T", "lin", clamp_max=T_crit)
 
-        diagram.draw_isolines(
-            fig, ax, "Ts", x_min, x_max, y_min, y_max,
-            isoline_data={
-                "Q": {"values": np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])},
-            }
-        )
+        if diagram is None:
+            ax.set_xlim(x_min, x_max)
+            ax.set_ylim(y_min, y_max)
+            ax.set_xlabel(
+                f"specific entropy in {self.nw.units.get_default('entropy')}"
+            )
+            ax.set_ylabel(
+                f"temperature in {self.nw.units.get_default('temperature')}"
+            )
+        else:
+            diagram.draw_isolines(
+                fig, ax, "Ts", x_min, x_max, y_min, y_max,
+                isoline_data={
+                    "Q": {"values": np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])},
+                }
+            )
         self._plot_processes_and_states(ax, processes, points, "s", "T")
 
         if save_dir:
@@ -224,33 +437,83 @@ class ModelTemplate():
 
         return fig, ax
 
-    def plot_logph_diagram_matplotlib(self, connection_label, ax=None, save_dir=None, figsize=None, xlim=None, ylim=None):
+    def plot_logph_diagram_matplotlib(self, connection_label, ax=None, save_dir=None, figsize=None, xlim=None, ylim=None, diagram=None, strict=False):
+        """Plot the process into a logph diagram.
+
+        Parameters
+        ----------
+        connection_label : str
+            Label of any connection of the process to plot.
+        ax : matplotlib.axes.Axes, optional
+            Axes to plot into.
+        save_dir : str, optional
+            Directory to save the figure to.
+        figsize : tuple, optional
+            Figure size for a new figure.
+        xlim : tuple, optional
+            x axis limits.
+        ylim : tuple, optional
+            y axis limits.
+        diagram : fluprodia.FluidPropertyDiagram, optional
+            Pre-configured diagram to use instead of the one from
+            :py:meth:`create_diagram`.
+        strict : bool, optional
+            Raise instead of falling back to a state point only plot, if no
+            diagram is available for the fluid, default False.
+
+        Returns
+        -------
+        tuple
+            matplotlib figure and axes.
+        """
+        msg = (
+            "plot_logph_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_property_diagram(..., 'ph') instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
 
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
             fig = ax.get_figure()
 
-        processes, points, diagram = self._prepare_diagram_and_process_data(connection_label)
+        processes, points, diagram = self._prepare_diagram_and_process_data(
+            connection_label, diagram=diagram, strict=strict
+        )
 
         x_min, x_max = xlim or self._make_cycle_plot_limits(points, "h", "lin")
         if ylim:
             y_min, y_max = ylim
+        elif diagram is None:
+            y_min, y_max = self._make_cycle_plot_limits(points, "p", "log")
         else:
             conn = self.nw.get_conn(connection_label)
             fluid_name = single_fluid(conn.fluid_data)
             ureg = self.nw.units.get_ureg()
             p_unit = self.nw.units.get_default('pressure')
-            p_crit = ureg.Quantity(conn.fluid.wrapper[fluid_name]._p_crit, 'Pa').to(p_unit).magnitude
+            p_crit = ureg.Quantity(conn.fluid.wrapper[fluid_name]._p_crit, 'Pa').m_as(p_unit)
             y_min, y_max = self._make_cycle_plot_limits(points, "p", "log", clamp_max=p_crit)
 
-        diagram.draw_isolines(
-            fig, ax, "logph", x_min, x_max, y_min, y_max,
-            isoline_data={
-                "s": {"values": np.array([])},
-                "Q": {"values": np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])},
-            }
-        )
+        if diagram is None:
+            ax.set_yscale("log")
+            ax.set_xlim(x_min, x_max)
+            ax.set_ylim(y_min, y_max)
+            ax.set_xlabel(
+                f"specific enthalpy in {self.nw.units.get_default('enthalpy')}"
+            )
+            ax.set_ylabel(
+                f"pressure in {self.nw.units.get_default('pressure')}"
+            )
+        else:
+            diagram.draw_isolines(
+                fig, ax, "logph", x_min, x_max, y_min, y_max,
+                isoline_data={
+                    "s": {"values": np.array([])},
+                    "Q": {"values": np.array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])},
+                }
+            )
         self._plot_processes_and_states(ax, processes, points, "h", "p")
 
         if save_dir:
@@ -259,21 +522,127 @@ class ModelTemplate():
         return fig, ax
 
     def plot_QT_diagram_matplotlib(self, heatexchanger_label, ax=None, save_dir=None, figsize=None):
+        """Plot the Q-T diagram of a heat exchanger with sections.
+
+        Parameters
+        ----------
+        heatexchanger_label : str
+            Label of the heat exchanger.
+        ax : matplotlib.axes.Axes, optional
+            Axes to plot into.
+        save_dir : str, optional
+            Directory to save the figure to.
+        figsize : tuple, optional
+            Figure size for a new figure.
+
+        Returns
+        -------
+        tuple
+            matplotlib figure and axes.
+        """
+        msg = (
+            "plot_QT_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_QT_diagram instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
+
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
             fig = ax.get_figure()
 
         heatex = self.nw.get_comp(heatexchanger_label)
-        heat, T_hot, T_cold, _, _ = heatex.calc_sections()
 
-        ax.plot(heat, T_hot, "o-", color="red")
-        ax.plot(heat, T_cold, "o-", color="blue")
+        ax.plot(heatex.Q_sections.val, heatex.T_hot_sections.val, "o-", color="red")
+        ax.plot(heatex.Q_sections.val, heatex.T_cold_sections.val, "o-", color="blue")
+        ax.set_ylabel(f"temperature in {self.nw.units.default['temperature']}")
+        ax.set_xlabel(f"heat transferred in {self.nw.units.default['heat']}")
 
         if save_dir:
             fig.savefig(f"{save_dir}/qt_diagram.svg", bbox_inches="tight")
 
         return fig, ax
+
+    def plot_property_diagram(self, connection_label, diagram_type="ph", **kwargs):
+        """Plot a property diagram of a part of the model with matplotlib.
+
+        Parameters
+        ----------
+        connection_label : str
+            Label of any connection of the fluid branch to plot.
+
+        diagram_type : str
+            Type of diagram, vertical axis first, e.g. :code:`"ph"` or
+            :code:`"Ts"`.
+
+        kwargs
+            See :py:func:`tespy.plotting.plot_property_diagram`.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        from tespy.plotting import plot_property_diagram
+        return plot_property_diagram(self.nw, connection_label, diagram_type, **kwargs)
+
+    def plot_property_diagram_plotly(self, connection_label, diagram_type="ph", **kwargs):
+        """Plot a property diagram of a part of the model with Plotly, see
+        :py:meth:`plot_property_diagram` and
+        :py:func:`tespy.plotting.plot_property_diagram_plotly`.
+
+        Returns
+        -------
+        plotly.graph_objects.Figure
+        """
+        from tespy.plotting import plot_property_diagram_plotly
+        return plot_property_diagram_plotly(
+            self.nw, connection_label, diagram_type, **kwargs
+        )
+
+    def plot_QT_diagram(self, heatexchanger_label, **kwargs):
+        """Plot the Q-T diagram of a heat exchanger with matplotlib.
+
+        Parameters
+        ----------
+        heatexchanger_label : str, list
+            Label of the heat exchanger, or a list of labels to draw several
+            heat exchangers next to each other.
+
+        kwargs
+            See :py:func:`tespy.plotting.plot_QT_diagram`.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        from tespy.plotting import plot_QT_diagram
+
+        components = (
+            self.nw.get_comp(heatexchanger_label)
+            if isinstance(heatexchanger_label, str)
+            else [self.nw.get_comp(label) for label in heatexchanger_label]
+        )
+        return plot_QT_diagram(components, **kwargs)
+
+    def plot_QT_diagram_plotly(self, heatexchanger_label, **kwargs):
+        """Plot the Q-T diagram of a heat exchanger with Plotly, see
+        :py:meth:`plot_QT_diagram` and
+        :py:func:`tespy.plotting.plot_QT_diagram_plotly`.
+
+        Returns
+        -------
+        plotly.graph_objects.Figure
+        """
+        from tespy.plotting import plot_QT_diagram_plotly
+
+        components = (
+            self.nw.get_comp(heatexchanger_label)
+            if isinstance(heatexchanger_label, str)
+            else [self.nw.get_comp(label) for label in heatexchanger_label]
+        )
+        return plot_QT_diagram_plotly(components, **kwargs)
 
     def _make_cycle_plot_limits(self, states: list, quantity: str, scale: str, padding_rel=0.1, clamp_max=None) -> tuple:
         """Automatically retrieve the limits for an axes based on the process
@@ -318,12 +687,19 @@ class ModelTemplate():
         return ax_min_val, ax_max_val
 
     def save_design(self, path=None) -> None:
-        """Save current network state as the design reference."""
+        """Save current network state as the design reference.
+
+        Parameters
+        ----------
+        path : str, optional
+            File to save the state to, default: :code:`None`, which keeps
+            the state in memory.
+        """
         if path is not None:
             self.nw.save(path)
             self._design_path = path
         else:
-            self._design_path = self.nw.save(as_dict=True)
+            self._design_path = self.nw.save()
 
     def run_exergy_analysis(self, Tamb, pamb, E_F, E_P, E_L=None):
         """Run an exergy analysis via exerpy and cache the result.
@@ -508,6 +884,14 @@ class ModelTemplate():
     #         raise Exception("Simulation failed. Max iteration reached for intermediate simulation step increase.")
 
     def solve_model(self, **kwargs) -> None:
+        """Solve the model in an optimization, to be implemented by the
+        subclass.
+
+        Parameters
+        ----------
+        **kwargs :
+            Values by parameter name, see :py:meth:`set_parameters`.
+        """
         msg = (
             "For the usage of the optimization please implement a concrete "
             "method called 'solve_model' in your class. For example, you "
@@ -516,9 +900,21 @@ class ModelTemplate():
         raise NotImplementedError(msg)
 
     def get_objectives(self, objective_list: list) -> list:
+        """Get the values of the objectives of an optimization.
+
+        Parameters
+        ----------
+        objective_list : list
+            Names of the parameters as defined in the parameter lookup.
+
+        Returns
+        -------
+        list
+            Values of the parameters.
+        """
         return [self.get_parameter(obj) for obj in objective_list]
 
-    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None) -> tuple:
+    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None, seed: int = None) -> tuple:
         """Run a pymoo optimization and return the full evaluation log and the pymoo result.
 
         Parameters
@@ -541,6 +937,9 @@ class ModelTemplate():
         kpi : list, optional
             Additional parameter names to record in the log alongside the
             objectives.
+        seed : int, optional
+            Seed of the random numbers of the algorithm, for a reproducible
+            optimization.
 
         Returns
         -------
@@ -567,5 +966,6 @@ class ModelTemplate():
             problem=problem,
             algorithm=algorithm,
             termination=termination,
+            seed=seed,
         )
         return pd.DataFrame(problem.log), result

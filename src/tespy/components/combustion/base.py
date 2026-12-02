@@ -13,8 +13,8 @@ SPDX-License-Identifier: MIT
 from tespy.components.component import Component
 from tespy.components.component import component_registry
 from tespy.tools import logger
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import s_mix_pT
 from tespy.tools.fluid_properties.helpers import fluid_structure
@@ -44,7 +44,7 @@ class CombustionChamber(Component):
     -----
 
     - Fluid inlets: in1, in2
-    - Fluid outlets: out1
+    - Fluid outlets: out1 (flue gas)
 
     Mandatory Equations
     -------------------
@@ -184,7 +184,7 @@ class CombustionChamber(Component):
 
     def get_parameters(self):
         return {
-            "lamb": dc_cp(
+            "lamb": ComponentParameter(
                 min_val=1,
                 func=self.lambda_func,
                 dependents=self.lambda_dependents,
@@ -193,7 +193,7 @@ class CombustionChamber(Component):
                 description="available oxygen to stoichiometric oxygen ratio",
                 calc=self._calc_lambda
             ),
-            "ti": dc_cp(
+            "ti": ComponentParameter(
                 min_val=0,
                 func=self.ti_func,
                 dependents=self.ti_dependents,
@@ -202,7 +202,7 @@ class CombustionChamber(Component):
                 description="thermal input of fuel: lower heating value multiplied with mass flow",
                 calc=self._calc_ti
             ),
-            "f_nox": dc_cp(
+            "f_nox": ComponentParameter(
                 quantity="ratio",
                 min_val=0,
                 max_val=1,
@@ -218,27 +218,29 @@ class CombustionChamber(Component):
 
     def get_mandatory_constraints(self):
         return {
-            "mass_flow_constraints": dc_cmc(**{
+            "mass_flow_constraints": MandatoryConstraint(**{
                 "func": self.mass_flow_func,
                 "dependents": self.mass_flow_dependents,
                 "num_eq_sets": 1,
                 "description": "mass flow balance over all inflows and outflows"
             }),
-            "reactor_pressure_constraints": dc_cmc(**{
+            "reactor_pressure_constraints": MandatoryConstraint(**{
                 "structure_matrix": self.combustion_pressure_structure_matrix,
                 "num_eq_sets": 2,
                 "description": "pressure equality constraints"
             }),
-            "stoichiometry_constraints": dc_cmc(**{
+            "stoichiometry_constraints": MandatoryConstraint(**{
                 "func": self.stoichiometry_func,
                 "dependents": self.stoichiometry_dependents,
                 "num_eq_sets": 1,
+                "elements": ["f_nox"],
                 "description": "constraints for stoichiometry of the reaction"
             }),
-            "energy_balance_constraints": dc_cmc(**{
+            "energy_balance_constraints": MandatoryConstraint(**{
                 "func": self.energy_balance_func,
                 "dependents": self.energy_balance_dependents,
                 "num_eq_sets": 1,
+                "infer_composition": False,
                 "description": "constraint for energy balance"
             })
         }
@@ -250,6 +252,12 @@ class CombustionChamber(Component):
     @staticmethod
     def outlets():
         return ["out1"]
+
+    @staticmethod
+    def port_descriptions():
+        return {
+            "out1": "flue gas",
+        }
 
     def propagate_wrapper_to_target(self, branch):
         if self in branch["components"]:
@@ -263,11 +271,6 @@ class CombustionChamber(Component):
     def _preprocess(self, num_nw_vars):
         super()._preprocess(num_nw_vars)
         self.setup_reaction_parameters()
-
-        # impose better starting values if None are available
-        if self.outl[0].fluid.val0 == {}:
-            for f in self.fuel_list:
-                self.outl[0].fluid.val0[f] = 0
 
     def _get_combustion_connections(self):
         return (self.inl[:2], [self.outl[0]])
@@ -311,7 +314,8 @@ class CombustionChamber(Component):
             other_fluids += ["NO"]
 
         for fluid in other_fluids:
-            if not fluidalias_in_list(fluid, all_fluids):
+            found = fluidalias_in_list(fluid, all_fluids)
+            if not found:
                 aliases = ", ".join(FLUID_ALIASES.get_fluid(fluid))
                 msg = (
                     f"The component {self.label} (class "
@@ -322,7 +326,7 @@ class CombustionChamber(Component):
                 logger.error(msg)
                 raise TESPyComponentError(msg)
             else:
-                setattr(self, fluid.lower(), fluid)
+                setattr(self, fluid.lower(), next(iter(found)))
 
         self.fuels = {}
         for f in self.fuel_list:
@@ -333,15 +337,14 @@ class CombustionChamber(Component):
                     self.fuels[f][el] = structure[el]
                 else:
                     self.fuels[f][el] = 0
-            if f not in COMBUSTION_FLUIDS.fluids.keys():
-                self.fuels[f]["LHV"] = self.calc_lhv(f)
-                continue
+            registered = COMBUSTION_FLUIDS.fluids
+            key = f
+            if f not in registered:
+                key = list(fluidalias_in_list(f, registered.keys()))[0]
 
-            if COMBUSTION_FLUIDS.fluids[f]["LHV"] is None:
+            self.fuels[f]["LHV"] = registered[key]["LHV"]
+            if self.fuels[f]["LHV"] is None:
                 self.fuels[f]["LHV"] = self.calc_lhv(f)
-                continue
-
-            self.fuels[f]["LHV"] = COMBUSTION_FLUIDS.fluids[f]["LHV"]
 
     def calc_lhv(self, f):
         r"""
@@ -418,9 +421,13 @@ class CombustionChamber(Component):
                     outl[0].fluid.back_end["NO"] = "ig"
                     outl[0].fluid.val["NO"] = 0.0001
 
-                return ["H2O", "CO2", "NO"]
+                products = ["H2O", "CO2", "NO"]
             else:
-                return ["H2O", "CO2"]
+                products = ["H2O", "CO2"]
+            present = {f for c in connections for f in c.fluid.val}
+            return [
+                f for f in products if not fluidalias_in_list(f, present)
+            ]
         else:
             return super()._add_missing_fluids(connections)
 
@@ -526,8 +533,8 @@ class CombustionChamber(Component):
             self.lamb.val_SI = n_oxygen / n_oxygen_stoich
 
         if self.lamb.val_SI < 1:
-            n_h_exc = (n_oxygen_stoich - n_oxygen) * 4
-            n_c_exc = n_oxygen_stoich - n_oxygen
+            n_h_exc = n_h * (1 - self.lamb.val_SI)
+            n_c_exc = n_c * (1 - self.lamb.val_SI)
         else:
             n_h_exc = 0
             n_c_exc = 0
@@ -563,7 +570,7 @@ class CombustionChamber(Component):
             elif fluid in self.fuel_list:
                 if self.lamb.val_SI < 1:
                     n_fuel_exc = (
-                        -(n_oxygen / n_oxygen_stoich - 1) * n_oxy_stoich[fluid]
+                        (1- self.lamb.val_SI) * n_oxy_stoich[fluid]
                         / (
                             self.fuels[fluid]["H"] / 4 + self.fuels[fluid]["C"]
                             - self.fuels[fluid]["O"] / 2
@@ -645,7 +652,7 @@ class CombustionChamber(Component):
         - Reference temperature: 298.15 K.
         - Reference pressure: 1 bar.
         """
-        #TODO substract energy for NO formation
+        
         inl, outl = self._get_combustion_connections()
         T_ref = 298.15
         p_ref = 1e5
@@ -679,9 +686,9 @@ class CombustionChamber(Component):
         inl, outl = self._get_combustion_connections()
         return {
             "scalars": [var for c in inl + outl for var in [c.m, c.h]],
-            "vectors": [{
-                c.fluid: self.fuel_list & c.fluid.is_var for c in inl + outl
-            }]
+            # the reference enthalpies depend on all mass fractions, not
+            # only on the fuel through the heat input
+            "vectors": [{c.fluid: c.fluid.is_var for c in inl + outl}]
         }
 
     def lambda_func(self):
@@ -814,95 +821,164 @@ class CombustionChamber(Component):
 
         Note
         ----
-        Manipulate enthalpies/pressure at inlet and outlet if not specified
-        by user to match physically feasible constraints, keep fluid
-        composition within feasible range and then propagates it towards the
-        outlet.
+        Keep the inlet mass flows at a feasible air ratio and set the flue
+        gas composition to the complete combustion of the current inlet
+        flows. Both only use the fuel's atomic structure, no assumptions on
+        the type of fuel are made.
         """
         # required to work with combustion chamber and engine
         inl, outl = self._get_combustion_connections()
+        outl = outl[0]
 
-        m = 0
         for i in inl:
             if i.m.val_SI < 0 and i.m.is_var:
                 i.m.set_reference_val_SI(0.01)
-            m += i.m.val_SI
 
-        ######################################################################
-        # check fluid composition
-        outl = outl[0]
-        for f in outl.fluid.is_var:
-            if f == self.o2:
-                if outl.fluid.val[f] > 0.25:
-                    outl.fluid._reference_container.val[f] = 0.2
-                if outl.fluid.val[f] < 0.001:
-                    outl.fluid._reference_container.val[f] = 0.05
+        if self.lamb.is_set:
+            self._set_inlet_flows_for_lambda(self.lamb.val_SI)
+        else:
+            # lamb.val_SI holds the value from before the last newton step,
+            # the air ratio has to be evaluated at the current flows
+            balances = [self._oxygen_balance_per_kg(i) for i in inl]
+            if None not in balances:
+                supply = sum(i.m.val_SI * b[0] for i, b in zip(inl, balances))
+                demand = sum(i.m.val_SI * b[1] for i, b in zip(inl, balances))
+                # rich mixtures stall the solver
+                if demand > 0 and supply < 2 * demand:
+                    self._set_inlet_flows_for_lambda(2)
 
-            elif f == self.co2:
-                if outl.fluid.val[f] > 0.15:
-                    outl.fluid._reference_container.val[f] = 0.1
+        m = sum(i.m.val_SI for i in inl)
+        if outl.m.is_var and m > 0:
+            outl.m.set_reference_val_SI(m)
 
-            elif f == self.h2o:
-                if outl.fluid.val[f] > 0.15:
-                    outl.fluid._reference_container.val[f] = 0.1
+        if outl.m.val_SI <= 0:
+            return
 
-            elif f in self.fuel_list:
-                if outl.fluid.val[f] > 0:
-                    outl.fluid._reference_container.val[f] = 0
-
-            else:
-                m_f = 0
-                for i in inl:
-                    m_f += i.fluid.val.get(f, 0) * i.m.val_SI
-
-                if abs(outl.fluid.val[f] - m_f / m) > 0.03:
-                    outl.fluid._reference_container.val[f] = m_f / m
+        # the stoichiometry residual is linear in the outlet mass fractions
+        residual = self.stoichiometry_func()
+        for fluid, res in zip(self.fluid_eqs_list, residual):
+            if fluid in outl.fluid.is_var:
+                outl.fluid._reference_container.val[fluid] = max(
+                    outl.fluid.val[fluid] + res / outl.m.val_SI, 0
+                )
 
         total_mass_fractions = sum(outl.fluid.val.values())
         for fluid in outl.fluid.is_var:
             outl.fluid._reference_container.val[fluid] /= total_mass_fractions
 
-        if outl.m.val_SI < 0 and outl.m.is_var:
-            outl.m.set_reference_val_SI(10)
+    def _oxygen_balance_per_kg(self, connection):
+        r"""
+        Oxygen supply and stoichiometric demand in mol/kg of an inlet fluid.
 
-        if not outl.good_starting_values and outl.h.is_var:
-            if outl.calc_T() < 800:
-                h = h_mix_pT(
-                    outl.p.val_SI, 800, outl.fluid_data, outl.mixing_rule
+        Returns :code:`(supply, demand)` or :code:`None` without molar masses.
+        """
+        inl, _ = self._get_combustion_connections()
+
+        def molar_mass(fluid):
+            for c in inl:
+                if fluid in c.fluid.wrapper:
+                    return c.fluid.wrapper[fluid]._molar_mass
+            return None
+
+        if molar_mass(self.o2) is None:
+            return None
+
+        supply = connection.fluid.val.get(self.o2, 0) / molar_mass(self.o2)
+        demand = 0
+        for f in self.fuel_list:
+            x = connection.fluid.val.get(f, 0)
+            if x > 0:
+                demand += x / molar_mass(f) * (
+                    self.fuels[f]["C"] + self.fuels[f]["H"] / 4
+                    - self.fuels[f]["O"] / 2
                 )
-                outl.h.set_reference_val_SI(h)
-            elif outl.calc_T() > 1500:
-                h = h_mix_pT(
-                    outl.p.val_SI, 1500, outl.fluid_data, outl.mixing_rule
-                )
-                outl.h.set_reference_val_SI(h)
+        return supply, demand
 
-        ######################################################################
-        # additional checks for performance improvement
-        if not self.lamb.is_set and self.lamb.val_SI < 2:
-            # search fuel and air inlet
-            for i in inl:
-                fuel_found = False
-                if not i.good_starting_values:
-                    fuel = 0
-                    for f in self.fuel_list:
-                        fuel += i.fluid.val.get(f, 0)
-                    # found the fuel inlet
-                    if fuel > 0.75 and i.m.is_var:
-                        fuel_found = True
-                        fuel_inlet = i
+    def _set_inlet_flows_for_lambda(self, lamb):
+        r"""
+        Move the variable inlet mass flows to the air ratio lamb.
 
-                    # found the air inlet
-                    if fuel < 0.75:
-                        air_tmp = i.m.val_SI
+        With :math:`c_i = s_i - \lambda \cdot d_i` (oxygen supply and demand
+        per kg, see :py:meth:`_oxygen_balance_per_kg`) the air ratio holds for
+        :math:`\sum_i \dot{m}_i \cdot c_i = 0`. Two variable flows are
+        redistributed at their current total, a single variable flow is
+        scaled to the fixed one. Nothing happens for inlets of the same sign
+        (premixed reactants) or with good starting values.
+        """
+        inl, _ = self._get_combustion_connections()
+        if any(i.good_starting_values for i in inl):
+            return
+        coefficients = []
+        for i in inl:
+            balance = self._oxygen_balance_per_kg(i)
+            if balance is None:
+                return
+            coefficients.append(balance[0] - lamb * balance[1])
+        if not min(coefficients) < 0 < max(coefficients):
+            return
+        (a, c_a), (b, c_b) = zip(inl, coefficients)
+        if a.m.is_var and b.m.is_var:
+            total = a.m.val_SI + b.m.val_SI
+            a.m.set_reference_val_SI(total * -c_b / (c_a - c_b))
+            b.m.set_reference_val_SI(total * c_a / (c_a - c_b))
+        elif a.m.is_var:
+            a.m.set_reference_val_SI(-b.m.val_SI * c_b / c_a)
+        elif b.m.is_var:
+            b.m.set_reference_val_SI(-a.m.val_SI * c_a / c_b)
 
-            if fuel_found:
-                fuel_inlet.m.set_reference_val_SI(air_tmp / 25)
+    def _initial_flow_relations(self):
+        # force a reasonable ratio between oxygen and fuel flow
+        inl, _ = self._get_combustion_connections()
+        lamb = self.lamb.val_SI if self.lamb.is_set else 2
+
+        relation = {}
+        for i in inl:
+            # available oxygen and demand for oxygen by fuel
+            balance = self._oxygen_balance_per_kg(i)
+            if balance is None:
+                return []
+            supply, demand = balance
+            relation[i.m] = supply - lamb * demand
+
+        coefficients = list(relation.values())
+        if min(coefficients) < 0 < max(coefficients):
+            return [relation]
+
+        # a single inlet carrying the premixed reactants leaves nothing
+        # to relate
+        return []
+
+    def _initial_composition(self, outlet):
+        # fuel in the flue gas leads towards solutions with a rich mixture,
+        # e.g. if the flue gas is recycled to the inlet
+        _, outl = self._get_combustion_connections()
+        if outlet not in outl:
+            return None
+        return {
+            f: 0 if f in self.fuel_list else 1 for f in outlet.fluid.val
+        }
+
+    def _initial_affine_edges(self):
+        # the reaction enthalpy dominates the outlet enthalpy, only the
+        # pressure relations are usable guesses
+        connections = self.inl + self.outl
+        first = connections[0]
+        return [(first.p, c.p, 1.0, 0.0) for c in connections[1:]]
+
+    def initial_state(self, port):
+        if port == 'out1':
+            return {"phase": "gas", "T": 1200}
+        return {"phase": "gas", "T": 293.15}
 
     @staticmethod
     def initialise_source(c, key):
         r"""
-        Return a starting value for pressure and enthalpy at outlet.
+        Return a generic pressure starting value at the outlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -915,7 +991,7 @@ class CombustionChamber(Component):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
 
             .. math::
 
@@ -926,13 +1002,17 @@ class CombustionChamber(Component):
         """
         if key == "p":
             return 5e5
-        elif key == "h":
-            return 10e5
+        return 0
 
     @staticmethod
     def initialise_target(c, key):
         r"""
-        Return a starting value for pressure and enthalpy at inlet.
+        Return a generic pressure starting value at the inlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -945,7 +1025,7 @@ class CombustionChamber(Component):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
 
             .. math::
 
@@ -956,8 +1036,7 @@ class CombustionChamber(Component):
         """
         if key == "p":
             return 5e5
-        elif key == "h":
-            return 5e5
+        return 0
 
     def entropy_balance(self):
         r"""

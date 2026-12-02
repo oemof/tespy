@@ -76,8 +76,11 @@ c4.set_attr(T=80)
 import matplotlib.pyplot as plt
 import numpy as np
 
-# make text reasonably sized
-plt.rc('font', **{'size': 18})
+from tespy.plotting import get_style
+
+# fonts, colors and color cycle of the TESPy style for all following plots
+style = get_style()
+plt.style.use(style.rc_params())
 
 
 data = {
@@ -117,19 +120,15 @@ for eta_s in data['eta_s']:
     my_plant.solve('design')
     COP['eta_s'] += [abs(co.Q.val) / cp.P.val]
 
-fig, ax = plt.subplots(1, 3, sharey=True, figsize=(16, 8))
-
-[a.grid() for a in ax]
+fig, ax = plt.subplots(1, 3, sharey=True, figsize=(10, 4), layout='constrained')
 
 i = 0
 for key in data:
-    ax[i].scatter(data[key], COP[key], s=100, color="#1f567d")
+    ax[i].scatter(data[key], COP[key])
     ax[i].set_xlabel(description[key])
     i += 1
 
 ax[0].set_ylabel('COP of the heat pump')
-
-plt.tight_layout()
 
 fig.savefig('heat_pump_parametric.svg')
 # %%[sec_11]

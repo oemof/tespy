@@ -11,11 +11,12 @@ tespy/components/heat_exchangers/condenser.py
 SPDX-License-Identifier: MIT
 """
 
-import math
 
 from tespy.components.component import component_registry
 from tespy.components.heat_exchangers.base import HeatExchanger
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
+from tespy.components.heat_exchangers.base import smoothed_lmtd
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import single_fluid
 
@@ -41,8 +42,8 @@ class Condenser(HeatExchanger):
     Ports
     -----
 
-    - Fluid inlets: in1, in2
-    - Fluid outlets: out1, out2
+    - Fluid inlets: in1 (hot side), in2 (cold side)
+    - Fluid outlets: out1 (hot side), out2 (cold side)
 
     Mandatory Equations
     -------------------
@@ -50,6 +51,7 @@ class Condenser(HeatExchanger):
     - mass flow equality constraint(s): :py:meth:`variable_equality_structure_matrix <tespy.components.component.Component.variable_equality_structure_matrix>`
     - fluid composition equality constraint(s): :py:meth:`variable_equality_structure_matrix <tespy.components.component.Component.variable_equality_structure_matrix>`
     - hot side to cold side heat transfer equation: :py:meth:`energy_balance_func <tespy.components.heat_exchangers.base.HeatExchanger.energy_balance_func>`
+    - saturated liquid at the hot side outlet: :py:meth:`subcooling_func <tespy.components.heat_exchangers.condenser.Condenser.subcooling_func>`
 
     Parameters
     ----------
@@ -86,26 +88,18 @@ class Condenser(HeatExchanger):
         Maximum heat exchanger effectiveness. Quantity: :code:`efficiency`.
         Equation: :py:meth:`eff_max_func <tespy.components.heat_exchangers.base.HeatExchanger.eff_max_func>`.
 
-    kA : float, dict
-        Deprecated, use :code:`UA` instead. Quantity:
-        :code:`heat_transfer_coefficient`.
-
-    kA_char : GroupedComponentCharacteristics
-        Deprecated, use :code:`UA_char` instead. Elements: :code:`kA_char1`,
-        :code:`kA_char2`.
-
-    kA_char1 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char1` instead.
-
-    kA_char2 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char2` instead.
-
     label : str
         The label of the component.
 
     lmtd : float, dict
-        Effective logarithmic mean temperature difference |Q|/UA. Quantity:
-        :code:`temperature_difference`.
+        Effective logarithmic mean temperature difference :code:`Q/UA`.
+        Quantity: :code:`temperature_difference`. Result only - calculated after
+        each solve.
+
+    lmtd_per_section : numpy.ndarray
+        Logarithmic mean temperature difference in each section. Quantity:
+        :code:`temperature_difference`. Result only - populated by the network
+        after each solve.
 
     local_design : bool
         Treat this component in design mode in an offdesign calculation.
@@ -131,13 +125,27 @@ class Condenser(HeatExchanger):
         Heat transfer from hot side. Quantity: :code:`heat`.
         Equation: :py:meth:`energy_balance_hot_func <tespy.components.heat_exchangers.base.HeatExchanger.energy_balance_hot_func>`.
 
+    Q_per_section : numpy.ndarray
+        Heat transferred from hot to cold side in each section. Quantity:
+        :code:`heat`. Result only - populated by the network after each solve.
+
+    Q_sections : numpy.ndarray
+        Cumulative heat transferred from hot to cold side up to each section
+        boundary. Quantity: :code:`heat`. Result only - populated by the network
+        after each solve.
+
     subcooling : bool
         Allow subcooling in the condenser.
-        Equation: :py:meth:`subcooling_func <tespy.components.heat_exchangers.condenser.Condenser.subcooling_func>`.
 
-    td_log : float, dict
-        Deprecated, use :code:`lmtd` instead. Quantity:
-        :code:`temperature_difference`.
+    T_cold_sections : numpy.ndarray
+        Cold side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
+
+    T_hot_sections : numpy.ndarray
+        Hot side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
 
     ttd_l : float, dict
         Terminal temperature difference at hot side outlet to cold side inlet.
@@ -159,7 +167,7 @@ class Condenser(HeatExchanger):
         Quantity: :code:`heat_transfer_coefficient`.
         Equation: :py:meth:`UA_func <tespy.components.heat_exchangers.base.HeatExchanger.UA_func>`.
 
-    UA_char : GroupedComponentCharacteristics
+    UA_char : OptionalEquation
         Equation for heat transfer based on UA and modification factor.
         Elements: :code:`UA_char1`, :code:`UA_char2`.
         Equation: :py:meth:`UA_char_func <tespy.components.heat_exchangers.condenser.Condenser.UA_char_func>`.
@@ -170,16 +178,10 @@ class Condenser(HeatExchanger):
     UA_char2 : tespy.tools.characteristics.CharLine, dict
         Cold side UA modification lookup table for offdesign.
 
-    zeta1 : float, dict
-        Deprecated, use :code:`zeta1_d4` instead.
-
     zeta1_d4 : float, dict
         Hot side geometry-independent friction coefficient zeta/D^4 for pressure
         loss calculation.
         Equation: :py:meth:`zeta_d4_func <tespy.components.component.Component.zeta_d4_func>`.
-
-    zeta2 : float, dict
-        Deprecated, use :code:`zeta2_d4` instead.
 
     zeta2_d4 : float, dict
         Cold side geometry-independent friction coefficient zeta/D^4 for
@@ -236,7 +238,7 @@ class Condenser(HeatExchanger):
     >>> amb_he.set_attr(fluid={'air': 1}, T=20, offdesign=['v'])
     >>> he_amb.set_attr(p=1, T=40, design=['T'])
     >>> nw.solve('design')
-    >>> design_state = nw.save(as_dict=True)
+    >>> design_state = nw.save()
     >>> round(amb_he.v.val, 2)
     103.17
     >>> round(ws_he.T.val - he_amb.T.val, 1)
@@ -266,20 +268,23 @@ class Condenser(HeatExchanger):
     def get_parameters(self):
         params = super().get_parameters()
         params.update({
-            'subcooling': dc_simple(
-                _val=False, dtype="bool", num_eq_sets=1,
-                func=self.subcooling_func,
-                dependents=self.subcooling_dependents,
+            'subcooling': ConfigParameter(
+                _val=False, dtype="bool",
                 description="allow subcooling in the condenser"
             )
         })
         return params
 
-    def _preprocess(self, row_idx):
-
-        # if subcooling is True, outlet state method must not be calculated
-        self.subcooling.is_set = not self.subcooling.val
-        super()._preprocess(row_idx)
+    def get_mandatory_constraints(self):
+        constraints = super().get_mandatory_constraints()
+        if not (self.subcooling.is_set and self.subcooling.val):
+            constraints["saturated_outlet_constraints"] = MandatoryConstraint(
+                func=self.subcooling_func,
+                dependents=self.subcooling_dependents,
+                num_eq_sets=1,
+                description="saturated liquid at the hot side outlet"
+            )
+        return constraints
 
     def subcooling_func(self):
         r"""
@@ -307,20 +312,12 @@ class Condenser(HeatExchanger):
             self.outl[0].h
         ]
 
-    def calculate_td_log(self):
-        T_i1 = self.inl[0].calc_T_sat()
+    def calculate_lmtd(self):
+        T_i1 = self.inl[0].calc_T_dew()
         T_i2 = self.inl[1].calc_T()
         T_o1 = self.outl[0].calc_T()
         T_o2 = self.outl[1].calc_T()
-
-        ttd_u = T_i1 - T_o2
-        ttd_l = T_o1 - T_i2
-        min_ttd = min(ttd_u, ttd_l)
-        if min_ttd <= 0:
-            return min_ttd
-        if round(ttd_u, 6) == round(ttd_l, 6):
-            return ttd_l
-        return (ttd_l - ttd_u) / math.log(ttd_l / ttd_u)
+        return smoothed_lmtd(T_i1 - T_o2, T_o1 - T_i2)
 
     def UA_char_func(self):
         r"""
@@ -335,9 +332,9 @@ class Condenser(HeatExchanger):
 
                 0 = \dot{m}_{in,1} \cdot \left( h_{out,1} - h_{in,1}\right) +
                 UA_{design} \cdot f_{UA} \cdot \frac{T_{out,1} -
-                T_{in,2} - T_{sat} \left(p_{in,1}\right) + T_{out,2}}
+                T_{in,2} - T_{dew} \left(p_{in,1}\right) + T_{out,2}}
                 {\ln{\frac{T_{out,1} - T_{in,2}}
-                {T_{sat} \left(p_{in,1}\right) - T_{out,2}}}}
+                {T_{dew} \left(p_{in,1}\right) - T_{out,2}}}}
 
                 f_{UA} = \frac{2}{\frac{1}{f_1 \left( expr_1\right)} +
                 \frac{1}{f_2 \left( expr_2\right)}}
@@ -360,16 +357,16 @@ class Condenser(HeatExchanger):
 
             .. math::
 
-                0 = ttd_{u} - T_{sat} \left(p_{in,1}\right) + T_{out,2}
+                0 = ttd_{u} - T_{dew} \left(p_{in,1}\right) + T_{out,2}
 
         Note
         ----
-        The upper terminal temperature difference ttd_u refers to boiling
-        temperature at hot side inlet.
+        The upper terminal temperature difference :code:`ttd_u` refers to the
+        dew point temperature at the hot side inlet.
         """
         i = self.inl[0]
         o = self.outl[1]
-        T_i1 = i.calc_T_sat()
+        T_i1 = i.calc_T_dew()
         T_o2 = o.calc_T()
         return self.ttd_u.val_SI - T_i1 + T_o2
 
@@ -391,25 +388,11 @@ class Condenser(HeatExchanger):
             if o.p.val_SI > p_crit:
                 o.p.set_reference_val_SI(p_crit * 0.9)
 
-    def initialise_source(self, c, key):
-        r"""
-        Return a starting value for pressure and enthalpy at outlet.
-
-        Parameters
-        ----------
-        c : tespy.connections.connection.Connection
-            Connection to perform initialisation on.
-
-        key : str
-            Fluid property to retrieve.
-
-        Returns
-        -------
-        val : float
-            Starting value for pressure/enthalpy in SI units.
-        """
-        if c.source_id == 'out1':
-            if key == 'h':
-                return h_mix_pQ(c.p.val_SI, 0, c.fluid_data, c.mixing_rule)
-
-        return super().initialise_source(c, key)
+    def initial_state(self, port):
+        if port == 'in1':
+            return {"phase": "gas"}
+        elif port == 'out1':
+            # the outlet is on the bubble line by the subcooling equation,
+            # which also means the condensing side must start subcritical
+            return {"phase": "liquid", "saturated": True}
+        return None

@@ -14,8 +14,8 @@ import numpy as np
 
 from tespy.components.component import component_registry
 from tespy.components.nodes.base import NodeBase
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import s_mix_pT
 
 
@@ -167,7 +167,7 @@ class Merge(NodeBase):
 
     @staticmethod
     def get_parameters():
-        return {'num_in': dc_simple(dtype="int", description="number of inlets")}
+        return {'num_in': ConfigParameter(dtype="int", description="number of inlets")}
 
     @classmethod
     def port_schema(cls):
@@ -187,38 +187,38 @@ class Merge(NodeBase):
         set_fluids = set(
             [fluid for c in self.inl + self.outl for fluid in c.fluid.is_set]
         )
-        self.all_fluids = self.variable_fluids | set_fluids
         if len(self.variable_fluids) == 0 and len(set_fluids) == 0:
-            fluid_eq = 0
+            self._balance_fluids = []
             self.constraints["mass_flow_constraints"].num_eq = 1
         elif len(self.variable_fluids) == 0:
-            fluid_eq = len(self.all_fluids)
+            self._balance_fluids = sorted(set_fluids)
             self.constraints["mass_flow_constraints"].num_eq = 0
         else:
-            fluid_eq = len(self.variable_fluids)
-        self.constraints["fluid_constraints"].num_eq = fluid_eq
+            self._balance_fluids = sorted(self.variable_fluids)
+        self.constraints["fluid_constraints"].num_eq = len(self._balance_fluids)
 
     def get_mandatory_constraints(self):
         return {
-            'mass_flow_constraints': dc_cmc(**{
+            'mass_flow_constraints': MandatoryConstraint(**{
                 'num_eq_sets': 1,
                 'func': self.mass_flow_func,
                 'dependents': self.mass_flow_dependents,
                 'description': 'mass balance constraint'
             }),
-            'fluid_constraints': dc_cmc(**{
+            'fluid_constraints': MandatoryConstraint(**{
                 'num_eq_sets': 1,
                 'func': self.fluid_func,
                 'dependents': self.fluid_dependents,
                 'description': 'fluid mass fraction balance constraints'
             }),
-            'energy_balance_constraints': dc_cmc(**{
+            'energy_balance_constraints': MandatoryConstraint(**{
                 'num_eq_sets': 1,
                 'func': self.energy_balance_func,
                 'dependents': self.energy_balance_dependents,
+                "infer_composition": False,
                 'description': 'energy balance constraint'
             }),
-            'pressure_constraints': dc_cmc(**{
+            'pressure_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.pressure_structure_matrix,
                 'num_eq_sets': self.num_i + self.num_o - 1,
                 'description': 'pressure equality constraints'
@@ -235,6 +235,24 @@ class Merge(NodeBase):
     @staticmethod
     def outlets():
         return ['out1']
+
+    def _initial_affine_edges(self):
+        # enthalpy weak and to the outlet only: the inlets can differ in phase
+        outlet = self.outl[0]
+        edges = []
+        for c in self.inl:
+            edges += [
+                (c.p, outlet.p, 1.0, 0.0),
+                (c.h, outlet.h, 1.0, 0.0, 0.04),
+            ]
+        return edges
+
+    def _initial_composition(self, outlet):
+        # the mass flows are not available yet, the inlets weigh equally
+        return {
+            f: sum(i.fluid.val.get(f, 0) for i in self.inl) / self.num_i
+            for f in outlet.fluid.val
+        }
 
     def fluid_func(self):
         r"""
@@ -255,7 +273,7 @@ class Merge(NodeBase):
         residual = []
         # we take the total mass flow to handle more than one outlet if necessary
         total_mass_flow = sum([c.m.val_SI for c in self.outl])
-        for fluid in self.all_fluids:
+        for fluid in self._balance_fluids:
             res = -self.outl[0].fluid.val.get(fluid, 0) * total_mass_flow
             for i in self.inl:
                 res += i.fluid.val.get(fluid, 0) * i.m.val_SI
@@ -265,11 +283,11 @@ class Merge(NodeBase):
     def fluid_dependents(self):
         return {
             "scalars": [
-                [c.m for c in self.inl + self.outl] for f in self.all_fluids
+                [c.m for c in self.inl + self.outl] for f in self._balance_fluids
             ],
             "vectors": [{
                 c.fluid: {f} & c.fluid.is_var for c in self.inl + self.outl[:1]
-            } for f in self.all_fluids]
+            } for f in self._balance_fluids]
         }
 
     def energy_balance_func(self):
@@ -299,15 +317,6 @@ class Merge(NodeBase):
         for c in self.inl + self.outl:
             dependents += [c.m, c.h]
         return dependents
-
-    def propagate_wrapper_to_target(self, branch):
-        if self in branch["components"]:
-            return
-
-        branch["components"] += [self]
-        for outconn in self.outl:
-            branch["connections"] += [outconn]
-            outconn.target.propagate_wrapper_to_target(branch)
 
     def entropy_balance(self):
         r"""

@@ -16,6 +16,7 @@ from .heat_exchangers.base import HeatExchanger  # noqa: F401
 from .heat_exchangers.condenser import Condenser  # noqa: F401
 from .heat_exchangers.desuperheater import Desuperheater  # noqa: F401
 from .heat_exchangers.movingboundary import MovingBoundaryHeatExchanger  # noqa: F401
+from .heat_exchangers.ntu import NTUHeatExchanger  # noqa: F401
 from .heat_exchangers.parabolic_trough import ParabolicTrough  # noqa: F401
 from .heat_exchangers.parallel import ParallelFlowHeatExchanger  # noqa: F401
 from .heat_exchangers.sectioned import SectionedHeatExchanger  # noqa: F401
@@ -23,6 +24,7 @@ from .heat_exchangers.simple import SimpleHeatExchanger  # noqa: F401
 from .heat_exchangers.solar_collector import SolarCollector  # noqa: F401
 from .nodes.droplet_separator import DropletSeparator  # noqa: F401
 from .nodes.drum import Drum  # noqa: F401
+from .nodes.equilibrium_separator import EquilibriumSeparator  # noqa: F401
 from .nodes.merge import Merge  # noqa: F401
 from .nodes.node import Node  # noqa: F401
 from .nodes.separator import Separator  # noqa: F401
@@ -36,6 +38,11 @@ from .power.sink import PowerSink  # noqa: F401
 from .power.source import PowerSource  # noqa: F401
 from .reactors.fuel_cell import FuelCell  # noqa: F401
 from .reactors.water_electrolyzer import WaterElectrolyzer  # noqa: F401
+from .sorption.absorber import Absorber  # noqa: F401
+from .sorption.absorber import CooledAbsorber  # noqa: F401
+from .sorption.desorber import Desorber  # noqa: F401
+from .sorption.desorber import HeatedDesorber  # noqa: F401
+from .sorption.rectifier import Rectifier  # noqa: F401
 from .subsystem import Subsystem  # noqa: F401
 from .turbomachinery.compressor import Compressor  # noqa: F401
 from .turbomachinery.pump import Pump  # noqa: F401

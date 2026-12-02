@@ -13,8 +13,8 @@ SPDX-License-Identifier: MIT
 
 from tespy.components.component import Component
 from tespy.components.component import component_registry
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import MandatoryConstraint
 
 
 @component_registry
@@ -37,6 +37,10 @@ class SubsystemInterface(Component):
 
     - Fluid inlets: in1, in2, ... (variable, count set by :code:`num_inter`)
     - Fluid outlets: out1, out2, ... (variable, count set by :code:`num_inter`)
+    - Power inlets: power_in1, power_in2, ... (variable, count set by :code:`num_power_inter`)
+    - Power outlets: power_out1, power_out2, ... (variable, count set by :code:`num_power_inter`)
+    - Heat inlets: heat_in1, heat_in2, ... (variable, count set by :code:`num_heat_inter`)
+    - Heat outlets: heat_out1, heat_out2, ... (variable, count set by :code:`num_heat_inter`)
 
     Mandatory Equations
     -------------------
@@ -67,8 +71,14 @@ class SubsystemInterface(Component):
     local_offdesign : bool
         Treat this component in offdesign mode in a design calculation.
 
+    num_heat_inter : int
+        Number of heat interfacing connections.
+
     num_inter : int
         Number of interfacing connections.
+
+    num_power_inter : int
+        Number of power interfacing connections.
 
     offdesign : list
         List containing offdesign parameters (stated as String).
@@ -134,27 +144,60 @@ class SubsystemInterface(Component):
     def get_mandatory_constraints(self):
         constraints = super().get_mandatory_constraints()
         constraints.update({
-            "pressure_equality_constraint": dc_cmc(**{
+            "pressure_equality_constraint": MandatoryConstraint(**{
                 "num_eq_sets": self.num_i,
                 "structure_matrix": self.variable_equality_structure_matrix,
                 "func_params": {"variable": "p"},
                 "description": "pressure equality constraint"
             }),
-            "enthalpy_equality_constraint": dc_cmc(**{
+            "enthalpy_equality_constraint": MandatoryConstraint(**{
                 "num_eq_sets": self.num_i,
                 "structure_matrix": self.variable_equality_structure_matrix,
                 "func_params": {"variable": "h"},
                 "description": "enthalpy equality constraint"
             })
         })
+        if self.num_power_i > 0:
+            constraints["power_equality_constraint"] = MandatoryConstraint(**{
+                "num_eq_sets": self.num_power_i,
+                "structure_matrix": self.power_equality_structure_matrix,
+                "description": "power equality constraint"
+            })
+        if self.num_heat_i > 0:
+            constraints["heat_equality_constraint"] = MandatoryConstraint(**{
+                "num_eq_sets": self.num_heat_i,
+                "structure_matrix": self.heat_equality_structure_matrix,
+                "description": "heat equality constraint"
+            })
         return constraints
+
+    def _initial_temperature_edges(self):
+        # every pair passes its state unchanged, not only a single pair as
+        # in the default of the base class
+        return [(i, o, 0.0, 1.0) for i, o in zip(self.inl, self.outl)]
+
+    def power_equality_structure_matrix(self, k, **kwargs):
+        for count, (i, o) in enumerate(zip(self.power_inl, self.power_outl)):
+            self._structure_matrix[k + count, i.E.sm_col] = 1
+            self._structure_matrix[k + count, o.E.sm_col] = -1
+
+    def heat_equality_structure_matrix(self, k, **kwargs):
+        for count, (i, o) in enumerate(zip(self.heat_inl, self.heat_outl)):
+            self._structure_matrix[k + count, i.E.sm_col] = 1
+            self._structure_matrix[k + count, o.E.sm_col] = -1
 
     @staticmethod
     def get_parameters():
         return {
-            "num_inter": dc_simple(
+            "num_inter": ConfigParameter(
                 dtype="int", description="number of interfacing connections"
-            )
+            ),
+            "num_power_inter": ConfigParameter(
+                dtype="int", description="number of power interfacing connections"
+            ),
+            "num_heat_inter": ConfigParameter(
+                dtype="int", description="number of heat interfacing connections"
+            ),
         }
 
     @classmethod
@@ -162,20 +205,40 @@ class SubsystemInterface(Component):
         return {
             "inlets": {"type": "variable", "parameter": "num_inter", "pattern": "in{n}", "min": 1},
             "outlets": {"type": "variable", "parameter": "num_inter", "pattern": "out{n}", "min": 1},
-            "powerinlets": {"type": "fixed", "ports": []},
-            "poweroutlets": {"type": "fixed", "ports": []},
-            "heatinlets": {"type": "fixed", "ports": []},
-            "heatoutlets": {"type": "fixed", "ports": []},
+            "powerinlets": {"type": "variable", "parameter": "num_power_inter", "pattern": "power_in{n}", "min": 0},
+            "poweroutlets": {"type": "variable", "parameter": "num_power_inter", "pattern": "power_out{n}", "min": 0},
+            "heatinlets": {"type": "variable", "parameter": "num_heat_inter", "pattern": "heat_in{n}", "min": 0},
+            "heatoutlets": {"type": "variable", "parameter": "num_heat_inter", "pattern": "heat_out{n}", "min": 0},
         }
 
     def inlets(self):
         if self.num_inter.is_set:
-            return ['in' + str(i + 1) for i in range(self.num_inter.val)]
+            return [f"in{i + 1}" for i in range(self.num_inter.val)]
         else:
             return ['in1']
 
     def outlets(self):
         if self.num_inter.is_set:
-            return ['out' + str(i + 1) for i in range(self.num_inter.val)]
+            return [f"out{i + 1}" for i in range(self.num_inter.val)]
         else:
             return ['out1']
+
+    def powerinlets(self):
+        if self.num_power_inter.is_set:
+            return [f'power_in{i + 1}' for i in range(self.num_power_inter.val)]
+        return []
+
+    def poweroutlets(self):
+        if self.num_power_inter.is_set:
+            return [f'power_out{i + 1}' for i in range(self.num_power_inter.val)]
+        return []
+
+    def heatinlets(self):
+        if self.num_heat_inter.is_set:
+            return [f'heat_in{i + 1}' for i in range(self.num_heat_inter.val)]
+        return []
+
+    def heatoutlets(self):
+        if self.num_heat_inter.is_set:
+            return [f'heat_out{i + 1}' for i in range(self.num_heat_inter.val)]
+        return []

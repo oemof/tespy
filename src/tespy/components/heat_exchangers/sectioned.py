@@ -10,21 +10,23 @@ tespy/components/heat_exchangers/sectioned.py
 
 SPDX-License-Identifier: MIT
 """
-import math
-
 import numpy as np
 from scipy.optimize import brentq
 
 from tespy.components.component import component_registry
 from tespy.components.heat_exchangers.base import HeatExchanger
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import GroupedComponentCharacteristics as dc_gcc
-from tespy.tools.data_containers import GroupedComponentProperties as dc_gcp
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
-from tespy.tools.fluid_properties import T_mix_ph
+from tespy.tools import logger
+from tespy.tools.data_containers import ArrayParameter
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import ConfigParameter
+from tespy.tools.data_containers import OptionalEquation
+from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import phase_mix_ph
 from tespy.tools.fluid_properties import single_fluid
+from tespy.tools.fluid_properties.wrappers.base import cache_generation
+
+_PHASE_TO_INT = {"l": 0, "tp": 1, "g": 2, "sc": 3}
 
 
 @component_registry
@@ -35,7 +37,9 @@ class SectionedHeatExchanger(HeatExchanger):
     The heat exchanger is internally discretized into 51 sections of equal heat
     transfer. The number of section can be adjusted by the user. It is based a
     combination of the moving boundary approach by :cite:`bell2015` and
-    discretization in :cite:`Quoilin2020`.
+    discretization in :cite:`Quoilin2020`. When solving equations with
+    logarithmic mean temperature differences involved  robust formulation of
+    :cite:`Quoilin2011` is employed.
 
     .. image:: /api/_images/components/HeatExchanger.svg
        :alt: flowsheet of the sectionedheatexchanger
@@ -50,8 +54,8 @@ class SectionedHeatExchanger(HeatExchanger):
     Ports
     -----
 
-    - Fluid inlets: in1, in2
-    - Fluid outlets: out1, out2
+    - Fluid inlets: in1 (hot side), in2 (cold side)
+    - Fluid outlets: out1 (hot side), out2 (cold side)
 
     Mandatory Equations
     -------------------
@@ -63,13 +67,60 @@ class SectionedHeatExchanger(HeatExchanger):
     Parameters
     ----------
 
+    alpha1_g : float, dict
+        Hot-side heat transfer coefficient in superheated zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha1_l : float, dict
+        Hot-side heat transfer coefficient in subcooled zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha1_sc : float, dict
+        Hot-side heat transfer coefficient in supercritical zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha1_tp : float, dict
+        Hot-side heat transfer coefficient in two-phase zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha2_g : float, dict
+        Cold-side heat transfer coefficient in superheated zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha2_l : float, dict
+        Cold-side heat transfer coefficient in subcooled zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha2_sc : float, dict
+        Cold-side heat transfer coefficient in supercritical zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
+    alpha2_tp : float, dict
+        Cold-side heat transfer coefficient in two-phase zone. Quantity:
+        :code:`heat_transfer_coefficient_per_area`.
+
     alpha_ratio : float, dict
-        Secondary to refrigerant side convective heat transfer coefficient
-        ratio. Quantity: :code:`ratio`.
+        Cold to hot side convective heat transfer coefficient ratio. Quantity:
+        :code:`ratio`.
+
+    area_hot : float, dict
+        Hot-side heat exchange area; if not set, it is computed as a result
+        after each solve, in case :code:`area_ratio`, :code:`R_cond` and the
+        alpha values of all phases occurring in the solution are set. Quantity:
+        :code:`area`.
 
     area_ratio : float, dict
-        Secondary to refrigerant side heat transfer area ratio. Quantity:
-        :code:`ratio`.
+        Cold to hot side heat transfer area ratio. Quantity: :code:`ratio`.
+
+    area_zones : ParameterGroup
+        Bell (2015) area-based heat exchanger constraint. All elements must be
+        set for the group to activate. For phases that do not occur in your
+        application set the corresponding alpha to any value - it only needs to
+        be set, as it will not be used. Elements: :code:`area_hot`,
+        :code:`area_ratio`, :code:`alpha1_l`, :code:`alpha1_tp`,
+        :code:`alpha1_g`, :code:`alpha1_sc`, :code:`alpha2_l`,
+        :code:`alpha2_tp`, :code:`alpha2_g`, :code:`alpha2_sc`, :code:`R_cond`.
+        Equation: :py:meth:`area_zones_func <tespy.components.heat_exchangers.sectioned.SectionedHeatExchanger.area_zones_func>`.
 
     char_warnings : bool
         Ignore warnings on default characteristics usage for this component.
@@ -103,26 +154,18 @@ class SectionedHeatExchanger(HeatExchanger):
         Maximum heat exchanger effectiveness. Quantity: :code:`efficiency`.
         Equation: :py:meth:`eff_max_func <tespy.components.heat_exchangers.base.HeatExchanger.eff_max_func>`.
 
-    kA : float, dict
-        Deprecated, use :code:`UA` instead. Quantity:
-        :code:`heat_transfer_coefficient`.
-
-    kA_char : GroupedComponentCharacteristics
-        Deprecated, use :code:`UA_char` instead. Elements: :code:`kA_char1`,
-        :code:`kA_char2`.
-
-    kA_char1 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char1` instead.
-
-    kA_char2 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char2` instead.
-
     label : str
         The label of the component.
 
     lmtd : float, dict
-        Effective logarithmic mean temperature difference |Q|/UA. Quantity:
-        :code:`temperature_difference`.
+        Effective logarithmic mean temperature difference :code:`Q/UA`.
+        Quantity: :code:`temperature_difference`. Result only - calculated after
+        each solve.
+
+    lmtd_per_section : numpy.ndarray
+        Logarithmic mean temperature difference in each section. Quantity:
+        :code:`temperature_difference`. Result only - populated by the network
+        after each solve.
 
     local_design : bool
         Treat this component in design mode in an offdesign calculation.
@@ -135,6 +178,16 @@ class SectionedHeatExchanger(HeatExchanger):
 
     offdesign : list
         List containing offdesign parameters (stated as String).
+
+    phase_cold_per_section : numpy.ndarray
+        Phase index per section on cold side (0=liquid, 1=two-phase, 2=gas,
+        3=supercritical). Result only - populated by the network after each
+        solve.
+
+    phase_hot_per_section : numpy.ndarray
+        Phase index per section on hot side (0=liquid, 1=two-phase, 2=gas,
+        3=supercritical). Result only - populated by the network after each
+        solve.
 
     pr1 : float, dict
         Hot side outlet to inlet pressure ratio. Quantity: :code:`ratio`.
@@ -151,20 +204,34 @@ class SectionedHeatExchanger(HeatExchanger):
         Heat transfer from hot side. Quantity: :code:`heat`.
         Equation: :py:meth:`energy_balance_hot_func <tespy.components.heat_exchangers.base.HeatExchanger.energy_balance_hot_func>`.
 
-    re_exp_r : float, dict
-        Reynolds exponent for UA modification based on refrigerant side mass
-        flow.
+    Q_per_section : numpy.ndarray
+        Heat transferred from hot to cold side in each section. Quantity:
+        :code:`heat`. Result only - populated by the network after each solve.
 
-    re_exp_sf : float, dict
-        Reynolds exponent for UA modification based on secondary fluid side mass
-        flow.
+    Q_sections : numpy.ndarray
+        Cumulative heat transferred from hot to cold side up to each section
+        boundary. Quantity: :code:`heat`. Result only - populated by the network
+        after each solve.
 
-    refrigerant_index : int
-        Side on which the refrigerant is flowing (0: hot, 1:cold).
+    R_cond : float, dict
+        Wall conduction thermal resistance. Quantity:
+        :code:`thermal_resistance`.
 
-    td_log : float, dict
-        Deprecated, use :code:`lmtd` instead. Quantity:
-        :code:`temperature_difference`.
+    re_exp_cold : float, dict
+        Reynolds exponent for UA modification based on cold side mass flow.
+
+    re_exp_hot : float, dict
+        Reynolds exponent for UA modification based on hot side mass flow.
+
+    T_cold_sections : numpy.ndarray
+        Cold side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
+
+    T_hot_sections : numpy.ndarray
+        Hot side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
 
     td_pinch : float, dict
         Equation for minimum pinch. Quantity: :code:`temperature_difference`.
@@ -190,12 +257,13 @@ class SectionedHeatExchanger(HeatExchanger):
         :code:`heat_transfer_coefficient`.
         Equation: :py:meth:`UA_func <tespy.components.heat_exchangers.sectioned.SectionedHeatExchanger.UA_func>`.
 
-    UA_cecchinato : GroupedComponentProperties
-        Equation for UA modification in offdesign. Elements: :code:`re_exp_r`,
-        :code:`re_exp_sf`, :code:`alpha_ratio`, :code:`area_ratio`.
+    UA_cecchinato : ParameterGroup
+        Equation for UA modification in offdesign using hot and cold side
+        Reynolds exponents. Elements: :code:`re_exp_hot`, :code:`re_exp_cold`,
+        :code:`alpha_ratio`, :code:`area_ratio`.
         Equation: :py:meth:`UA_cecchinato_func <tespy.components.heat_exchangers.sectioned.SectionedHeatExchanger.UA_cecchinato_func>`.
 
-    UA_char : GroupedComponentCharacteristics
+    UA_char : OptionalEquation
         Equation for sectioned UA modification based on characteristic lines.
         Elements: :code:`UA_char1`, :code:`UA_char2`.
         Equation: :py:meth:`UA_char_func <tespy.components.heat_exchangers.sectioned.SectionedHeatExchanger.UA_char_func>`.
@@ -206,16 +274,10 @@ class SectionedHeatExchanger(HeatExchanger):
     UA_char2 : tespy.tools.characteristics.CharLine, dict
         Cold side UA modification lookup table for offdesign.
 
-    zeta1 : float, dict
-        Deprecated, use :code:`zeta1_d4` instead.
-
     zeta1_d4 : float, dict
         Hot side geometry-independent friction coefficient zeta/D^4 for pressure
         loss calculation.
         Equation: :py:meth:`zeta_d4_func <tespy.components.component.Component.zeta_d4_func>`.
-
-    zeta2 : float, dict
-        Deprecated, use :code:`zeta2_d4` instead.
 
     zeta2_d4 : float, dict
         Cold side geometry-independent friction coefficient zeta/D^4 for
@@ -278,14 +340,17 @@ class SectionedHeatExchanger(HeatExchanger):
     >>> round(c1.T.val, 1)
     50.0
 
-    We can also see the temperature differences in all sections of the heat
-    exchanger. Since the water vapor is cooled, condensed and then subcooled,
-    while the air does not change phase, three sections will form:
+    After solving, section data is available directly via the component
+    attributes :code:`T_hot_sections`, :code:`T_cold_sections`,
+    :code:`Q_sections`, :code:`Q_per_section`, :code:`lmtd_per_section`,
+    :code:`phase_hot_per_section` and :code:`phase_cold_per_section`.
+    The phase attributes hold integer arrays with one entry per section using
+    the mapping 0=liquid, 1=two-phase, 2=gas, 3=supercritical.
+    Since the water vapor is cooled, condensed and then subcooled while the
+    air does not change phase, three sections will form:
 
-    >>> Q_sections, T_steps_hot, T_steps_cold, Q_per_section, td_log_per_section = cd.calc_sections()
-    >>> delta_T_between_sections = T_steps_hot - T_steps_cold
-    >>> delta_T_list = [round(float(dT), 2) for dT in delta_T_between_sections]
-    >>> delta_T_list[:6]
+    >>> delta_T_between_sections = cd.T_hot_sections.val_SI - cd.T_cold_sections.val_SI
+    >>> delta_T_between_sections[:6].round(2).tolist()
     [5.0, 16.8, 19.75, 19.6, 19.4, 19.2]
 
     We can see that the lowest delta T is the first one. This is the delta T
@@ -302,20 +367,15 @@ class SectionedHeatExchanger(HeatExchanger):
     >>> nw.solve("design")
     >>> round(c1.p.val, 3)
     0.042
-    >>> Q_sections, T_steps_hot, T_steps_cold, Q_per_section, td_log_per_section = cd.calc_sections()
-    >>> delta_T_between_sections = T_steps_hot - T_steps_cold
-    >>> delta_T_list = [round(float(dT), 2) for dT in delta_T_between_sections]
-    >>> delta_T_list[:6]
+    >>> delta_T_between_sections = cd.T_hot_sections.val_SI - cd.T_cold_sections.val_SI
+    >>> delta_T_between_sections[:6].round(2).tolist()
     [9.88, 14.8, 14.68, 14.48, 14.28, 14.08]
 
-    Finally, in contrast to the baseclass :code:`HeatExchanger` `kA` value, the
-    `UA` value takes into account the heat transfer per section and calculates
-    the heat transfer coefficient as the sum of all sections, while the `kA`
-    value only takes into account the inlet and outlet temperatures and the
-    total heat transfer.
+    Finally, in contrast to the baseclass :code:`HeatExchanger`, the `UA`
+    value takes into account the heat transfer per section and calculates the
+    heat transfer coefficient as the sum of all sections instead of using the
+    inlet and outlet temperatures and the total heat transfer only.
 
-    >>> round(cd.kA.val)
-    173307
     >>> round(cd.UA.val)
     273456
 
@@ -323,20 +383,17 @@ class SectionedHeatExchanger(HeatExchanger):
     implementation of :cite:`cecchinato2010`. For this you have to specify
     :code:`UA_cecchinato` as offdesign parameter and along with it, values for
 
-    - refrigerant side Reynolds exponent
-    - secondary fluid side Reynolds exponent
-    - secondary fluid to refrigerant area ratio
-    - secondary fluid to refrigerant alpha (heat transfer coefficient) ratio
-    - the refrigerant index (which side of the heat exchanger is passed by the
-      refrigerant)
+    - hot side Reynolds exponent (:code:`re_exp_hot`)
+    - cold side Reynolds exponent (:code:`re_exp_cold`)
+    - cold to hot side area ratio (:code:`area_ratio`)
+    - cold to hot side alpha (heat transfer coefficient) ratio (:code:`alpha_ratio`)
 
-    >>> design_state = nw.save(as_dict=True)
+    >>> design_state = nw.save()
     >>> cd.set_attr(
     ...     area_ratio=20,        # typical for a finned heat exchanger
     ...     alpha_ratio=1e-2,     # alpha for water side is higher
-    ...     re_exp_r=0.8,
-    ...     re_exp_sf=0.55,
-    ...     refrigerant_index=0,  # water is refrigerant in this case
+    ...     re_exp_hot=0.8,
+    ...     re_exp_cold=0.55,
     ...     design=["td_pinch"],
     ...     offdesign=["UA_cecchinato"]
     ... )
@@ -447,8 +504,8 @@ class SectionedHeatExchanger(HeatExchanger):
 
     Solve the design point and save results:
 
-    >>> nw.solve('design')
-    >>> design_state = nw.save(as_dict=True)
+    >>> nw.solve("design")
+    >>> design_state = nw.save()
 
     After design computation, the CO2 outlet state is:
 
@@ -513,88 +570,184 @@ class SectionedHeatExchanger(HeatExchanger):
     exponents, area ratio and alpha ratio of the involved fluids.
     """
 
-    _parameter_aliases = {
-        'kA_char': 'UA_char',
-        'kA_char1': 'UA_char1',
-        'kA_char2': 'UA_char2',
-        'zeta1': 'zeta1_d4',
-        'zeta2': 'zeta2_d4',
-    }
+    _parameter_aliases = {'UA_cecchinato_hc': ('UA_cecchinato', '0.13')}
 
     def get_parameters(self):
         params = super().get_parameters()
         params.update({
-            'num_sections': dc_simple(
+            'num_sections': ConfigParameter(
                 val=50, dtype="int",
                 description="number of sections of the heat exchanger"
             ),
-            'UA': dc_cp(
+            'UA': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.UA_func,
                 dependents=self.UA_dependents,
                 quantity="heat_transfer_coefficient",
-                description="sum of UA values of all sections of heat exchanger"
+                description="sum of UA values of all sections of heat exchanger",
+                calc=self._calc_UA_from_sections,
+                calc_deps=[]
             ),
-            'UA_char': dc_gcc(
+            'UA_char': OptionalEquation(
                 elements=['UA_char1', 'UA_char2'],
                 num_eq_sets=1,
                 func=self.UA_char_func,
                 dependents=self.UA_dependents,
                 description="equation for sectioned UA modification based on characteristic lines"
             ),
-            'refrigerant_index': dc_simple(
-                val=0, dtype="int",
-                description="side on which the refrigerant is flowing (0: hot, 1:cold)"
+            're_exp_hot': ComponentParameter(
+                description="Reynolds exponent for UA modification based on hot side mass flow"
             ),
-            're_exp_r': dc_cp(
-                description="Reynolds exponent for UA modification based on refrigerant side mass flow"
+            're_exp_cold': ComponentParameter(
+                description="Reynolds exponent for UA modification based on cold side mass flow"
             ),
-            're_exp_sf': dc_cp(
-                description="Reynolds exponent for UA modification based on secondary fluid side mass flow"
-            ),
-            'alpha_ratio': dc_cp(
+            'alpha_ratio': ComponentParameter(
                 quantity="ratio", min_val=0,
-                description="secondary to refrigerant side convective heat transfer coefficient ratio"
+                description="cold to hot side convective heat transfer coefficient ratio"
             ),
-            'area_ratio': dc_cp(
+            'area_ratio': ComponentParameter(
                 quantity="ratio", min_val=0,
-                description="secondary to refrigerant side heat transfer area ratio"
+                description="cold to hot side heat transfer area ratio"
             ),
-            'UA_cecchinato': dc_gcp(
-                elements=['re_exp_r', 're_exp_sf', 'alpha_ratio', 'area_ratio'],
+            'UA_cecchinato': ParameterGroup(
+                elements=['re_exp_hot', 're_exp_cold', 'alpha_ratio', 'area_ratio'],
                 num_eq_sets=1,
                 func=self.UA_cecchinato_func,
                 dependents=self.UA_dependents,
-                description="equation for UA modification in offdesign"
+                description=(
+                    "equation for UA modification in offdesign using hot and "
+                    "cold side Reynolds exponents"
+                )
             ),
-            'td_pinch': dc_cp(
+            'td_pinch': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.td_pinch_func,
                 dependents=self.td_pinch_dependents,
                 quantity="temperature_difference",
-                description="equation for minimum pinch"
+                description="equation for minimum pinch",
+                calc=self._calc_td_pinch,
+                calc_deps=[]
+            ),
+            'alpha1_l': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="hot-side heat transfer coefficient in subcooled zone"
+            ),
+            'alpha1_tp': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="hot-side heat transfer coefficient in two-phase zone"
+            ),
+            'alpha1_g': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="hot-side heat transfer coefficient in superheated zone"
+            ),
+            'alpha1_sc': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="hot-side heat transfer coefficient in supercritical zone"
+            ),
+            'alpha2_l': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="cold-side heat transfer coefficient in subcooled zone"
+            ),
+            'alpha2_tp': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="cold-side heat transfer coefficient in two-phase zone"
+            ),
+            'alpha2_g': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="cold-side heat transfer coefficient in superheated zone"
+            ),
+            'alpha2_sc': ComponentParameter(
+                min_val=0, quantity="heat_transfer_coefficient_per_area",
+                description="cold-side heat transfer coefficient in supercritical zone"
+            ),
+            'phase_hot_per_section': ArrayParameter(
+                quantity=None,
+                description="phase index per section on hot side (0=liquid, 1=two-phase, 2=gas, 3=supercritical)"
+            ),
+            'phase_cold_per_section': ArrayParameter(
+                quantity=None,
+                description="phase index per section on cold side (0=liquid, 1=two-phase, 2=gas, 3=supercritical)"
+            ),
+            'R_cond': ComponentParameter(
+                min_val=0, quantity="thermal_resistance",
+                description="wall conduction thermal resistance"
+            ),
+            'area_hot': ComponentParameter(
+                min_val=0, quantity="area",
+                description="hot-side heat exchange area; if not set, it is "
+                "computed as a result after each solve, in case "
+                ":code:`area_ratio`, :code:`R_cond` and the alpha values of "
+                "all phases occurring in the solution are set",
+                calc=self._calc_area_hot,
+                calc_deps=[]
+            ),
+            'area_zones': ParameterGroup(
+                elements=[
+                    'area_hot', 'area_ratio',
+                    'alpha1_l', 'alpha1_tp', 'alpha1_g', 'alpha1_sc',
+                    'alpha2_l', 'alpha2_tp', 'alpha2_g', 'alpha2_sc',
+                    'R_cond',
+                ],
+                num_eq_sets=1,
+                func=self.area_zones_func,
+                dependents=self.area_zones_dependents,
+                description=(
+                    "Bell (2015) area-based heat exchanger constraint. All "
+                    "elements must be set for the group to activate. For "
+                    "phases that do not occur in your application set the "
+                    "corresponding alpha to any value - it only needs to be "
+                    "set, as it will not be used."
+                )
             )
         })
         return params
 
+    def _store_sections(self):
+        super()._store_sections()
+        steps1, zp1 = self._moving_steps(0)
+        steps2, zp2 = self._moving_steps(1)
+        steps_all = self._assign_steps(steps1, steps2)
+        self.phase_hot_per_section.val_SI = np.array(
+            self._section_phases(steps_all, np.array(steps1), zp1)
+        )
+        self.phase_cold_per_section.val_SI = np.array(
+            self._section_phases(steps_all, np.array(steps2), zp2)
+        )
+
     @staticmethod
     def _get_steps(num_steps=51):
-        """Get the steps as fraction of enthalpy change for either side
+        """Return :code:`num_steps` evenly-spaced fractions in [0, 1].
 
         Parameters
         ----------
-        c1 : tespy.connections.connection.Connection
-            Inlet connection.
-
-        c2 : tespy.connections.connection.Connection
-            Outlet connection.
+        num_steps : int
+            Number of points (equals number of sections + 1).
 
         Returns
         -------
-        list
-            Steps of enthalpy of the specified connections
+        numpy.ndarray
+            Uniformly spaced step fractions from 0 to 1.
         """
         return np.linspace(0, 1, num_steps)
+
+    def _moving_steps(self, side):
+        """Phase boundary steps of one side, cached within a solve and keyed
+        on the inlet and outlet state of that side: a derivative perturbation
+        of a variable of one side leaves the steps of the other side
+        unchanged."""
+        c1, c2 = self.inl[side], self.outl[side]
+        key = (c1.p.val_SI, c1.h.val_SI, c2.p.val_SI, c2.h.val_SI)
+        cache = getattr(self, "_steps_cache", None)
+        if cache is None or cache["generation"] != cache_generation.value:
+            cache = self._steps_cache = {
+                "generation": cache_generation.value, 0: {}, 1: {}
+            }
+        try:
+            return cache[side][key]
+        except KeyError:
+            result = self._get_moving_steps(c1, c2)
+            cache[side][key] = result
+            return result
 
     @staticmethod
     def _get_moving_steps(c1, c2):
@@ -611,8 +764,9 @@ class SectionedHeatExchanger(HeatExchanger):
 
         Returns
         -------
-        list
-            Steps of enthalpy of the specified connections
+        tuple
+            Steps of enthalpy of the specified connections and a list of phase
+            indices (0=L, 1=TP, 2=G, 3=SC) for each zone between consecutive steps.
         """
         if c1.fluid.val != c2.fluid.val:
             msg = (
@@ -621,125 +775,159 @@ class SectionedHeatExchanger(HeatExchanger):
             )
             raise ValueError(msg)
 
-        if c1.p.val_SI != c2.p.val_SI:
-            msg = (
-                "This method assumes equality of pressure for the inlet and "
-                "the outlet connection. The pressure values provided are not "
-                "equal, the results may be incorrect."
-            )
         # change the order of connections to have c1 as the lower enthalpy
         # connection (enthalpy will be rising in the list)
         if c1.h.val_SI > c2.h.val_SI:
             c1, c2 = c2, c1
+        p1, h1, p2, h2 = c1.p.val_SI, c1.h.val_SI, c2.p.val_SI, c2.h.val_SI
+        fd1, fd2 = c1.fluid_data, c2.fluid_data
 
         h_at_steps = [0, 1]
-        fluid = single_fluid(c1.fluid_data)
+        zone_phases = [2]
+        fluid = single_fluid(fd1)
         # this should be generalized to "supports two-phase" because it does
         # not work with incompressibles
         is_pure_fluid = fluid is not None
 
         if is_pure_fluid:
-            try:
-                phase_h_low = phase_mix_ph(c1.p.val_SI, c1.h.val_SI, c1.fluid_data)
-                phase_h_high = phase_mix_ph(c2.p.val_SI, c2.h.val_SI, c2.fluid_data)
-            except NotImplementedError:
-                return h_at_steps
+            phase_h_low = phase_mix_ph(p1, h1, fd1)
+            phase_h_high = phase_mix_ph(p2, h2, fd2)
 
-            delta_h = c2.h.val_SI - c1.h.val_SI
+            delta_h = h2 - h1
             # we can round delta p here because we only need it in case it is
             # not zero, and then it will never be in the magnitude of subdigit
             # Pascal
-            delta_p = round(c2.p.val_SI - c1.p.val_SI, 3)
+            delta_p = round(p2 - p1, 3)
             if phase_h_high == "g" and phase_h_low == "tp":
                 if delta_p == 0:
-                    h_sat_gas = h_mix_pQ(c1.p.val_SI, 1, c1.fluid_data)
-                    x_gas = (h_sat_gas - c1.h.val_SI) / delta_h
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    x_gas = (h_sat_gas - h1) / delta_h
                     h_at_steps = [0, x_gas, 1]
+                    zone_phases = [1, 2]
                 else:
-                    h_sat_gas = h_mix_pQ(c1.p.val_SI, 1, c1.fluid_data)
-                    if np.isclose(h_sat_gas, c1.h.val_SI):
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    if _isclose(h_sat_gas, h1):
                         h_at_steps = [0, 1]
-                    elif np.isclose(h_mix_pQ(c2.p.val_SI, 1, c2.fluid_data), c2.h.val_SI):
+                        zone_phases = [2]
+                    elif _isclose(h_mix_pQ(p2, 1, fd2), h2):
                         h_at_steps = [0, 1]
+                        zone_phases = [1]
                     else:
-                        x_gas = brentq(
-                            identify_step_at_saturation,
-                            0, 1,
-                            args=(
-                                c1.p.val_SI, c1.h.val_SI,
-                                delta_p, delta_h,
-                                1, c1.fluid_data#
-                            )
+                        x_gas = _step_at_saturation(
+                            0, 1, (h_sat_gas - h1) / delta_h,
+                            p1, h1, delta_p, delta_h, 1, fd1
                         )
                         h_at_steps = [0, x_gas, 1]
+                        zone_phases = [1, 2]
 
             elif phase_h_high == "g" and phase_h_low == "l":
                 if delta_p == 0:
-                    h_sat_gas = h_mix_pQ(c1.p.val_SI, 1, c1.fluid_data)
-                    x_gas = (h_sat_gas - c1.h.val_SI) / delta_h
-                    h_sat_liquid = h_mix_pQ(c1.p.val_SI, 0, c1.fluid_data)
-                    x_liq = (h_sat_liquid - c1.h.val_SI) / delta_h
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    x_gas = (h_sat_gas - h1) / delta_h
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    x_liq = (h_sat_liquid - h1) / delta_h
                     h_at_steps = [0, x_liq, x_gas, 1]
+                    zone_phases = [0, 1, 2]
                 else:
                     # c2 is the higher enthalpy, we have to check if it is
                     # at saturated gas
-                    h_sat_gas = h_mix_pQ(c2.p.val_SI, 1, c2.fluid_data)
-                    if np.isclose(h_sat_gas, c2.h.val_SI):
+                    h_sat_gas = h_mix_pQ(p2, 1, fd2)
+                    x_gas_is_one = _isclose(h_sat_gas, h2)
+                    if x_gas_is_one:
                         x_gas = 1
                     else:
-                        x_gas = brentq(
-                            identify_step_at_saturation,
-                            0, 1,
-                            args=(
-                                c1.p.val_SI, c1.h.val_SI,
-                                delta_p, delta_h,
-                                1, c1.fluid_data
-                            )
+                        x_gas = _step_at_saturation(
+                            0, 1, (h_sat_gas - h1) / delta_h,
+                            p1, h1, delta_p, delta_h, 1, fd1
                         )
                     # c1 is the lower enthalpy, we have to check if it is
                     # at saturated liquid
-                    h_sat_liquid = h_mix_pQ(c1.p.val_SI, 0, c1.fluid_data)
-                    if np.isclose(h_sat_liquid, c1.h.val_SI):
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    x_liq_is_zero = _isclose(h_sat_liquid, h1)
+                    if x_liq_is_zero:
                         x_liq = 0
                     else:
-                        x_liq = brentq(
-                            identify_step_at_saturation,
-                            0, x_gas,
-                            args=(
-                                c1.p.val_SI, c1.h.val_SI,
-                                delta_p, delta_h,
-                                0, c1.fluid_data#
-                            )
+                        x_liq = _step_at_saturation(
+                            0, x_gas, (h_sat_liquid - h1) / delta_h,
+                            p1, h1, delta_p, delta_h, 0, fd1
                         )
-                    h_at_steps = [0, x_liq, x_gas, 1]
+                    # prevent zero-width zones: an end state on the
+                    # saturation line (x_liq = 0 or x_gas = 1) has no liquid
+                    # or gas zone, its step is left out together with the
+                    # zone so that len(h_at_steps) == len(zone_phases) + 1
+                    # holds, which _section_phases relies on
+                    if x_liq_is_zero and x_gas_is_one:
+                        h_at_steps = [0, 1]
+                        zone_phases = [1]
+                    elif x_liq_is_zero:
+                        h_at_steps = [0, x_gas, 1]
+                        zone_phases = [1, 2]
+                    elif x_gas_is_one:
+                        h_at_steps = [0, x_liq, 1]
+                        zone_phases = [0, 1]
+                    else:
+                        h_at_steps = [0, x_liq, x_gas, 1]
+                        zone_phases = [0, 1, 2]
 
             elif phase_h_high == "tp" and phase_h_low == "l":
                 if delta_p == 0:
-                    h_sat_liquid = h_mix_pQ(c1.p.val_SI, 0, c1.fluid_data)
-                    x_liq = (h_sat_liquid - c1.h.val_SI) / delta_h
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    x_liq = (h_sat_liquid - h1) / delta_h
                     h_at_steps = [0, x_liq, 1]
+                    zone_phases = [0, 1]
                 else:
-                    h_sat_liquid = h_mix_pQ(c1.p.val_SI, 0, c1.fluid_data)
-                    if np.isclose(h_sat_liquid, c1.h.val_SI):
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    if _isclose(h_sat_liquid, h1):
                         h_at_steps = [0, 1]
-                    elif np.isclose(h_mix_pQ(c2.p.val_SI, 0, c2.fluid_data), c2.h.val_SI):
+                        zone_phases = [1]
+                    elif _isclose(h_mix_pQ(p2, 0, fd2), h2):
                         h_at_steps = [0, 1]
+                        zone_phases = [0]
                     else:
-                        x_liq = brentq(
-                            identify_step_at_saturation,
-                            0, 1,
-                            args=(
-                                c1.p.val_SI, c1.h.val_SI,
-                                delta_p, delta_h,
-                                0, c1.fluid_data#
-                            )
+                        x_liq = _step_at_saturation(
+                            0, 1, (h_sat_liquid - h1) / delta_h,
+                            p1, h1, delta_p, delta_h, 0, fd1
                         )
                         h_at_steps = [0, x_liq, 1]
+                        zone_phases = [0, 1]
 
-        return h_at_steps
+            elif "sc" in (phase_h_high, phase_h_low):
+                # CoolProp < 8 raises ValueError for h_pT(p, T_crit) when
+                # p > p_crit, so the sc/l boundary cannot be located reliably.
+                # CoolProp 8 fixes this; re-enable the logic below once the
+                # minimum required version is bumped:
+                #
+                #   elif phase_h_high == "sc" and phase_h_low == "l":
+                #       wrapper = fd1[fluid]["wrapper"]
+                #       h_at_tc = wrapper.h_pT(p1, wrapper._T_crit)
+                #       if _isclose(h_at_tc, h1):
+                #           h_at_steps = [0, 1]
+                #           zone_phases = [3]
+                #       elif _isclose(h_at_tc, h2):
+                #           h_at_steps = [0, 1]
+                #           zone_phases = [0]
+                #       else:
+                #           x_tc = (h_at_tc - h1) / delta_h
+                #           h_at_steps = [0, x_tc, 1]
+                #           zone_phases = [0, 3]
+                zone_phases = [3]
 
-    def _assign_steps(self):
+            else:
+                zone_phases = [_PHASE_TO_INT.get(phase_h_low, 2)]
+
+        return h_at_steps, zone_phases
+
+    def _assign_steps(self, steps_hot=None, steps_cold=None):
         """Assign the sections of the heat exchanger
+
+        Parameters
+        ----------
+        steps_hot : list, optional
+            Pre-computed phase-boundary steps for the hot side. Computed from
+            :py:meth:`_get_moving_steps` when not provided.
+        steps_cold : list, optional
+            Pre-computed phase-boundary steps for the cold side. Computed from
+            :py:meth:`_get_moving_steps` when not provided.
 
         Returns
         -------
@@ -748,13 +936,11 @@ class SectionedHeatExchanger(HeatExchanger):
             sections.
         """
         num_steps = self.num_sections.val + 1
-        steps = self._get_steps(num_steps)
-        steps_hot = self._get_moving_steps(self.inl[0], self.outl[0])
-        steps_cold = self._get_moving_steps(self.inl[1], self.outl[1])
-
-        # unique throws out duplicates and sorts at the same time
-        steps = np.unique(np.r_[steps, steps_hot, steps_cold])
-        return steps
+        if steps_hot is None:
+            steps_hot, _ = self._moving_steps(0)
+        if steps_cold is None:
+            steps_cold, _ = self._moving_steps(1)
+        return np.unique(np.r_[self._get_steps(num_steps), steps_hot, steps_cold])
 
     def calc_UA(self, sections):
         """Calculate the sum of UA for all sections in the heat exchanger
@@ -764,15 +950,9 @@ class SectionedHeatExchanger(HeatExchanger):
         float
             Sum of UA values of all heat exchanger sections.
         """
-        _, _, _, Q_per_section, td_log_per_section = sections
-        UA_sections = Q_per_section / td_log_per_section
+        _, _, _, Q_per_section, lmtd_per_section = sections
+        UA_sections = Q_per_section / lmtd_per_section
         return sum(UA_sections)
-
-    @staticmethod
-    def _min_td(sections):
-        """Return the minimum hot-minus-cold temperature difference."""
-        _, T_hot, T_cold, _, _ = sections
-        return np.min(T_hot - T_cold)
 
     def UA_func(self, **kwargs):
         r"""
@@ -787,17 +967,7 @@ class SectionedHeatExchanger(HeatExchanger):
 
                 0 = UA - \sum UA_{i}
         """
-        sections = self.calc_sections(False)
-        min_td = self._min_td(sections)
-        if min_td <= 0.0:
-            # Invalid pinch: _calc_td_log_per_section clips negative td to
-            # 1e-3 K, making UA_calc >> UA_target (large negative first term).
-            # Adding min_td injects a temperature-based gradient that is not
-            # proportional to the energy balance row, preventing linear
-            # dependency in the Jacobian.  The combined residual is never zero
-            # while min_td <= 0, so the solver cannot converge to the false
-            # fixed point at the thermodynamic limit.
-            return self.UA.val_SI - self.calc_UA(sections) + min_td
+        sections = self._calc_sections_SI(postprocess=False)
         return self.UA.val_SI - self.calc_UA(sections)
 
     def UA_char_func(self):
@@ -821,15 +991,33 @@ class SectionedHeatExchanger(HeatExchanger):
         f1 = self.get_char_expr(p1, **self.UA_char1.char_params)
         f2 = self.get_char_expr(p2, **self.UA_char2.char_params)
 
-        fUA1 = self.UA_char1.char_func.evaluate(f1)
-        fUA2 = self.UA_char2.char_func.evaluate(f2)
+        fUA1 = self.UA_char1.evaluate(f1)
+        fUA2 = self.UA_char2.evaluate(f2)
 
         fUA = 2 / (1 / fUA1 + 1 / fUA2)
 
-        sections = self.calc_sections(False)
-        min_td = self._min_td(sections)
-        if min_td <= 0:
-            return self.UA.design * fUA - self.calc_UA(sections) + min_td
+        sections = self._calc_sections_SI(postprocess=False)
+        return self.UA.design * fUA - self.calc_UA(sections)
+
+    def _UA_cecchinato_residual(self, re_exp_hot, re_exp_cold, hot_index, cold_index):
+        alpha_ratio = self.alpha_ratio.val_SI
+        area_ratio = self.area_ratio.val_SI
+        m_ratio_hot = max(
+            self.inl[hot_index].m.val_SI / self._conn_design(self.inl[hot_index], 'm'),
+            1e-6
+        )
+        m_ratio_cold = max(
+            self.inl[cold_index].m.val_SI / self._conn_design(self.inl[cold_index], 'm'),
+            1e-6
+        )
+        fUA = (
+            (1 + alpha_ratio * area_ratio)
+            / (
+                m_ratio_cold ** -re_exp_cold
+                + alpha_ratio * area_ratio * m_ratio_hot ** -re_exp_hot
+            )
+        )
+        sections = self._calc_sections_SI(postprocess=False)
         return self.UA.design * fUA - self.calc_UA(sections)
 
     def UA_cecchinato_func(self):
@@ -838,32 +1026,25 @@ class SectionedHeatExchanger(HeatExchanger):
         for part load according to :cite:`cecchinato2010`. UA is determined
         over the UA values of the sections of the heat exchanger.
 
-        .. note::
-
-            You need to specify a couple of parameters to use this method. The
-            values depend on the context, as they define relations between the
-            refrigerant and the secondary fluid. For an evaporator the
-            refrigerant is the cold side, for a condenser it is the hot side.
-            You can check the linked publication for reference values.
-
-        - alpha_ratio: Ratio of secondary fluid to refrigerant heat transfer
-          coefficient
-        - area_ratio: Ratio of secondary fluid to refrigerant area
-        - re_exp_sf: Reynolds exponent for the secondary fluid mass flow
-        - re_exp_r: Reynolds exponent for the refrigerant mass flow
+        Requires :code:`re_exp_hot`, :code:`re_exp_cold`, :code:`alpha_ratio`,
+        and :code:`area_ratio`. Hot side is inlet index 0, cold side is inlet
+        index 1. :code:`alpha_ratio` is the cold to hot side heat transfer
+        coefficient ratio :math:`\alpha_\text{cold} / \alpha_\text{hot}`,
+        :code:`area_ratio` the cold to hot side area ratio
+        :math:`A_\text{cold} / A_\text{hot}`.
 
         The modification factor for UA is calculated as follows
 
         .. math::
 
             f_\text{UA}=\frac{
-                1 + \frac{\alpha_\text{sf}}{\alpha_\text{r}}
-                \cdot\frac{A_\text{sf}}{A_\text{r}}
+                1 + \frac{\alpha_\text{cold}}{\alpha_\text{hot}}
+                \cdot\frac{A_\text{cold}}{A_\text{hot}}
             }{
-                \frac{\dot m_\text{sf}}{\dot m_\text{sf,ref}}^{-Re_\text{sf}} +
-                \frac{\alpha_\text{sf}}{\alpha_\text{r}}
-                \cdot\frac{A_\text{sf}}{A_\text{r}}
-                \cdot\frac{\dot m_\text{r}}{\dot m_\text{r,ref}}^{-Re_\text{r}}
+                \left(\frac{\dot m_\text{cold}}{\dot m_\text{cold,ref}}\right)^{-Re_\text{cold}} +
+                \frac{\alpha_\text{cold}}{\alpha_\text{hot}}
+                \cdot\frac{A_\text{cold}}{A_\text{hot}}
+                \cdot\left(\frac{\dot m_\text{hot}}{\dot m_\text{hot,ref}}\right)^{-Re_\text{hot}}
             }
 
         Returns
@@ -875,40 +1056,12 @@ class SectionedHeatExchanger(HeatExchanger):
 
                 0 = UA_\text{ref} \cdot f_\text{UA} - \sum UA_\text{i}
         """
-        alpha_ratio = self.alpha_ratio.val_SI
-        area_ratio = self.area_ratio.val_SI
-        re_exp_sf = self.re_exp_sf.val_SI
-        re_exp_r = self.re_exp_r.val_SI
-        refrigerant_index = self.refrigerant_index.val
-
-        if refrigerant_index == 0:
-            secondary_index = 1
-        else:
-            secondary_index = 0
-
-        m_r = self.inl[refrigerant_index].m
-        m_ratio_r = max(
-            m_r.val_SI / self._conn_design(self.inl[refrigerant_index], 'm'),
-            1e-6
+        return self._UA_cecchinato_residual(
+            re_exp_hot=self.re_exp_hot.val_SI,
+            re_exp_cold=self.re_exp_cold.val_SI,
+            hot_index=0,
+            cold_index=1,
         )
-        m_sf = self.inl[secondary_index].m
-        m_ratio_sf = max(
-            m_sf.val_SI / self._conn_design(self.inl[secondary_index], 'm'),
-            1e-6
-        )
-
-        fUA = (
-            (1 + alpha_ratio * area_ratio)
-            / (
-                m_ratio_sf ** -re_exp_sf
-                + alpha_ratio * area_ratio * m_ratio_r ** -re_exp_r
-            )
-        )
-        sections = self.calc_sections(False)
-        min_td = self._min_td(sections)
-        if min_td <= 0:
-            return self.UA.design * fUA - self.calc_UA(sections) + min_td
-        return self.UA.design * fUA - self.calc_UA(sections)
 
     def UA_dependents(self):
         return [
@@ -923,6 +1076,71 @@ class SectionedHeatExchanger(HeatExchanger):
             self.outl[1].p,
             self.outl[1].h
         ]
+
+    def _calc_UA_from_sections(self):
+        return float(sum(self.Q_per_section.val_SI / self.lmtd_per_section.val_SI))
+
+    def _calc_area_hot(self):
+        r"""Calculate the required hot-side area from the converged solution.
+
+        The Bell (2015) area residual is linear in the hot-side area
+        :math:`A_h`, so it can be solved for directly:
+
+        .. math::
+
+            A_h = \frac{
+                \sum_j \frac{\dot Q_j}{\text{LMTD}_j} \cdot \left(
+                    \frac{1}{\alpha_{h,j}}
+                    + \frac{1}{\alpha_{c,j} \cdot f_A}
+                \right)
+            }{1 - R_k \cdot \sum_j \frac{\dot Q_j}{\text{LMTD}_j}}
+
+        with :math:`f_A` the :code:`area_ratio` and :math:`R_k` the wall
+        conduction resistance :code:`R_cond`. Only the alpha values of phases
+        actually occurring in the solution are required. If a prerequisite
+        parameter is not set, :code:`nan` is returned.
+        """
+        if self.area_hot.is_set and not self.area_zones.is_set:
+            # if area_hot is set and the area_zones equation is inactive we
+            # return in place value
+            return self.area_hot.val_SI
+
+        phases_hot = self.phase_hot_per_section.val_SI.astype(int)
+        phases_cold = self.phase_cold_per_section.val_SI.astype(int)
+        alpha1 = [self.alpha1_l, self.alpha1_tp, self.alpha1_g, self.alpha1_sc]
+        alpha2 = [self.alpha2_l, self.alpha2_tp, self.alpha2_g, self.alpha2_sc]
+        required = (
+            [alpha1[ph] for ph in set(phases_hot)]
+            + [alpha2[ph] for ph in set(phases_cold)]
+            + [self.area_ratio, self.R_cond]
+        )
+        if not all(p.is_set for p in required):
+            return np.nan
+
+        UA_per_section = np.abs(
+            self.Q_per_section.val_SI / self.lmtd_per_section.val_SI
+        )
+        resistance = sum(
+            UA_j * (
+                1 / alpha1[ph1].val_SI
+                + 1 / (alpha2[ph2].val_SI * self.area_ratio.val_SI)
+            )
+            for UA_j, ph1, ph2 in zip(UA_per_section, phases_hot, phases_cold)
+        )
+        denominator = 1 - self.R_cond.val_SI * sum(UA_per_section)
+        if denominator <= 0:
+            msg = (
+                f"The wall conduction resistance R_cond of component "
+                f"{self.label} is larger than the total thermal resistance "
+                "implied by the converged solution (R_cond * UA >= 1). No "
+                "positive heat transfer area exists for this specification."
+            )
+            logger.warning(msg)
+            return np.nan
+        return float(resistance / denominator)
+
+    def _calc_td_pinch(self):
+        return float(min(self.T_hot_sections.val_SI - self.T_cold_sections.val_SI))
 
     def calc_td_pinch(self, T_steps_hot, T_steps_cold):
         """Calculate the pinch point temperature difference
@@ -963,14 +1181,130 @@ class SectionedHeatExchanger(HeatExchanger):
             self.outl[1].h
         ]
 
-    def calc_parameters(self):
-        super().calc_parameters()
+    @staticmethod
+    def _section_phases(steps_all, steps_ref, zone_phases):
+        """Return the phase index (0=L, 1=TP, 2=G, 3=SC) for each section on one
+        fluid side.
 
-        sections = self.calc_sections()
-        self.UA.val_SI = self.calc_UA(sections)
-        self.td_pinch.val_SI = self.calc_td_pinch(sections[1], sections[2])
-        self.lmtd.val_SI = abs(self.Q.val_SI) / self.UA.val_SI
-        self.td_log.val_SI = self.lmtd.val_SI
+        Parameters
+        ----------
+        steps_all : numpy.ndarray
+            Combined step array from :py:meth:`_assign_steps`.
+        steps_ref : numpy.ndarray
+            Phase-boundary steps for this side from :py:meth:`_get_moving_steps`.
+        zone_phases : list
+            Zone phase list returned by :py:meth:`_get_moving_steps`.
+
+        Returns
+        -------
+        list
+            Phase index (0=L, 1=TP, 2=G, 3=SC) for each section.
+        """
+        boundaries = steps_ref[1:-1]
+        return [
+            zone_phases[int(np.searchsorted(boundaries, (steps_all[i] + steps_all[i + 1]) / 2))]
+            for i in range(len(steps_all) - 1)
+        ]
+
+    def area_zones_func(self, **kwargs):
+        r"""
+        Residual for the Bell (2015) area-based heat exchanger constraint.
+
+        Zones both fluid sides independently (SC, TP, SH) and requires that
+        the sum of the zone areas equals the specified hot-side area
+        :math:`A_h`:
+
+        .. math::
+
+            0 = A_h - \sum_j \frac{\dot{Q}_j}{U_j \cdot \text{LMTD}_j}
+
+        where the overall heat transfer coefficient for zone :math:`j` is
+        built from the individual convective coefficients following
+        :cite:`bell2015`:
+
+        .. math::
+
+            U_j = \frac{1}{\frac{1}{\alpha_{h,j}} + A_h R_k
+            + \frac{A_h}{\alpha_{c,j} A_c}}
+
+        with :math:`R_k` the total wall thermal resistance in
+        :math:`\text{K}/\text{W}` (:code:`R_cond`) and
+        :math:`A_c = A_h \cdot` :code:`area_ratio`.
+
+        Returns
+        -------
+        float
+            Residual value of the equation.
+        """
+        steps1, zone_phases1 = self._moving_steps(0)
+        steps2, zone_phases2 = self._moving_steps(1)
+        steps_all = self._assign_steps(steps1, steps2)
+        T_hot, T_cold = self._get_T_at_steps(steps_all)
+        lmtd_per_section = self._calc_lmtd_per_section(T_hot, T_cold, postprocess=False)
+        Q_per_section = np.diff(self._get_Q_cumsum_steps(steps_all))
+
+        phases1 = self._section_phases(steps_all, np.array(steps1), zone_phases1)
+        phases2 = self._section_phases(steps_all, np.array(steps2), zone_phases2)
+
+        area_hot = self.area_hot.val_SI
+        area_cold = area_hot * self.area_ratio.val_SI
+        alpha1 = [self.alpha1_l.val_SI, self.alpha1_tp.val_SI, self.alpha1_g.val_SI, self.alpha1_sc.val_SI]
+        alpha2 = [self.alpha2_l.val_SI, self.alpha2_tp.val_SI, self.alpha2_g.val_SI, self.alpha2_sc.val_SI]
+        A_req = 0.0
+        for Q_j, lmtd_j, ph1, ph2 in zip(Q_per_section, lmtd_per_section, phases1, phases2):
+            U_j = 1.0 / (
+                1.0 / alpha1[ph1]
+                + area_hot * self.R_cond.val_SI
+                + area_hot / (alpha2[ph2] * area_cold)
+            )
+            A_req += abs(Q_j) / (U_j * lmtd_j)
+
+        residual = area_hot - A_req
+        return residual
+
+    def area_zones_dependents(self):
+        return self.UA_dependents()
+
+
+def _isclose(a, b):
+    """Scalar version of :code:`numpy.isclose` with its default tolerances,
+    the numpy call costs 20 µs on scalars."""
+    return abs(a - b) <= 1e-8 + 1e-5 * abs(b)
+
+
+def _step_at_saturation(lo, hi, x0, *args):
+    """Root of :func:`identify_step_at_saturation` in :code:`[lo, hi]`.
+
+    :code:`x0` is the step for zero pressure drop (from the saturation
+    enthalpy the caller has evaluated anyway), the second point comes from
+    the slope of the residual without the pressure dependency of the
+    saturation enthalpy, secant steps finish. :func:`scipy.optimize.newton`
+    would do the same but spends three times the evaluation cost in its own
+    checks. :func:`scipy.optimize.brentq` takes over if the secant leaves
+    the bracket or stalls.
+    """
+    delta_p, delta_h = args[2], args[3]
+    x0 = min(max(x0, lo), hi)
+    f0 = identify_step_at_saturation(x0, *args)
+    if f0 == 0:
+        return x0
+    x1 = min(max(x0 - f0 / (delta_p * delta_h), lo), hi)
+    if x1 == x0:
+        x1 = hi if x0 - lo < hi - x0 else lo
+    f1 = identify_step_at_saturation(x1, *args)
+    for _ in range(10):
+        if f1 == f0:
+            break
+        x2 = x1 - f1 * (x1 - x0) / (f1 - f0)
+        if not lo <= x2 <= hi:
+            break
+        if abs(x2 - x1) < 1e-12:
+            return x2
+        f2 = identify_step_at_saturation(x2, *args)
+        if f2 == 0:
+            return x2
+        x0, f0, x1, f1 = x1, f1, x2, f2
+    return brentq(identify_step_at_saturation, lo, hi, args=args)
 
 
 def identify_step_at_saturation(x, p_in, h_in, delta_p, delta_h, Q, fluid_data):

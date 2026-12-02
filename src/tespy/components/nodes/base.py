@@ -12,6 +12,7 @@ SPDX-License-Identifier: MIT
 
 from tespy.components.component import Component
 from tespy.components.component import component_registry
+from tespy.tools.data_containers import MandatoryConstraint
 
 
 @component_registry
@@ -22,8 +23,8 @@ class NodeBase(Component):
     Mandatory Equations
     -------------------
 
-    - mass flow equality constraint(s): :py:meth:`variable_equality_structure_matrix <tespy.components.component.Component.variable_equality_structure_matrix>`
-    - fluid composition equality constraint(s): :py:meth:`variable_equality_structure_matrix <tespy.components.component.Component.variable_equality_structure_matrix>`
+    - mass balance constraint: :py:meth:`mass_flow_func <tespy.components.nodes.base.NodeBase.mass_flow_func>`
+    - pressure equality constraints: :py:meth:`pressure_structure_matrix <tespy.components.nodes.base.NodeBase.pressure_structure_matrix>`
 
     Parameters
     ----------
@@ -56,6 +57,56 @@ class NodeBase(Component):
     @staticmethod
     def get_bypass_constraints():
         return {}
+
+    def get_mandatory_constraints(self):
+        return {
+            'mass_flow_constraints': MandatoryConstraint(**{
+                'func': self.mass_flow_func,
+                'dependents': self.mass_flow_dependents,
+                'num_eq_sets': 1,
+                'description': 'mass balance constraint'
+            }),
+            'pressure_constraints': MandatoryConstraint(**{
+                'structure_matrix': self.pressure_structure_matrix,
+                'num_eq_sets': self.num_i + self.num_o - 1,
+                'description': 'pressure equality constraints'
+            })
+        }
+
+    def _initial_affine_edges(self):
+        connections = self.inl + self.outl
+        first = connections[0]
+        edges = []
+        for c in connections[1:]:
+            edges += [
+                (first.p, c.p, 1.0, 0.0),
+                (first.h, c.h, 1.0, 0.0),
+            ]
+        return edges
+
+    def _flow_presolve_ignored_rows(self):
+        # mixing with positive mass flows cannot produce an outlet enthalpy
+        # outside the range of the inlet enthalpies
+        h_in = [c.h.val_SI for c in self.inl]
+        if all(min(h_in) - 1 <= c.h.val_SI <= max(h_in) + 1 for c in self.outl):
+            return []
+        return self._equation_rows("energy_balance_constraints")
+
+    def _initial_temperature_edges(self):
+        connections = self.inl + self.outl
+        first = connections[0]
+        return [(first, c, 0.0, 1.0) for c in connections[1:]]
+
+    def propagate_wrapper_to_target(self, branch):
+        # nodes with more than one inlet close recirculation loops, the
+        # branch must not be re-entered from the loop
+        if self in branch["components"]:
+            return
+
+        branch["components"] += [self]
+        for outconn in self.outl:
+            branch["connections"] += [outconn]
+            outconn.target.propagate_wrapper_to_target(branch)
 
     def mass_flow_func(self):
         r"""

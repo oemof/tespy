@@ -11,22 +11,88 @@ tespy/components/heat_exchangers/base.py
 SPDX-License-Identifier: MIT
 """
 import math
+import warnings
 
 import numpy as np
 
 from tespy.components.component import Component
 from tespy.components.component import component_registry
 from tespy.tools import logger
-from tespy.tools.data_containers import ComponentCharacteristics as dc_cc
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
-from tespy.tools.data_containers import ComponentProperties as dc_cp
-from tespy.tools.data_containers import GroupedComponentCharacteristics as dc_gcc
+from tespy.tools.data_containers import ArrayParameter
+from tespy.tools.data_containers import CharacteristicData
+from tespy.tools.data_containers import ComponentParameter
+from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.data_containers import OptionalEquation
 from tespy.tools.fluid_properties import T_mix_ph
+from tespy.tools.fluid_properties import T_sat_p
+from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import s_mix_ph
 from tespy.tools.fluid_properties import single_fluid
 from tespy.tools.helpers import _get_dependents
 from tespy.tools.helpers import _numeric_deriv
+
+_LMTD_SMOOTHING_EPS = 0.001
+_LMTD_SMOOTHING_XI = 5.0
+
+
+def smoothed_lmtd(td_a, td_b):
+    r"""Calculate logarithmic mean temperature difference based on
+    :cite:`Quoilin2011`.
+
+    If both temperature differences are larger than the threshold
+    :math:`\epsilon` (:code:`_LMTD_SMOOTHING_EPS`) this returns the standard
+    lmtd. Otherwise linear extrapolation with the slope :math:`\xi`
+    (:code:`_LMTD_SMOOTHING_XI`) is applied. The value of lmtd is then
+    continuous even with :math:`\Delta T \leq 0`. :cite:`Quoilin2011` uses
+    a threshold of 1 K and a slope of 1e4. We choose much lower threshold for
+    achieving lower pinches and lower slope for lower stiffness.
+
+    .. math::
+
+        \Delta T_\text{log} = \begin{cases}
+        \frac{\Delta T_a - \Delta T_b}
+        {\ln \frac{\Delta T_a}{\Delta T_b}} &
+        \Delta T_a > \epsilon \land \Delta T_b > \epsilon \\
+        \frac{\Delta T_a - \epsilon}
+        {\ln \frac{\Delta T_a}{\epsilon} \cdot
+        \left(1 - \xi \left(\Delta T_b - \epsilon\right)\right)} &
+        \Delta T_a > \epsilon \land \Delta T_b \leq \epsilon \\
+        \frac{\Delta T_b - \epsilon}
+        {\ln \frac{\Delta T_b}{\epsilon} \cdot
+        \left(1 - \xi \left(\Delta T_a - \epsilon\right)\right)} &
+        \Delta T_b > \epsilon \land \Delta T_a \leq \epsilon \\
+        \frac{\epsilon}
+        {\left(1 - \xi \left(\Delta T_a - \epsilon\right)\right) \cdot
+        \left(1 - \xi \left(\Delta T_b - \epsilon\right)\right)} &
+        \text{else}
+        \end{cases}
+
+    Parameters
+    ----------
+    td_a : float
+        Temperature difference a.
+    td_b : float
+        Temperature difference b.
+
+    Returns
+    -------
+    float
+        Smoothed logarithmic mean temperature difference
+    """
+    eps = _LMTD_SMOOTHING_EPS
+    xi = _LMTD_SMOOTHING_XI
+    if td_a > eps and td_b > eps:
+        # the mean of nearly equal differences avoids the division of two
+        # vanishing numbers, the lmtd is continuous at the switch
+        if abs(td_a - td_b) < 1e-6:
+            return (td_a + td_b) / 2
+        return (td_a - td_b) / math.log(td_a / td_b)
+    if td_a > eps:
+        return (td_a - eps) / (math.log(td_a / eps) * (1 - xi * (td_b - eps)))
+    if td_b > eps:
+        return (td_b - eps) / (math.log(td_b / eps) * (1 - xi * (td_a - eps)))
+    return eps / ((1 - xi * (td_a - eps)) * (1 - xi * (td_b - eps)))
 
 
 @component_registry
@@ -53,8 +119,8 @@ class HeatExchanger(Component):
     Ports
     -----
 
-    - Fluid inlets: in1, in2
-    - Fluid outlets: out1, out2
+    - Fluid inlets: in1 (hot side), in2 (cold side)
+    - Fluid outlets: out1 (hot side), out2 (cold side)
 
     Mandatory Equations
     -------------------
@@ -98,26 +164,18 @@ class HeatExchanger(Component):
         Maximum heat exchanger effectiveness. Quantity: :code:`efficiency`.
         Equation: :py:meth:`eff_max_func <tespy.components.heat_exchangers.base.HeatExchanger.eff_max_func>`.
 
-    kA : float, dict
-        Deprecated, use :code:`UA` instead. Quantity:
-        :code:`heat_transfer_coefficient`.
-
-    kA_char : GroupedComponentCharacteristics
-        Deprecated, use :code:`UA_char` instead. Elements: :code:`kA_char1`,
-        :code:`kA_char2`.
-
-    kA_char1 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char1` instead.
-
-    kA_char2 : tespy.tools.characteristics.CharLine, dict
-        Deprecated, use :code:`UA_char2` instead.
-
     label : str
         The label of the component.
 
     lmtd : float, dict
-        Effective logarithmic mean temperature difference |Q|/UA. Quantity:
-        :code:`temperature_difference`.
+        Effective logarithmic mean temperature difference :code:`Q/UA`.
+        Quantity: :code:`temperature_difference`. Result only - calculated after
+        each solve.
+
+    lmtd_per_section : numpy.ndarray
+        Logarithmic mean temperature difference in each section. Quantity:
+        :code:`temperature_difference`. Result only - populated by the network
+        after each solve.
 
     local_design : bool
         Treat this component in design mode in an offdesign calculation.
@@ -143,9 +201,24 @@ class HeatExchanger(Component):
         Heat transfer from hot side. Quantity: :code:`heat`.
         Equation: :py:meth:`energy_balance_hot_func <tespy.components.heat_exchangers.base.HeatExchanger.energy_balance_hot_func>`.
 
-    td_log : float, dict
-        Deprecated, use :code:`lmtd` instead. Quantity:
-        :code:`temperature_difference`.
+    Q_per_section : numpy.ndarray
+        Heat transferred from hot to cold side in each section. Quantity:
+        :code:`heat`. Result only - populated by the network after each solve.
+
+    Q_sections : numpy.ndarray
+        Cumulative heat transferred from hot to cold side up to each section
+        boundary. Quantity: :code:`heat`. Result only - populated by the network
+        after each solve.
+
+    T_cold_sections : numpy.ndarray
+        Cold side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
+
+    T_hot_sections : numpy.ndarray
+        Hot side temperature at each section boundary. Quantity:
+        :code:`temperature`. Result only - populated by the network after each
+        solve.
 
     ttd_l : float, dict
         Terminal temperature difference at hot side outlet to cold side inlet.
@@ -167,7 +240,7 @@ class HeatExchanger(Component):
         Quantity: :code:`heat_transfer_coefficient`.
         Equation: :py:meth:`UA_func <tespy.components.heat_exchangers.base.HeatExchanger.UA_func>`.
 
-    UA_char : GroupedComponentCharacteristics
+    UA_char : OptionalEquation
         Equation for heat transfer based on UA and modification factor.
         Elements: :code:`UA_char1`, :code:`UA_char2`.
         Equation: :py:meth:`UA_char_func <tespy.components.heat_exchangers.base.HeatExchanger.UA_char_func>`.
@@ -178,16 +251,10 @@ class HeatExchanger(Component):
     UA_char2 : tespy.tools.characteristics.CharLine, dict
         Cold side UA modification lookup table for offdesign.
 
-    zeta1 : float, dict
-        Deprecated, use :code:`zeta1_d4` instead.
-
     zeta1_d4 : float, dict
         Hot side geometry-independent friction coefficient zeta/D^4 for pressure
         loss calculation.
         Equation: :py:meth:`zeta_d4_func <tespy.components.component.Component.zeta_d4_func>`.
-
-    zeta2 : float, dict
-        Deprecated, use :code:`zeta2_d4` instead.
 
     zeta2_d4 : float, dict
         Cold side geometry-independent friction coefficient zeta/D^4 for
@@ -248,7 +315,7 @@ class HeatExchanger(Component):
     >>> ex_he.set_attr(fluid={'air': 1}, v=0.1, T=35)
     >>> he_ex.set_attr(T=17.5, p=1, design=['T'])
     >>> nw.solve('design')
-    >>> design_state = nw.save(as_dict=True)
+    >>> design_state = nw.save()
     >>> round(ex_he.T.val - he_cw.T.val, 0)
     5.0
     >>> ex_he.set_attr(v=0.075)
@@ -265,27 +332,18 @@ class HeatExchanger(Component):
     18.8
     """
 
-    _parameter_aliases = {
-        'kA': 'UA',
-        'kA_char': 'UA_char',
-        'kA_char1': 'UA_char1',
-        'kA_char2': 'UA_char2',
-        'zeta1': 'zeta1_d4',
-        'zeta2': 'zeta2_d4',
-        'td_log': 'lmtd',
-    }
-
     def get_parameters(self):
         return {
-            'Q': dc_cp(
+            'Q': ComponentParameter(
                 max_val=0, num_eq_sets=1,
                 func=self.energy_balance_hot_func,
                 dependents=self.energy_balance_hot_dependents,
+                infer_composition=False,
                 quantity="heat",
                 description="heat transfer from hot side",
                 calc=self._calc_Q
             ),
-            'UA': dc_cp(
+            'UA': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.UA_func,
                 dependents=self.UA_dependents,
@@ -294,23 +352,12 @@ class HeatExchanger(Component):
                 description="heat transfer coefficient considering terminal temperature differences",
                 calc=self._calc_UA, calc_deps=['Q', 'ttd_u', 'ttd_l']
             ),
-            'kA': dc_cp(
-                min_val=0, is_result=True,
-                quantity="heat_transfer_coefficient",
-                description="deprecated, use :code:`UA` instead",
-                calc=self._calc_UA, calc_deps=['Q', 'ttd_u', 'ttd_l']
-            ),
-            'td_log': dc_cp(
-                min_val=0, is_result=True, quantity="temperature_difference",
-                description="deprecated, use :code:`lmtd` instead",
-                calc=self._calc_lmtd, calc_deps=['lmtd']
-            ),
-            'lmtd': dc_cp(
-                min_val=0, is_result=True, quantity="temperature_difference",
-                description="effective logarithmic mean temperature difference |Q|/UA",
+            'lmtd': ComponentParameter(
+                min_val=0, quantity="temperature_difference",
+                description="effective logarithmic mean temperature difference :code:`Q/UA`",
                 calc=self._calc_lmtd, calc_deps=['Q', 'UA']
             ),
-            'ttd_u': dc_cp(
+            'ttd_u': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.ttd_u_func,
                 dependents=self.ttd_u_dependents,
@@ -318,7 +365,7 @@ class HeatExchanger(Component):
                 description="terminal temperature difference at hot side inlet to cold side outlet",
                 calc=self._calc_ttd_u
             ),
-            'ttd_l': dc_cp(
+            'ttd_l': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.ttd_l_func,
                 dependents=self.ttd_l_dependents,
@@ -326,7 +373,7 @@ class HeatExchanger(Component):
                 description="terminal temperature difference at hot side outlet to cold side inlet",
                 calc=self._calc_ttd_l
             ),
-            'ttd_min': dc_cp(
+            'ttd_min': ComponentParameter(
                 min_val=0, num_eq_sets=1,
                 func=self.ttd_min_func,
                 dependents=self.ttd_min_dependents,
@@ -334,7 +381,7 @@ class HeatExchanger(Component):
                 description="minimum terminal temperature difference",
                 calc=self._calc_ttd_min, calc_deps=['ttd_u', 'ttd_l']
             ),
-            'pr1': dc_cp(
+            'pr1': ComponentParameter(
                 min_val=1e-4, max_val=1, num_eq_sets=1,
                 structure_matrix=self.pr_structure_matrix,
                 func_params={'pr': 'pr1'},
@@ -342,7 +389,7 @@ class HeatExchanger(Component):
                 description="hot side outlet to inlet pressure ratio",
                 calc=self._calc_pr
             ),
-            'pr2': dc_cp(
+            'pr2': ComponentParameter(
                 min_val=1e-4, max_val=1, num_eq_sets=1,
                 structure_matrix=self.pr_structure_matrix,
                 func_params={'pr': 'pr2', 'inconn': 1, 'outconn': 1},
@@ -350,7 +397,7 @@ class HeatExchanger(Component):
                 description="cold side outlet to inlet pressure ratio",
                 calc=self._calc_pr, calc_params={'inconn': 1, 'outconn': 1}
             ),
-            'dp1': dc_cp(
+            'dp1': ComponentParameter(
                 min_val=0, max_val=1e15, num_eq_sets=1,
                 structure_matrix=self.dp_structure_matrix,
                 func_params={'dp': 'dp1', 'inconn': 0, 'outconn': 0},
@@ -358,7 +405,7 @@ class HeatExchanger(Component):
                 description="hot side inlet to outlet absolute pressure change",
                 calc=self._calc_dp
             ),
-            'dp2': dc_cp(
+            'dp2': ComponentParameter(
                 min_val=0, max_val=1e15, num_eq_sets=1,
                 structure_matrix=self.dp_structure_matrix,
                 func_params={'dp': 'dp2', 'inconn': 1, 'outconn': 1},
@@ -366,7 +413,7 @@ class HeatExchanger(Component):
                 description="cold side inlet to outlet absolute pressure change",
                 calc=self._calc_dp, calc_params={'inconn': 1, 'outconn': 1}
             ),
-            'zeta1_d4': dc_cp(
+            'zeta1_d4': ComponentParameter(
                 min_val=0, max_val=1e15, num_eq_sets=1,
                 func=self.zeta_d4_func,
                 dependents=self.zeta_d4_dependents,
@@ -374,12 +421,7 @@ class HeatExchanger(Component):
                 description="hot side geometry-independent friction coefficient zeta/D^4 for pressure loss calculation",
                 calc=self._calc_zeta_d4
             ),
-            'zeta1': dc_cp(
-                min_val=0, max_val=1e15, is_result=True,
-                description="deprecated, use :code:`zeta1_d4` instead",
-                calc=self._calc_zeta_d4
-            ),
-            'zeta2_d4': dc_cp(
+            'zeta2_d4': ComponentParameter(
                 min_val=0, max_val=1e15, num_eq_sets=1,
                 func=self.zeta_d4_func,
                 dependents=self.zeta_d4_dependents,
@@ -387,41 +429,23 @@ class HeatExchanger(Component):
                 description="cold side geometry-independent friction coefficient zeta/D^4 for pressure loss calculation",
                 calc=self._calc_zeta_d4, calc_params={'inconn': 1, 'outconn': 1}
             ),
-            'zeta2': dc_cp(
-                min_val=0, max_val=1e15, is_result=True,
-                description="deprecated, use :code:`zeta2_d4` instead",
-                calc=self._calc_zeta_d4, calc_params={'inconn': 1, 'outconn': 1}
-            ),
-            'UA_char': dc_gcc(
+            'UA_char': OptionalEquation(
                 elements=['UA_char1', 'UA_char2'],
                 num_eq_sets=1,
                 func=self.UA_char_func,
                 dependents=self.UA_char_dependents,
                 description="equation for heat transfer based on UA and modification factor"
             ),
-            'UA_char1': dc_cc(
+            'UA_char1': CharacteristicData(
                 param='m',
                 description="hot side UA modification lookup table for offdesign"
             ),
-            'UA_char2': dc_cc(
+            'UA_char2': CharacteristicData(
                 param='m',
                 char_params={'type': 'rel', 'inconn': 1, 'outconn': 1},
                 description="cold side UA modification lookup table for offdesign"
             ),
-            'kA_char': dc_gcc(
-                elements=['kA_char1', 'kA_char2'],
-                description="deprecated, use :code:`UA_char` instead"
-            ),
-            'kA_char1': dc_cc(
-                param='m',
-                description="deprecated, use :code:`UA_char1` instead"
-            ),
-            'kA_char2': dc_cc(
-                param='m',
-                char_params={'type': 'rel', 'inconn': 1, 'outconn': 1},
-                description="deprecated, use :code:`UA_char2` instead"
-            ),
-            'eff_hot': dc_cp(
+            'eff_hot': ComponentParameter(
                 min_val=0, max_val=1, num_eq_sets=1,
                 func=self.eff_hot_func,
                 dependents=self.eff_hot_dependents,
@@ -429,7 +453,7 @@ class HeatExchanger(Component):
                 description="heat exchanger effectiveness for hot side",
                 calc=self._calc_eff_hot
             ),
-            'eff_cold': dc_cp(
+            'eff_cold': ComponentParameter(
                 min_val=0, max_val=1, num_eq_sets=1,
                 func=self.eff_cold_func,
                 dependents=self.eff_cold_dependents,
@@ -437,22 +461,28 @@ class HeatExchanger(Component):
                 description="heat exchanger effectiveness for cold side",
                 calc=self._calc_eff_cold
             ),
-            'eff_max': dc_cp(
+            'eff_max': ComponentParameter(
                 min_val=0, max_val=1, num_eq_sets=1,
                 func=self.eff_max_func,
                 dependents=self.eff_max_dependents,
                 quantity="efficiency",
                 description="maximum heat exchanger effectiveness",
                 calc=self._calc_eff_max, calc_deps=['eff_hot', 'eff_cold']
-            )
+            ),
+            'Q_sections': ArrayParameter(quantity="heat", description="cumulative heat transferred from hot to cold side up to each section boundary"),
+            'T_hot_sections': ArrayParameter(quantity="temperature", description="hot side temperature at each section boundary"),
+            'T_cold_sections': ArrayParameter(quantity="temperature", description="cold side temperature at each section boundary"),
+            'Q_per_section': ArrayParameter(quantity="heat", description="heat transferred from hot to cold side in each section"),
+            'lmtd_per_section': ArrayParameter(quantity="temperature_difference", description="logarithmic mean temperature difference in each section"),
         }
 
     def get_mandatory_constraints(self):
         constraints = super().get_mandatory_constraints()
         constraints.update({
-            'energy_balance_constraints': dc_cmc(**{
+            'energy_balance_constraints': MandatoryConstraint(**{
                 'func': self.energy_balance_func,
                 'dependents': self.energy_balance_dependents,
+                "infer_composition": False,
                 'num_eq_sets': 1,
                 "description": "hot side to cold side heat transfer equation"
             })
@@ -461,22 +491,22 @@ class HeatExchanger(Component):
 
     def get_bypass_constraints(self):
         return {
-            'mass_flow_constraints': dc_cmc(**{
+            'mass_flow_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'm'}
             }),
-            'pressure_constraints': dc_cmc(**{
+            'pressure_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'p'}
             }),
-            'enthalpy_constraints': dc_cmc(**{
+            'enthalpy_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'h'}
             }),
-            'fluid_constraints': dc_cmc(**{
+            'fluid_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.variable_equality_structure_matrix,
                 'num_eq_sets': self.num_i,
                 'func_params': {'variable': 'fluid'}
@@ -490,6 +520,15 @@ class HeatExchanger(Component):
     @staticmethod
     def outlets():
         return ['out1', 'out2']
+
+    @staticmethod
+    def port_descriptions():
+        return {
+            "in1": "hot side",
+            "in2": "cold side",
+            "out1": "hot side",
+            "out2": "cold side",
+        }
 
     def energy_balance_func(self):
         r"""
@@ -556,8 +595,7 @@ class HeatExchanger(Component):
     def _calc_ttd_min(self):
         return min(self.ttd_u.val_SI, self.ttd_l.val_SI)
 
-    def _calc_td_log(self):
-        """Postprocessing method for logarithmic temperature difference"""
+    def _calc_lmtd_from_ttd(self):
         ttd_u = self.ttd_u.val_SI
         ttd_l = self.ttd_l.val_SI
         if ttd_u < 0 or ttd_l < 0:
@@ -569,7 +607,7 @@ class HeatExchanger(Component):
         return (ttd_l - ttd_u) / math.log(ttd_l / ttd_u)
 
     def _calc_UA(self):
-        return -self.Q.val_SI / self._calc_td_log()
+        return -self.Q.val_SI / self._calc_lmtd_from_ttd()
 
     def _calc_lmtd(self):
         if self.UA.val_SI == 0:
@@ -607,25 +645,16 @@ class HeatExchanger(Component):
     def _calc_eff_max(self):
         return max(self.eff_hot.val_SI, self.eff_cold.val_SI)
 
-    def calculate_td_log(self):
-        """Method to calculate logarithmic temperature difference during
-        iteration. It returns the minimal temperature difference value instead
-        of the logarithmic temperature difference if the minimal temperature
-        difference is negative during iteration to progress in convergence
+    def calculate_lmtd(self):
+        r"""Calculate the logarithmic mean temperature difference during
+        iteration, see :py:func:`smoothed_lmtd
+        <tespy.components.heat_exchangers.base.smoothed_lmtd>`.
         """
         T_i1 = self.inl[0].calc_T()
         T_i2 = self.inl[1].calc_T()
         T_o1 = self.outl[0].calc_T()
         T_o2 = self.outl[1].calc_T()
-
-        ttd_u = T_i1 - T_o2
-        ttd_l = T_o1 - T_i2
-        min_ttd = min(ttd_u, ttd_l)
-        if min_ttd <= 0:
-            return min_ttd
-        if round(ttd_u, 6) == round(ttd_l, 6):
-            return ttd_l
-        return (ttd_l - ttd_u) / math.log(ttd_l / ttd_u)
+        return smoothed_lmtd(T_i1 - T_o2, T_o1 - T_i2)
 
     def UA_func(self):
         r"""
@@ -644,7 +673,7 @@ class HeatExchanger(Component):
                 {\ln{\frac{T_{out,1} - T_{in,2}}{T_{in,1} - T_{out,2}}}}
         """
         Q = self.inl[0].m.val_SI * (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-        return Q + self.UA.val_SI * self.calculate_td_log()
+        return Q + self.UA.val_SI * self.calculate_lmtd()
 
     def UA_deriv(self, increment_filter, k, dependents=None):
         r"""
@@ -707,24 +736,15 @@ class HeatExchanger(Component):
         """
         p1 = self.UA_char1.param
         p2 = self.UA_char2.param
-        if self.local_offdesign:
-            design_value = self._connection_offdesign[self.inl[0].label][p1]
-            actual_value = getattr(self.inl[0], p1).val_SI
-            f1 = actual_value / design_value
+        f1 = self.get_char_expr(p1, **self.UA_char1.char_params)
+        f2 = self.get_char_expr(p2, **self.UA_char2.char_params)
 
-            design_value = self._connection_offdesign[self.inl[1].label][p2]
-            actual_value = getattr(self.inl[1], p2).val_SI
-            f2 = actual_value / design_value
-        else:
-            f1 = self.get_char_expr(p1, **self.UA_char1.char_params)
-            f2 = self.get_char_expr(p2, **self.UA_char2.char_params)
-
-        fUA1 = self.UA_char1.char_func.evaluate(f1)
-        fUA2 = self.UA_char2.char_func.evaluate(f2)
+        fUA1 = self.UA_char1.evaluate(f1)
+        fUA2 = self.UA_char2.evaluate(f2)
         fUA = 2 / (1 / fUA1 + 1 / fUA2)
 
         Q = self.inl[0].m.val_SI * (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-        return Q + self.UA.design * fUA * self.calculate_td_log()
+        return Q + self.UA.design * fUA * self.calculate_lmtd()
 
     def UA_char_dependents(self):
         return [
@@ -837,8 +857,38 @@ class HeatExchanger(Component):
             self.outl[1].h,
         ]
 
-    def calc_dh_max_cold(self):
+    @staticmethod
+    def _h_pT_bound(c, T, quality):
+        r"""Enthalpy at the pressure of a connection and a given temperature.
+
+        Exactly at the saturation temperature of a pure fluid the state is not
+        determined by pressure and temperature. As the bound of a maximum
+        enthalpy change, the fully condensed (hot side, :code:`quality=0`) or
+        fully evaporated state (cold side, :code:`quality=1`) is returned
+        there.
+        """
+        try:
+            return h_mix_pT(c.p.val_SI, T, c.fluid_data, c.mixing_rule)
+        except ValueError:
+            fluid = single_fluid(c.fluid_data)
+            if fluid is None:
+                raise
+            p = c.p.val_SI
+            wrapper = c.fluid.wrapper[fluid]
+            if wrapper._T_crit is None or p >= wrapper._p_crit:
+                raise
+            if abs(T - T_sat_p(p, c.fluid_data)) > 1e-2:
+                raise
+            return h_mix_pQ(p, quality, c.fluid_data)
+
+    def calc_dh_max_cold(self, clip=False):
         r"""Calculate the theoretical maximum enthalpy increase on the cold side
+
+        Parameters
+        ----------
+        clip : bool
+            Clip the hot side inlet temperature to the property range of
+            the cold side fluid, used while solving the equations.
 
         Returns
         -------
@@ -851,9 +901,15 @@ class HeatExchanger(Component):
         """
         o2 = self.outl[1]
         T_in_hot = self.inl[0].calc_T()
-        h_at_T_in_hot = h_mix_pT(
-            o2.p.val_SI, T_in_hot, o2.fluid_data, o2.mixing_rule
-        )
+        fluid = single_fluid(o2.fluid_data)
+        if clip and fluid is not None:
+            # during iteration the hot side temperature may lie outside
+            # of the cold side fluid's property range
+            wrapper = o2.fluid.wrapper[fluid]
+            T_in_hot = min(
+                max(T_in_hot, wrapper._T_min + 0.1), wrapper._T_max
+            )
+        h_at_T_in_hot = self._h_pT_bound(o2, T_in_hot, quality=1)
         return h_at_T_in_hot - self.inl[1].h.val_SI
 
     def eff_cold_func(self):
@@ -871,7 +927,7 @@ class HeatExchanger(Component):
                 - \left( h_{out,2} - h_{in,2} \right)
         """
         return (
-            self.eff_cold.val_SI * self.calc_dh_max_cold()
+            self.eff_cold.val_SI * self.calc_dh_max_cold(clip=True)
             - (self.outl[1].h.val_SI - self.inl[1].h.val_SI)
         )
 
@@ -884,8 +940,14 @@ class HeatExchanger(Component):
             self.outl[1].h,
         ]
 
-    def calc_dh_max_hot(self):
+    def calc_dh_max_hot(self, clip=False):
         r"""Calculate the theoretical maximum enthalpy decrease on the hot side
+
+        Parameters
+        ----------
+        clip : bool
+            Clip the cold side inlet temperature to the property range of
+            the hot side fluid, used while solving the equations.
 
         Returns
         -------
@@ -898,9 +960,15 @@ class HeatExchanger(Component):
         """
         o1 = self.outl[0]
         T_in_cold = self.inl[1].calc_T()
-        h_at_T_in_cold = h_mix_pT(
-            o1.p.val_SI, T_in_cold, o1.fluid_data, o1.mixing_rule
-        )
+        fluid = single_fluid(o1.fluid_data)
+        if clip and fluid is not None:
+            # during iteration the cold side temperature may lie outside
+            # of the hot side fluid's property range
+            wrapper = o1.fluid.wrapper[fluid]
+            T_in_cold = min(
+                max(T_in_cold, wrapper._T_min + 0.1), wrapper._T_max
+            )
+        h_at_T_in_cold = self._h_pT_bound(o1, T_in_cold, quality=0)
         return h_at_T_in_cold - self.inl[0].h.val_SI
 
     def eff_hot_func(self):
@@ -918,7 +986,7 @@ class HeatExchanger(Component):
                 - \left( h_{out,1} - h_{in,1}\right)
         """
         return (
-            self.eff_hot.val_SI * self.calc_dh_max_hot()
+            self.eff_hot.val_SI * self.calc_dh_max_hot(clip=True)
             - (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
         )
 
@@ -953,11 +1021,11 @@ class HeatExchanger(Component):
         """
         eff_hot = (
             (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-            / self.calc_dh_max_hot()
+            / self.calc_dh_max_hot(clip=True)
         )
         eff_cold = (
             (self.outl[1].h.val_SI - self.inl[1].h.val_SI)
-            / self.calc_dh_max_cold()
+            / self.calc_dh_max_cold(clip=True)
         )
         return self.eff_max.val_SI - max(eff_hot, eff_cold)
 
@@ -973,9 +1041,77 @@ class HeatExchanger(Component):
             self.outl[1].h,
         ]
 
+    def _initial_temperature_edges(self):
+        # the terminal temperature differences couple the two sides: known
+        # temperature levels of one circuit reach the other one this way
+        # the weights are heuristic and best guesses at most
+        ttd_upper = self.ttd_u.val_SI if self.ttd_u.is_set else 10.0
+        weight_upper = 5.0 if self.ttd_u.is_set else 0.3
+        ttd_lower = self.ttd_l.val_SI if self.ttd_l.is_set else 10.0
+        weight_lower = 5.0 if self.ttd_l.is_set else 0.3
+        # asumption same side temperature does not change because we know
+        # nothing about duty at start. The weight is kept well below the
+        # terminal temperature differences, otherwise the least squares
+        # averages the temperature levels of all heat sources and sinks
+        # coupled into a cycle, e.g. through a recuperator
+        return [
+            (self.inl[0], self.outl[0], 0.0, 0.1),
+            (self.inl[1], self.outl[1], 0.0, 0.1),
+            (self.outl[1], self.inl[0], ttd_upper, weight_upper),
+            (self.inl[1], self.outl[0], ttd_lower, weight_lower),
+        ]
+
+    def _initial_affine_edges(self):
+        # zero enthalpy offsets: the propagation distributes the enthalpy
+        # change between the surrounding known values evenly over the edges
+        return [
+            (self.inl[0].p, self.outl[0].p, 0.99, 0.0),
+            (self.inl[1].p, self.outl[1].p, 0.99, 0.0),
+            (self.inl[0].h, self.outl[0].h, 1.0, 0.0),
+            (self.inl[1].h, self.outl[1].h, 1.0, 0.0),
+        ]
+
+    def _flow_presolve_ignored_rows(self):
+        # with positive mass flows the energy balance only holds if the hot
+        # side cools and the cold side heats
+        dh_hot = self.outl[0].h.val_SI - self.inl[0].h.val_SI
+        dh_cold = self.outl[1].h.val_SI - self.inl[1].h.val_SI
+        if dh_hot <= 0 <= dh_cold:
+            return []
+        return self._equation_rows("energy_balance_constraints")
+
+    def _separate_flat_enthalpy_starts(self, seeded):
+        # a side starting with equal enthalpies removes its mass flow from
+        # the energy balance derivatives: nudge the free port apart in the
+        # physical direction of the heat transfer. The delta must dominate
+        # the numerical derivative step of the enthalpy containers
+        delta = 1e3
+        num = 0
+        for i, o, sign in (
+                (self.inl[0], self.outl[0], -1),
+                (self.inl[1], self.outl[1], 1)
+            ):
+            if i.h._reference_container is o.h._reference_container:
+                continue
+            if abs(o.h.val_SI - i.h.val_SI) >= delta:
+                continue
+            if o.h.is_var and o.h._reference_container not in seeded:
+                o.h.set_reference_val_SI(i.h.val_SI + sign * delta)
+            elif i.h.is_var and i.h._reference_container not in seeded:
+                i.h.set_reference_val_SI(o.h.val_SI - sign * delta)
+            else:
+                continue
+            num += 1
+        return num
+
     def initialise_source(self, c, key):
         r"""
-        Return a starting value for pressure and enthalpy at outlet.
+        Return a generic pressure starting value at the outlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -988,38 +1124,25 @@ class HeatExchanger(Component):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
         """
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
+            if fluid is not None and c.fluid.wrapper[fluid]._T_crit is not None:
                 return c.fluid.wrapper[fluid]._p_crit / 2
             else:
                 return 1e5
 
-        elif key == 'h':
-            fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
-                temp = c.fluid.wrapper[fluid]._T_crit
-                if temp is None:
-                    temp = c.fluid.wrapper[fluid]._T_max
-
-                dT = temp - c.fluid.wrapper[fluid]._T_min
-
-                if c.source_id == 'out1':
-                    temp = temp - dT * 2 / 3
-                else:
-                    temp = temp - dT / 3
-            else:
-                if c.source_id == 'out1':
-                    temp = 600
-                else:
-                    temp = 500
-            return h_mix_pT(c.p.val_SI, temp, c.fluid_data, c.mixing_rule)
+        return 0
 
     def initialise_target(self, c, key):
         r"""
-        Return a starting value for pressure and enthalpy at inlet.
+        Return a generic pressure starting value at the inlet.
+
+        Only consulted as the last fallback tier when neither user
+        values, propagation nor the temperature field anchors covered
+        the pressure. Enthalpy starting values are generated by the
+        automatic starting value machinery instead.
 
         Parameters
         ----------
@@ -1032,35 +1155,15 @@ class HeatExchanger(Component):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units, 0 for no information.
         """
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
+            if fluid is not None and c.fluid.wrapper[fluid]._T_crit is not None:
                 return c.fluid.wrapper[fluid]._p_crit / 2
             else:
                 return 1e5
-        elif key == 'h':
-            fluid = single_fluid(c.fluid_data)
-            if fluid is not None:
-                temp = c.fluid.wrapper[fluid]._T_crit
-                if temp is None:
-                    temp = c.fluid.wrapper[fluid]._T_max
-
-                dT = temp - c.fluid.wrapper[fluid]._T_min
-
-                if c.target_id == 'in1':
-                    temp = temp - dT / 4
-                else:
-                    temp = temp - dT / 3
-
-            else:
-                if c.target_id == 'in1':
-                    temp = 650
-                else:
-                    temp = 550
-
-            return h_mix_pT(c.p.val_SI, temp, c.fluid_data, c.mixing_rule)
+        return 0
 
     def entropy_balance(self):
         r"""
@@ -1113,7 +1216,7 @@ class HeatExchanger(Component):
             inl = self.inl[i]
             out = self.outl[i]
             p_star = inl.p.val_SI * (
-                self.get_attr('pr' + str(i + 1)).val) ** 0.5
+                self.get_attr(f"pr{i + 1}").val) ** 0.5
             s_i_star = s_mix_ph(
                 p_star, inl.h.val_SI, inl.fluid_data, inl.mixing_rule,
                 T0=inl.T.val_SI
@@ -1124,20 +1227,20 @@ class HeatExchanger(Component):
             )
 
             setattr(
-                self, 'S_Q' + str(i + 1),
+                self, f"S_Q{i + 1}",
                 inl.m.val_SI * (s_o_star - s_i_star)
             )
-            S_Q = self.get_attr('S_Q' + str(i + 1))
+            S_Q = self.get_attr(f"S_Q{i + 1}")
             setattr(
-                self, 'S_irr' + str(i + 1),
+                self, f"S_irr{i + 1}",
                 inl.m.val_SI * (out.s.val_SI - inl.s.val_SI) - S_Q
             )
             setattr(
-                self, 'T_mQ' + str(i + 1),
+                self, f"T_mQ{i + 1}",
                 inl.m.val_SI * (out.h.val_SI - inl.h.val_SI) / S_Q
             )
 
-            self.S_irr += self.get_attr('S_irr' + str(i + 1))
+            self.S_irr += self.get_attr(f"S_irr{i + 1}")
 
         self.S_irr += self.S_Q1 + self.S_Q2
 
@@ -1177,8 +1280,8 @@ class HeatExchanger(Component):
 
         Returns
         -------
-        float
-            Heat exchanged between defined steps of enthalpy.
+        numpy.ndarray
+            Heat exchanged per section.
         """
         return np.diff(h_at_steps) * mass_flow
 
@@ -1187,13 +1290,19 @@ class HeatExchanger(Component):
         return start + steps * (end - start)
 
     def _get_Q_cumsum_steps(self, steps):
-        """Assign the sections of the heat exchanger
+        """Return cumulative heat transferred from the hot-side outlet up to
+        each step, starting from zero.
+
+        Parameters
+        ----------
+        steps : numpy.ndarray
+            Normalized step fractions in [0, 1] from :py:meth:`_assign_steps`.
 
         Returns
         -------
-        list
-            List of cumulative sum of heat exchanged defining the heat exchanger
-            sections.
+        numpy.ndarray
+            Cumulative heat values with a leading zero, length
+            :code:`len(steps)`.
         """
         start = self.outl[0].h.val_SI
         end = self.inl[0].h.val_SI
@@ -1203,13 +1312,13 @@ class HeatExchanger(Component):
         return np.insert(np.cumsum(Q_sections_hot), 0, 0.0)
 
     def _assign_steps(self):
-        """Assign the sections of the heat exchanger
+        """Return the normalized step fractions defining section boundaries.
 
         Returns
         -------
-        list
-            List of cumulative sum of heat exchanged defining the heat exchanger
-            sections.
+        numpy.ndarray
+            Step fractions; base class returns :code:`[0, 1]` (inlet and
+            outlet only).
         """
         return np.array([0, 1])
 
@@ -1219,18 +1328,18 @@ class HeatExchanger(Component):
         super()._preprocess(row_idx)
 
     def _get_T_at_steps(self, steps):
-        """Calculate the temperature values for the provided sections.
+        """Calculate hot- and cold-side temperatures at each step.
 
         Parameters
         ----------
-        Q_sections : list
-            Cumulative heat exchanged from the hot side to the cold side
-            defining the sections of the heat exchanger.
+        steps : numpy.ndarray
+            Normalized step fractions in [0, 1] from :py:meth:`_assign_steps`.
 
         Returns
         -------
         tuple
-            Lists of cold side and hot side temperature
+            :code:`(T_steps_hot, T_steps_cold)` as numpy arrays, length
+            :code:`len(steps)`.
         """
         h_steps_hot = self._assign_to_steps(
             self.outl[0].h.val_SI, self.inl[0].h.val_SI, steps
@@ -1266,54 +1375,91 @@ class HeatExchanger(Component):
         return T_steps_hot, T_steps_cold
 
     @staticmethod
-    def _calc_td_log_per_section(T_steps_hot, T_steps_cold, postprocess=False):
-        """Calculate the logarithmic temperature difference values per section
+    def _calc_lmtd_per_section(T_steps_hot, T_steps_cold, postprocess=False):
+        r"""Calculate the logarithmic temperature difference values per section
         of heat exchanged.
 
         Parameters
         ----------
-        T_steps_hot : list
-            Temperature hot side at beginning and end of sections.
-
-        T_steps_cold : list
-            Temperature cold side at beginning and end of sections.
+        T_steps_hot : numpy.ndarray
+            Hot-side temperatures at each step boundary.
+        T_steps_cold : numpy.ndarray
+            Cold-side temperatures at each step boundary.
+        postprocess : bool
+            When :code:`True`, returns an array of :code:`nan` if any
+            temperature difference is non-positive (used for result reporting).
+            When :code:`False` (default), each section is evaluated with
+            :py:func:`smoothed_lmtd
+            <tespy.components.heat_exchangers.base.smoothed_lmtd>`.
 
         Returns
         -------
-        list
-            Lists of temperature differences per section of heat exchanged.
+        numpy.ndarray
+            Logarithmic mean temperature difference for each section.
         """
         td_at_steps = T_steps_hot - T_steps_cold
         if postprocess:
-            if (td_at_steps <= 0).any():
+            truly_negative = td_at_steps[td_at_steps <= 0]
+            if len(truly_negative) and (truly_negative < -1e-6).any():
                 return np.ones(len(td_at_steps) - 1) * np.nan
-        td_at_steps[td_at_steps <= 0] = 1e-3
+            td_at_steps[td_at_steps <= 0] = abs(td_at_steps[td_at_steps <= 0])
+            td_at_steps[td_at_steps <= 0] = 1e-6
+            return np.array([
+                (td_at_steps[i + 1] - td_at_steps[i])
+                / math.log(td_at_steps[i + 1] / td_at_steps[i])
+                # round is required because tiny differences may cause
+                # inconsistencies due to rounding errors
+                if round(td_at_steps[i + 1], 6) != round(td_at_steps[i], 6)
+                else td_at_steps[i + 1]
+                for i in range(len(td_at_steps) - 1)
+            ])
         return np.array([
-            (td_at_steps[i + 1] - td_at_steps[i])
-            / math.log(td_at_steps[i + 1] / td_at_steps[i])
-            # round is required because tiny differences may cause
-            # inconsistencies due to rounding errors
-            if round(td_at_steps[i + 1], 6) != round(td_at_steps[i], 6)
-            else td_at_steps[i + 1]
+            smoothed_lmtd(td_at_steps[i], td_at_steps[i + 1])
             for i in range(len(td_at_steps) - 1)
         ])
 
-    def calc_sections(self, postprocess=True):
-        """Calculate the sections of the heat exchanger. For the base class,
-        these are only points at the edges
+    def calc_parameters(self):
+        self._store_sections()
+        super().calc_parameters()
 
-        Returns
-        -------
-        tuple
-            Cumulated heat transfer over sections, temperature at steps hot
-            side, temperature at steps cold side, heat transfer per section,
-            logarithmic temperature per section
+    def _calc_sections_SI(self, postprocess=True):
+        """Compute section data in SI units. Used internally during solving
+        and as the basis for :py:meth:`calc_sections`.
         """
         steps = self._assign_steps()
-        Q_sections = self._get_Q_cumsum_steps(steps)
         T_steps_hot, T_steps_cold = self._get_T_at_steps(steps)
+        Q_sections = self._get_Q_cumsum_steps(steps)
         Q_per_section = np.diff(Q_sections)
-        td_log_per_section = self._calc_td_log_per_section(
+        lmtd_per_section = self._calc_lmtd_per_section(
             T_steps_hot, T_steps_cold, postprocess
         )
-        return Q_sections, T_steps_hot, T_steps_cold, Q_per_section, td_log_per_section
+        return Q_sections, T_steps_hot, T_steps_cold, Q_per_section, lmtd_per_section
+
+    def _store_sections(self):
+        """Compute section data and store results as
+        :py:class:`ComponentArrayProperties <tespy.tools.data_containers.ComponentArrayProperties>`
+        attributes. Each attribute exposes :code:`.val` in network units and
+        :code:`.val_SI` in SI units.
+
+        Attributes set
+        --------------
+        Q_sections, T_hot_sections, T_cold_sections, Q_per_section,
+        lmtd_per_section
+        """
+        Q_si, T_hot_si, T_cold_si, Q_per_si, lmtd_si = self._calc_sections_SI(postprocess=True)
+        self.Q_sections.val_SI = Q_si
+        self.T_hot_sections.val_SI = T_hot_si
+        self.T_cold_sections.val_SI = T_cold_si
+        self.Q_per_section.val_SI = Q_per_si
+        self.lmtd_per_section.val_SI = lmtd_si
+
+    def calc_sections(self, postprocess=True):
+        """Populate the section attributes :code:`Q_sections`,
+        :code:`T_hot_sections`, :code:`T_cold_sections`,
+        :code:`Q_per_section` and :code:`lmtd_per_section`."""
+        warnings.warn(
+            "calc_sections is deprecated and will be removed in version "
+            "0.13, the section attributes are populated after every solve.",
+            FutureWarning, stacklevel=2
+        )
+        self._store_sections()

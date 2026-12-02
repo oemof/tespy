@@ -10,21 +10,35 @@ tests/test_components/test_combustion.py
 SPDX-License-Identifier: MIT
 """
 from pytest import approx
+from pytest import fixture
+from pytest import mark
 from pytest import raises
 
 from tespy.components import CombustionChamber
 from tespy.components import CombustionEngine
 from tespy.components import Compressor
 from tespy.components import DiabaticCombustionChamber
+from tespy.components import Generator
 from tespy.components import Motor
+from tespy.components import PowerBus
 from tespy.components import PowerSink
 from tespy.components import Sink
 from tespy.components import Source
+from tespy.components import Turbine
 from tespy.connections import Connection
 from tespy.connections import PowerConnection
 from tespy.networks import Network
 from tespy.tools import CharLine
+from tespy.tools.global_vars import COMBUSTION_FLUIDS
 from tespy.tools.helpers import TESPyNetworkError
+
+
+@fixture
+def register_fuel():
+    """Register fuels for one test and restore the global registry after."""
+    registered = dict(COMBUSTION_FLUIDS.fluids)
+    yield COMBUSTION_FLUIDS.add_fluid
+    COMBUSTION_FLUIDS.fluids = registered
 
 
 class TestCombustion:
@@ -114,6 +128,14 @@ class TestCombustion:
         msg = f'Value of oxygen in flue gas must be 0.0, is {o2}.'
         assert 0.0 == o2, msg
 
+        instance.set_attr(lamb=0.75)
+        self.nw.solve('design')
+
+        self.nw.assert_convergence()
+        exc_CO2 = round(self.c3.fluid.val['CO2'], 4) 
+        msg = f'Value of fuel in flue gas must be 0.1503, is {exc_CO2}.'
+        assert exc_CO2== 0.1503, msg 
+
     def test_CombustionChamberCarbonMonoxide(self):
         instance = CombustionChamber('combustion chamber')
         self.setup_CombustionChamber_network(instance)
@@ -146,6 +168,84 @@ class TestCombustion:
         self.nw.solve('design')
         self.nw.assert_convergence()
         assert self.c3.T.val == approx(1500)
+
+    @mark.parametrize("registered,used", [
+        ("n-Hexane", "n-Hexane"),
+        ("n-Hexane", "nHexane"),
+        ("nHexane", "n-Hexane"),
+        ("nHexane", "nHexane"),
+    ])
+    def test_CombustionChamber_registered_fuel_aliases(
+            self, register_fuel, registered, used
+        ):
+        """A registered fuel burns under any of its names."""
+        register_fuel(registered, hf=-167.1)
+        instance = CombustionChamber("combustion chamber")
+        self.setup_CombustionChamber_network(instance)
+
+        air = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
+        self.c1.set_attr(fluid=air, p=1, T=30)
+        self.c2.set_attr(fluid={"CH4": 0.5, used: 0.5}, T=30, m=1)
+        instance.set_attr(lamb=3)
+
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+
+        assert instance.fuel_list == {"CH4", used}
+        assert self.c3.fluid.val[used] == approx(0, abs=1e-9)
+        # n-hexane at 25 degC, gaseous fuel and gaseous water
+        assert instance.fuels[used]["LHV"] == approx(45.1e6, rel=5e-3)
+
+    @mark.parametrize("registered,used", [
+        ("n-Hexane", "n-Hexane"),
+        ("n-Hexane", "nHexane"),
+        ("nHexane", "n-Hexane"),
+        ("methane", "CH4"),
+    ])
+    def test_CombustionChamber_registered_LHV_aliases(
+            self, register_fuel, registered, used
+        ):
+        """A registered lower heating value applies to any name of the fuel."""
+        register_fuel(registered, hf=-100, LHV=40e6)
+        instance = CombustionChamber("combustion chamber")
+        self.setup_CombustionChamber_network(instance)
+
+        air = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
+        self.c1.set_attr(fluid=air, p=1, T=30)
+        self.c2.set_attr(fluid={used: 1}, T=30, m=1)
+        instance.set_attr(lamb=3)
+
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+
+        assert instance.fuels[used]["LHV"] == 40e6
+        assert instance.ti.val_SI == approx(40e6)
+
+    def test_CombustionChamber_long_fluid_names(self):
+        """Oxygen, nitrogen and the products may have any of their names."""
+        results = []
+        for o2, n2, co2, h2o, ch4 in [
+                ("O2", "N2", "CO2", "H2O", "CH4"),
+                ("Oxygen", "Nitrogen", "CarbonDioxide", "Water", "Methane")
+            ]:
+            self.setup_method()
+            instance = CombustionChamber("combustion chamber")
+            self.setup_CombustionChamber_network(instance)
+            air = {n2: 0.7556, o2: 0.2315, "Ar": 0.0129, h2o: 0}
+            self.c1.set_attr(fluid=air, p=1, T=30)
+            self.c2.set_attr(fluid={co2: 0.04, ch4: 0.96}, T=30)
+            self.c3.set_attr(T=1200)
+            instance.set_attr(ti=1e6)
+
+            self.nw.solve("design")
+            self.nw.assert_convergence()
+            assert set(self.c3.fluid.val) == {o2, n2, "Ar", co2, h2o, ch4}
+            results.append((
+                self.c1.m.val_SI, self.c3.fluid.val[o2],
+                self.c3.fluid.val[co2], self.c3.fluid.val[h2o]
+            ))
+
+        assert results[1] == approx(results[0], rel=1e-6)
 
     def test_CombustionChamberNO(self):
         """
@@ -213,6 +313,130 @@ class TestCombustion:
         self.nw.solve(mode='design')
         self.nw.assert_convergence()
         assert self.c3.fluid.val["O2"] > 0
+
+    @mark.parametrize("fuel", [
+        {'CH4': 1}, {'H2': 1}, {'CH4': 0.5, 'H2': 0.5},
+        {'CH4': 0.6, 'CO2': 0.4}, {'H2': 0.5, 'N2': 0.5},
+    ])
+    @mark.parametrize("specification", ["outlet mass flow", "thermal input"])
+    def test_DiabaticCombustionChamber_fuel_flow_from_generic_start(
+            self, fuel, specification):
+        """Air and fuel mass flow are results. The former fixed air to fuel
+        ratio of the convergence check kept hydrogen rich and diverged,
+        diluted fuels were not recognised as fuel at all."""
+        instance = DiabaticCombustionChamber('combustion chamber')
+        self.setup_CombustionChamber_network(instance)
+
+        instance.set_attr(pr=1, eta=1)
+        self.c1.set_attr(fluid={'O2': 0.21, 'N2': 0.79}, p=1, T=20)
+        self.c2.set_attr(fluid=fuel, p=1, T=20)
+        self.c3.set_attr(T=1200)
+        if specification == "outlet mass flow":
+            self.c3.set_attr(m=1)
+        else:
+            instance.set_attr(ti=1e6)
+
+        self.nw.solve(mode='design')
+        self.nw.assert_convergence()
+        assert instance.lamb.val_SI > 1
+        assert self.c2.m.val_SI > 0
+        # complete combustion: no fuel left in the flue gas
+        for f in instance.fuel_list:
+            assert self.c3.fluid.val[f] == approx(0, abs=1e-9)
+        if specification == "thermal input":
+            ti = sum(
+                self.c2.m.val_SI * x * instance.fuels[f]["LHV"]
+                for f, x in fuel.items() if f in instance.fuels
+            )
+            assert ti == approx(1e6, rel=1e-6)
+
+    @mark.parametrize("fuel, lamb, fuel_per_power", [
+        ({'CH4': 1}, 2.605, 2.631),
+        ({'H2': 1}, 3.072, 2.569),
+    ])
+    def test_gas_turbine_from_generic_starting_values(
+            self, fuel, lamb, fuel_per_power):
+        """Gas turbine with compressor and generator on one shaft, turbine
+        power, inlet temperature and exhaust pressure given. The starting
+        values are rich (lambda near 0.05), the convergence check has to
+        lean them out; hydrogen diverged with the former fixed ratio."""
+        cp = Compressor('compressor')
+        cc = DiabaticCombustionChamber('combustion chamber')
+        tu = Turbine('turbine')
+        shaft = PowerBus('shaft', num_in=1, num_out=2)
+        generator = Generator('generator')
+        grid = PowerSink('grid')
+
+        c1 = Connection(self.air, 'out1', cp, 'in1', label='1')
+        c2 = Connection(cp, 'out1', cc, 'in1', label='2')
+        c3 = Connection(cc, 'out1', tu, 'in1', label='3')
+        c4 = Connection(tu, 'out1', self.fg, 'in1', label='4')
+        c5 = Connection(self.fuel, 'out1', cc, 'in2', label='5')
+        e1 = PowerConnection(tu, 'power', shaft, 'power_in1')
+        e2 = PowerConnection(shaft, 'power_out1', cp, 'power')
+        e3 = PowerConnection(shaft, 'power_out2', generator, 'power_in')
+        e4 = PowerConnection(generator, 'power_out', grid, 'power')
+        self.nw.add_conns(c1, c2, c3, c4, c5, e1, e2, e3, e4)
+
+        cp.set_attr(eta_s=0.85, pr=20)
+        cc.set_attr(pr=1, eta=0.95)
+        tu.set_attr(eta_s=0.9, P=-1e6)
+        generator.set_attr(eta=0.98)
+        c1.set_attr(fluid={'O2': 0.21, 'N2': 0.79}, p=1.013, T=15)
+        c3.set_attr(T=1200)
+        c4.set_attr(p=1.013)
+        c5.set_attr(fluid=fuel, p=20, T=25)
+
+        self.nw.solve('design')
+        self.nw.assert_convergence()
+        assert cc.lamb.val_SI == approx(lamb, rel=1e-3)
+        assert cc.ti.val_SI / e4.E.val_SI == approx(fuel_per_power, rel=1e-3)
+        for f in fuel:
+            assert c3.fluid.val[f] == approx(0, abs=1e-9)
+
+    @mark.parametrize("fuel, pr", [
+        ({"H2": 1}, 18), ({"CH4": 1}, 10), ({"CH4": 0.5, "H2": 0.5}, 10),
+    ])
+    def test_gas_turbine_electrical_power_high_inlet_temperature(
+            self, fuel, pr):
+        """Electrical power and a turbine inlet temperature above 1500 K
+        given. The former outlet temperature clamp of the convergence check
+        and its fixed flue gas composition windows diverged."""
+        cp = Compressor("compressor")
+        cc = DiabaticCombustionChamber("combustion chamber")
+        tu = Turbine("turbine")
+        shaft = PowerBus("shaft", num_in=1, num_out=2)
+        generator = Generator("generator")
+        grid = PowerSink("grid")
+
+        c1 = Connection(self.air, "out1", cp, "in1", label="1")
+        c2 = Connection(cp, "out1", cc, "in1", label="2")
+        c3 = Connection(cc, "out1", tu, "in1", label="3")
+        c4 = Connection(tu, "out1", self.fg, "in1", label="4")
+        c5 = Connection(self.fuel, "out1", cc, "in2", label="5")
+        e1 = PowerConnection(tu, "power", shaft, "power_in1")
+        e2 = PowerConnection(shaft, "power_out1", cp, "power")
+        e3 = PowerConnection(shaft, "power_out2", generator, "power_in")
+        e4 = PowerConnection(generator, "power_out", grid, "power")
+        self.nw.add_conns(c1, c2, c3, c4, c5, e1, e2, e3, e4)
+
+        cp.set_attr(eta_s=0.88, pr=pr)
+        cc.set_attr(pr=0.97, eta=0.99)
+        tu.set_attr(eta_s=0.9)
+        generator.set_attr(eta=0.985)
+        c1.set_attr(
+            fluid={"Ar": 0.0129, "N2": 0.7553, "CO2": 0.0004, "O2": 0.2314},
+            p=1.013, T=15
+        )
+        c3.set_attr(T=1500)
+        c4.set_attr(p=1.013)
+        c5.set_attr(fluid=fuel, p=25, T=25)
+        e4.set_attr(E=100e6)
+
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert e4.E.val_SI == approx(100e6)
+        assert cc.lamb.val_SI > 1
 
     def test_CombustionChamberHighTemperature(self):
         instance = CombustionChamber('combustion chamber')
@@ -317,13 +541,17 @@ class TestCombustion:
         self.nw.solve('design')
         self.nw.assert_convergence()
         assert self.nw.status == 0
-        design_state = self.nw.save(as_dict=True)
+        design_state = self.nw.save()
         # calculate in offdesign mode
         self.nw.solve('offdesign', design_path=design_state)
         self.nw.assert_convergence()
         msg = f'Value of thermal input must be {ti}, is {instance.ti.val}.'
         assert round(ti, 1) == round(instance.ti.val, 1), msg
         instance.set_attr(ti=None)
+        assert instance.characteristics_in_use() == [
+            "tiP_char", "Q1_char", "Q2_char", "Qloss_char"
+        ]
+        assert instance.get_char_inputs("tiP_char") == approx((1.0,))
 
         # test specified heat output 1
         instance.set_attr(Q1=instance.Q1.val)

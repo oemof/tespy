@@ -261,6 +261,8 @@ def T_mix_ph(p, h, fluid_data, mixing_rule=None, T0=None):
         if mixing_rule == "humidair":
             w = w_mix_ph_humidair(p, h, fluid_data)
             return HAPropsSI("T", "P", p, "H", h, "W", w)
+        elif MIXING_RULES.T_ph_direct(mixing_rule) is not None:
+            return MIXING_RULES.T_ph_direct(mixing_rule)(p, h, fluid_data, T0=T0)
         else:
             kwargs = {
                 "p": p, "target_value": h, "fluid_data": fluid_data, "T0": T0,
@@ -382,11 +384,12 @@ def dT_mix_ph_dfluid(p, h, fluid, fluid_data, mixing_rule=None, T0=None):
         \quad d = 10^{-5}
     """
     d = 1e-5
-    fluid_data[fluid]["mass_fraction"] += d
+    original = fluid_data[fluid]["mass_fraction"]
+    fluid_data[fluid]["mass_fraction"] = original + d
     upper = T_mix_ph(p, h, fluid_data, mixing_rule=mixing_rule, T0=T0)
-    fluid_data[fluid]["mass_fraction"] -= 2 * d
+    fluid_data[fluid]["mass_fraction"] = original - d
     lower = T_mix_ph(p, h, fluid_data, mixing_rule=mixing_rule, T0=upper)
-    fluid_data[fluid]["mass_fraction"] += d
+    fluid_data[fluid]["mass_fraction"] = original
     return (upper - lower) / (2 * d)
 
 
@@ -426,8 +429,9 @@ def h_mix_pQ(p, Q, fluid_data, mixing_rule=None):
     Calculate specific enthalpy from pressure and vapour quality.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -439,7 +443,7 @@ def h_mix_pQ(p, Q, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -449,8 +453,13 @@ def h_mix_pQ(p, Q, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.h_pQ(mixing_rule)
+        if hook is not None:
+            return hook(p, Q, fluid_data)
     return _single_fluid_wrapper(fluid_data).h_pQ(p, Q)
 
 
@@ -470,7 +479,7 @@ def dh_mix_dpQ(p, Q, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -485,8 +494,8 @@ def dh_mix_dpQ(p, Q, fluid_data, mixing_rule=None):
         \approx \frac{h(p+d,\,Q) - h(p-d,\,Q)}{2\,d}, \quad d = 0.1 \text{ Pa}
     """
     d = 0.1
-    upper = h_mix_pQ(p + d, Q, fluid_data)
-    lower = h_mix_pQ(p - d, Q, fluid_data)
+    upper = h_mix_pQ(p + d, Q, fluid_data, mixing_rule)
+    lower = h_mix_pQ(p - d, Q, fluid_data, mixing_rule)
     return (upper - lower) / (2 * d)
 
 
@@ -528,8 +537,9 @@ def Q_mix_ph(p, h, fluid_data, mixing_rule=None):
     Calculate vapour quality from pressure and specific enthalpy.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -541,28 +551,47 @@ def Q_mix_ph(p, h, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
     float
-        Vapour quality (0 = saturated liquid, 1 = saturated vapour).
+        Vapour quality, at subcritical pressure 0 for liquid, 0...1 in the
+        two-phase region and 1 for vapour, :code:`nan` at supercritical
+        pressure.
 
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.Q_ph(mixing_rule)
+        if hook is not None:
+            return hook(p, h, fluid_data)
     return _single_fluid_wrapper(fluid_data).Q_ph(p, h)
+
+
+_MIXING_RULE_PHASE = {
+    "ideal": "g",
+    "ideal-cond": "g",
+    "forced-gas": "g",
+    "humidair": "g",
+    "incompressible": "l",
+}
 
 
 def phase_mix_ph(p, h, fluid_data, mixing_rule=None):
     r"""
     Return the thermodynamic phase state from pressure and specific enthalpy.
 
-    Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    For single-component :code:`fluid_data` (including mixture-backend
+    wrappers) the phase is determined by the underlying
+    :class:`.FluidPropertyWrapper`. For multi-component mixtures the phase is
+    derived from the :code:`mixing_rule`: gas-type rules (:code:`"ideal"`,
+    :code:`"ideal-cond"`, :code:`"forced-gas"`, :code:`"humidair"`) return
+    :code:`"g"`; :code:`"incompressible"` returns :code:`"l"`.
 
     Parameters
     ----------
@@ -574,7 +603,7 @@ def phase_mix_ph(p, h, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; required for multi-component :code:`fluid_data`.
 
     Returns
     -------
@@ -585,12 +614,19 @@ def phase_mix_ph(p, h, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and
+        :code:`mixing_rule` is not recognised.
     """
     if get_number_of_fluids(fluid_data) != 1:
-        raise ValueError(
-            "This function is not available for multi-component fluid data."
-        )
+        if MIXING_RULES.phase_ph(mixing_rule) is not None:
+            return MIXING_RULES.phase_ph(mixing_rule)(p, h, fluid_data)
+        if mixing_rule not in _MIXING_RULE_PHASE:
+            known_rules = ", ".join(_MIXING_RULE_PHASE)
+            raise ValueError(
+                f"Cannot determine phase for multi-component fluid data with "
+                f"mixing_rule={mixing_rule!r}. Known rules: {known_rules}"
+            )
+        return _MIXING_RULE_PHASE[mixing_rule]
     return get_pure_fluid(fluid_data)["wrapper"].phase_ph(p, h)
 
 
@@ -623,6 +659,44 @@ def p_sat_T(T, fluid_data, mixing_rule=None):
         If :code:`fluid_data` contains more than one fluid.
     """
     return _single_fluid_wrapper(fluid_data).p_sat(T)
+
+
+def p_sat_TQ(T, Q, fluid_data, mixing_rule=None):
+    r"""
+    Calculate saturation pressure from temperature and vapor quality.
+
+    For pure fluids this is identical to :func:`p_sat_T` for any :code:`Q`.
+    For zeotropic mixture backends the pressure corresponds to the two-phase
+    state with quality :code:`Q` at temperature :code:`T` (bubble point at
+    :code:`Q=0`, dew point at :code:`Q=1`).
+
+    Parameters
+    ----------
+    T : float
+        Temperature in K.
+    Q : float
+        Vapor quality (0 = bubble point, 1 = dew point).
+    fluid_data : dict
+        Fluid property data:
+        :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
+    mixing_rule : str, optional
+        Mixing rule identifier; ignored for single-component fluid data.
+
+    Returns
+    -------
+    float
+        Saturation pressure in Pa.
+
+    Raises
+    ------
+    ValueError
+        If :code:`fluid_data` contains more than one fluid.
+    """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.p_TQ(mixing_rule)
+        if hook is not None:
+            return hook(T, Q, fluid_data)
+    return _single_fluid_wrapper(fluid_data).p_sat_TQ(T, Q)
 
 
 def T_sat_p(p, fluid_data, mixing_rule=None):
@@ -661,8 +735,9 @@ def T_dew_p(p, fluid_data, mixing_rule=None):
     Calculate dew point temperature from pressure.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -672,7 +747,7 @@ def T_dew_p(p, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -682,8 +757,13 @@ def T_dew_p(p, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.T_dew_p(mixing_rule)
+        if hook is not None:
+            return hook(p, fluid_data)
     return _single_fluid_wrapper(fluid_data).T_dew(p)
 
 
@@ -692,8 +772,9 @@ def p_dew_T(T, fluid_data, mixing_rule=None):
     Calculate dew point pressure from temperature.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -703,7 +784,7 @@ def p_dew_T(T, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -713,8 +794,13 @@ def p_dew_T(T, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.p_dew_T(mixing_rule)
+        if hook is not None:
+            return hook(T, fluid_data)
     return _single_fluid_wrapper(fluid_data).p_dew(T)
 
 
@@ -723,8 +809,9 @@ def T_bubble_p(p, fluid_data, mixing_rule=None):
     Calculate bubble point temperature from pressure.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -734,7 +821,7 @@ def T_bubble_p(p, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -744,8 +831,13 @@ def T_bubble_p(p, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.T_bubble_p(mixing_rule)
+        if hook is not None:
+            return hook(p, fluid_data)
     return _single_fluid_wrapper(fluid_data).T_bubble(p)
 
 
@@ -754,8 +846,9 @@ def p_bubble_T(T, fluid_data, mixing_rule=None):
     Calculate bubble point pressure from temperature.
 
     Valid for single-component :code:`fluid_data`, including mixture-backend
-    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`.
-    Raises :code:`ValueError` for multi-component :code:`fluid_data`.
+    wrappers handled entirely inside the :class:`.FluidPropertyWrapper`, and
+    for mixtures whose mixing rule provides the function, e.g. the working
+    pairs of :mod:`.solutions`.
 
     Parameters
     ----------
@@ -765,7 +858,7 @@ def p_bubble_T(T, fluid_data, mixing_rule=None):
         Fluid property data:
         :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
     mixing_rule : str, optional
-        Ignored.
+        Mixing rule identifier; ignored for single-component fluid data.
 
     Returns
     -------
@@ -775,8 +868,13 @@ def p_bubble_T(T, fluid_data, mixing_rule=None):
     Raises
     ------
     ValueError
-        If :code:`fluid_data` contains more than one fluid.
+        If :code:`fluid_data` contains more than one fluid and the mixing
+        rule does not provide the function.
     """
+    if get_number_of_fluids(fluid_data) != 1:
+        hook = MIXING_RULES.p_bubble_T(mixing_rule)
+        if hook is not None:
+            return hook(T, fluid_data)
     return _single_fluid_wrapper(fluid_data).p_bubble(T)
 
 
@@ -915,6 +1013,8 @@ def T_mix_ps(p, s, fluid_data, mixing_rule=None, T0=None):
         if mixing_rule == "humidair":
             w = w_mix_ps_humidair(p, s, fluid_data)
             return HAPropsSI("T", "P", p, "S", s, "W", w)
+        elif MIXING_RULES.T_ps_direct(mixing_rule) is not None:
+            return MIXING_RULES.T_ps_direct(mixing_rule)(p, s, fluid_data, T0=T0)
         else:
             kwargs = {
                 "p": p, "target_value": s, "fluid_data": fluid_data, "T0": T0,
@@ -1079,6 +1179,20 @@ def viscosity_mix_ph(p, h, fluid_data, mixing_rule=None, T0=None):
     the temperature via :func:`T_mix_ph`, then evaluates
     :func:`viscosity_mix_pT`.
 
+    Viscosity is not defined for a two-phase state. For a pure fluid in the
+    two-phase region the homogeneous equilibrium model is applied: the mixture
+    is treated as a pseudo single-phase fluid with the viscosity of McAdams
+    (:cite:`McAdams1942`), which is the quality weighted harmonic mean of the
+    saturated liquid and vapor viscosities.
+
+    .. math::
+
+        \frac{1}{\eta} = \frac{x}{\eta_{g}} + \frac{1 - x}{\eta_{l}}
+
+    This is a closure for the homogeneous model, not a fluid property. It is a
+    reasonable approximation if both phases move at the same velocity, e.g. for
+    dispersed flow, high mass flux or high reduced pressure.
+
     Parameters
     ----------
     p : float
@@ -1099,8 +1213,14 @@ def viscosity_mix_ph(p, h, fluid_data, mixing_rule=None, T0=None):
         Dynamic viscosity in Pa s.
     """
     if get_number_of_fluids(fluid_data) == 1:
-        pure_fluid = get_pure_fluid(fluid_data)
-        return pure_fluid["wrapper"].viscosity_ph(p, h)
+        wrapper = get_pure_fluid(fluid_data)["wrapper"]
+        if wrapper.phase_ph(p, h) == "tp":
+            x = wrapper.Q_ph(p, h)
+            return 1 / (
+                x / wrapper.viscosity_pQ(p, 1)
+                + (1 - x) / wrapper.viscosity_pQ(p, 0)
+            )
+        return wrapper.viscosity_ph(p, h)
     else:
         if mixing_rule == "humidair":
             w = w_mix_ph_humidair(p, h, fluid_data)

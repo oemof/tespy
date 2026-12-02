@@ -14,7 +14,6 @@ import numpy as np
 
 from tespy.components.component import Component
 from tespy.components.component import component_registry
-from tespy.tools.data_containers import SimpleDataContainer as dc_simple
 
 
 @component_registry
@@ -68,6 +67,8 @@ class Source(Component):
     >>> so.label
     'a labeled source'
     """
+
+    _is_wrapper_branch_source = True
 
     @staticmethod
     def outlets():

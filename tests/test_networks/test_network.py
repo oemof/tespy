@@ -18,29 +18,37 @@ import numpy as np
 from pytest import approx
 from pytest import mark
 from pytest import raises
+from pytest import warns
 
+from tespy import __version__
 from tespy.components import Compressor
 from tespy.components import Merge
+from tespy.components import Motor
 from tespy.components import MovingBoundaryHeatExchanger
 from tespy.components import Pipe
+from tespy.components import PowerSource
 from tespy.components import Pump
 from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
-from tespy.components import SolarCollector
 from tespy.components import Source
 from tespy.components import Splitter
+from tespy.components import Subsystem
 from tespy.components import SubsystemInterface
 from tespy.components import Turbine
 from tespy.components import Valve
 from tespy.components import WaterElectrolyzer
 from tespy.connections import Connection
+from tespy.connections import PowerConnection
 from tespy.connections import Ref
 from tespy.networks import Network
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
+from tespy.networks.network import FORMAT_VERSION
+from tespy.tools.characteristics import CharLine
+from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import conductivity_mix_ph
 from tespy.tools.fluid_properties.wrappers import IncompressibleFluidWrapper
 from tespy.tools.helpers import TESPyNetworkError
 from tespy.tools.helpers import UserDefinedEquation
+from tespy.tools.helpers import UserDefinedVariable
 from tespy.tools.helpers import _numeric_deriv
 
 
@@ -102,10 +110,13 @@ class TestNetworks:
         )
         b = Connection(pi, 'out1', self.sink, 'in1')
         self.nw.add_conns(a, b)
-        self.nw.solve('design', max_iter=2)
+        # the block solver converges this problem within two iterations, the
+        # maximum iteration stop is a mechanism of the simultaneous solution.
+        # The line search fallback would continue on a fresh budget
+        self.nw.solve('design', max_iter=2, block_solve=False, line_search="off")
         assert self.nw.status == 2
         msg = 'Test must result in the itercount being equal to max_iter.'
-        assert self.nw.max_iter == self.nw.iter + 1, msg
+        assert self.nw.problem.max_iter == self.nw.problem.iter + 1, msg
 
     def test_Network_delete_conns(self):
         """Test deleting a network's connection."""
@@ -152,7 +163,7 @@ class TestNetworks:
         a.set_attr(fluid={"Air": 1})
         self.nw.add_conns(a)
         self.nw.solve('design', init_only=True)
-        design_state = self.nw.save(as_dict=True)
+        design_state = self.nw.save()
         msg = ('After the network check, the .checked-property must be True.')
         assert self.nw.checked, msg
 
@@ -191,10 +202,42 @@ class TestNetworks:
         imported_nwk = Network.from_dict(serialization)
         imported_nwk.solve('design', init_only=True)
         msg = (
-            'If the network import was successful the network check '
-            'should have been successful, too, but it is not.'
+            "If the network import was successful the network check should "
+            "have been successful, too, but it is not."
         )
         assert imported_nwk.checked, msg
+
+    def test_Network_variable_port_count_modified_later(self):
+        """Port counts must be correctly (de)serialization."""
+        splitter = Splitter("splitter")
+        splitter.set_attr(num_out=3)
+        c1 = Connection(self.source, "out1", splitter, "in1", label="c1")
+        self.nw.add_conns(c1)
+        for i in range(3):
+            s = Sink(f"sink {i}")
+            c = Connection(
+                splitter, f"out{i + 1}", s, "in1", label=f"c{i + 2}"
+            )
+            self.nw.add_conns(c)
+
+        self.nw.check_topology()
+        assert self.nw.checked
+
+    def test_Network_from_dict_with_variable_port_count(self):
+        """Port counts must be correctly (de)serialization."""
+        splitter = Splitter("splitter", num_out=3)
+        c1 = Connection(self.source, "out1", splitter, "in1", label="c1")
+        self.nw.add_conns(c1)
+        for i in range(3):
+            s = Sink(f"sink {i}")
+            c = Connection(
+                splitter, f"out{i + 1}", s, "in1", label=f"c{i + 2}"
+            )
+            self.nw.add_conns(c)
+
+        imported_nwk = Network.from_dict(self.nw.export())
+        imported_nwk.check_topology()
+        assert imported_nwk.checked
 
     def test_Network_import_with_component_parameter_as_variable(self):
         """Test if component variables are retained after import."""
@@ -212,6 +255,48 @@ class TestNetworks:
         imported_nwk.solve("design")
         imported_nwk.assert_convergence()
         assert approx(pipe.D.val) == imported_nwk.get_comp("pipe").D.val
+
+    def test_Network_import_with_active_reference(self):
+        """Test if an active Ref specification is retained after import."""
+        valve = Valve("valve")
+        c1 = Connection(self.source, 'out1', valve, 'in1', label="c1")
+        c2 = Connection(valve, 'out1', self.sink, 'in1', label="c2")
+        self.nw.add_conns(c1, c2)
+        c1.set_attr(fluid={"H2O": 1}, m=1, T=25, p=10)
+        c2.set_attr(p=Ref(c1, 0.5, 0))
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        serialization = self.nw.export()
+        imported_nwk = Network.from_dict(serialization)
+        imported_c2 = imported_nwk.get_conn("c2")
+        assert imported_c2.p.reference.is_set
+        assert not imported_c2.p.is_set
+        imported_nwk.solve("design")
+        imported_nwk.assert_convergence()
+        assert approx(c2.p.val_SI) == imported_c2.p.val_SI
+
+    def test_Network_import_with_inactive_reference(self):
+        """Test if an unset but serialized Ref stays unset after import."""
+        valve = Valve("valve")
+        c1 = Connection(self.source, 'out1', valve, 'in1', label="c1")
+        c2 = Connection(valve, 'out1', self.sink, 'in1', label="c2")
+        self.nw.add_conns(c1, c2)
+        c1.set_attr(fluid={"H2O": 1}, m=1, T=25, p=10)
+        c2.set_attr(p=Ref(c1, 0.5, 0))
+        # overwriting with a plain value deactivates the reference but keeps
+        # it in serialized form
+        c2.set_attr(p=6)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        serialization = self.nw.export()
+        assert not serialization["Connection"]["Connection"]["c2"]["p_ref"]["is_set"]
+        imported_nwk = Network.from_dict(serialization)
+        imported_c2 = imported_nwk.get_conn("c2")
+        assert not imported_c2.p.reference.is_set
+        assert imported_c2.p.is_set
+        imported_nwk.solve("design")
+        imported_nwk.assert_convergence()
+        assert approx(c2.p.val_SI) == imported_c2.p.val_SI
 
     def test_Network_deserialze_component_with_default_charmap(self):
         """Test if component variables are retained after import."""
@@ -255,13 +340,13 @@ class TestNetworks:
 
     def test_Network_missing_data_in_individual_design_case_file(self):
         """Test for missing data in individual design case files."""
-        pi = Pipe('pipe', Q=0, pr=0.95, design=['pr'], offdesign=['zeta'])
+        pi = Pipe('pipe', Q=0, pr=0.95, design=['pr'], offdesign=['zeta_d4'])
         a = Connection(self.source, 'out1', pi, 'in1')
         a.set_attr(m=1, p=1, T=293.15, fluid={'water': 1})
         b = Connection(pi, 'out1', self.sink, 'in1')
         self.nw.add_conns(a, b)
         self.nw.solve('design')
-        design_state1 = self.nw.save(as_dict=True)
+        design_state1 = self.nw.save()
         design_state2 = deepcopy(design_state1)
         design_state2["Connection"] = {}
 
@@ -270,7 +355,7 @@ class TestNetworks:
 
     def test_Network_missing_connection_in_design_path(self):
         """Test for missing connection data in design case files."""
-        pi = Pipe('pipe', Q=0, pr=0.95, design=['pr'], offdesign=['zeta'])
+        pi = Pipe('pipe', Q=0, pr=0.95, design=['pr'], offdesign=['zeta_d4'])
         a = Connection(
             self.source, 'out1', pi, 'in1', m=1, p=1, T=293.15,
             fluid={'water': 1}
@@ -278,11 +363,63 @@ class TestNetworks:
         b = Connection(pi, 'out1', self.sink, 'in1')
         self.nw.add_conns(a, b)
         self.nw.solve('design')
-        data = self.nw.save(as_dict=True)
+        data = self.nw.save()
 
         data["Connection"] = {}
 
         self.offdesign_TESPyNetworkError(design_path=data)
+
+    def test_Network_missing_power_connection_section_in_design_path(self):
+        """Test a design file missing the PowerConnection section."""
+        cp = Compressor("compressor", eta_s=0.8)
+        grid = PowerSource("grid")
+        a = Connection(
+            self.source, "out1", cp, "in1", m=1, p=1, T=25, fluid={"air": 1}
+        )
+        b = Connection(cp, "out1", self.sink, "in1", p=5)
+        e = PowerConnection(grid, "power", cp, "power")
+        self.nw.add_conns(a, b, e)
+        self.nw.solve("design")
+        data = self.nw.save()
+
+        del data["Connection"]["PowerConnection"]
+
+        self.offdesign_TESPyNetworkError(design_path=data)
+
+    def test_Network_missing_connection_section_local_offdesign(self):
+        """Test an individual design file missing the Connection section."""
+        pi = Pipe("pipe", Q=0, pr=0.95, design=["pr"], offdesign=["zeta_d4"])
+        a = Connection(
+            self.source, "out1", pi, "in1", m=1, p=1, T=293.15,
+            fluid={"water": 1}
+        )
+        b = Connection(pi, "out1", self.sink, "in1")
+        self.nw.add_conns(a, b)
+        self.nw.solve("design")
+        data = self.nw.save()
+
+        data["Connection"] = {}
+
+        b.set_attr(local_offdesign=True, design_path=data)
+        with raises(TESPyNetworkError):
+            self.nw.solve("design")
+
+    def test_Network_missing_connection_section_in_init_path(self):
+        """Test an init file missing the Connection section is tolerated."""
+        pi = Pipe("pipe", Q=0, pr=0.95)
+        a = Connection(
+            self.source, "out1", pi, "in1", m=1, p=1, T=293.15,
+            fluid={"water": 1}
+        )
+        b = Connection(pi, "out1", self.sink, "in1")
+        self.nw.add_conns(a, b)
+        self.nw.solve("design")
+        data = self.nw.save()
+
+        data["Connection"] = {}
+
+        self.nw.solve("design", init_path=data)
+        self.nw.assert_convergence()
 
     def test_Network_get_comp_without_connections_added(self):
         """Test if components are found prior to initialization."""
@@ -290,12 +427,8 @@ class TestNetworks:
         a = Connection(self.source, 'out1', pi, 'in1')
         Connection(pi, 'out1', self.sink, 'in1')
         self.nw.add_conns(a)
-        msg = (
-            "A component with the label 'sink' has been created but must not "
-            "be part of the network as the respective connection has not "
-            "been added."
-        )
-        assert self.nw.get_comp("sink") is None, msg
+        with raises(KeyError):
+            self.nw.get_comp("sink")
 
     def test_Network_get_comp_before_initialization(self):
         """Test if components are found prior to initialization."""
@@ -386,7 +519,7 @@ class TestNetworkPreprocessing:
         self.nwk.assert_convergence()
         variables = [
             data["obj"].get_attr(data["variable"])
-            for data in self.nwk.variables_dict.values()
+            for data in self.nwk.problem.variables_dict.values()
         ]
         # no variable at all, everything must have been presolved
         assert c1.m not in variables
@@ -440,8 +573,10 @@ class TestNetworkPreprocessing:
         c1, c2 = self.nwk.get_conn(["1", "2"])
         c1.set_attr(fluid={"water": 0, "R134a": 1})
         self.nwk.solve("design", init_only=True)
-        assert c2.fluid.val["R134a"] == 0.5
-        assert c2.fluid.val["water"] == 0.5
+        # the merge passes the composition of its inlets on as starting
+        # value instead of the even split
+        assert c2.fluid.val["R134a"] > 0.5
+        assert c2.fluid.val["R134a"] + c2.fluid.val["water"] == approx(1)
 
     def test_recirculation_structure_two_fluids_with_starting(self):
         self._create_recirculation()
@@ -478,7 +613,7 @@ def test_use_cuda_without_it_being_installed():
     c1.set_attr(m=1, p=1e5, T=300, fluid={"INCOMP::Water": 1})
     nw.solve("design", use_cuda=True)
     nw.assert_convergence()
-    assert not nw.use_cuda
+    assert not nw.problem.use_cuda
 
 
 def test_component_not_found():
@@ -491,7 +626,8 @@ def test_component_not_found():
     c2 = Connection(b, "out1", a, "in1")
 
     nw.add_conns(c1, c2)
-    assert nw.get_comp("Turbine") is None
+    with raises(KeyError):
+        nw.get_comp("Turbine")
 
 
 def test_connection_not_found():
@@ -504,7 +640,8 @@ def test_connection_not_found():
     c2 = Connection(b, "out1", a, "in1")
 
     nw.add_conns(c1, c2)
-    assert nw.get_conn("1") is None
+    with raises(KeyError):
+        nw.get_conn("1")
 
 
 def _make_simple_network():
@@ -521,29 +658,9 @@ def test_get_comp_found():
     assert nw.get_comp("source") is so
 
 
-def test_get_comp_not_found_warns():
-    nw, *_ = _make_simple_network()
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        result = nw.get_comp("nonexistent")
-    assert result is None
-    assert len(w) == 1
-    assert issubclass(w[0].category, FutureWarning)
-
-
 def test_get_conn_found():
     nw, so, si, c = _make_simple_network()
     assert nw.get_conn("c1") is c
-
-
-def test_get_conn_not_found_warns():
-    nw, *_ = _make_simple_network()
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        result = nw.get_conn("nonexistent")
-    assert result is None
-    assert len(w) == 1
-    assert issubclass(w[0].category, FutureWarning)
 
 
 def test_get_ude_found():
@@ -553,14 +670,36 @@ def test_get_ude_found():
     assert nw.get_ude("my_ude") is ude
 
 
-def test_get_ude_not_found_warns():
-    nw, *_ = _make_simple_network()
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        result = nw.get_ude("nonexistent")
-    assert result is None
-    assert len(w) == 1
-    assert issubclass(w[0].category, FutureWarning)
+def test_ude_returning_nan_raises_informative_error():
+    """A UDE returning NaN must be caught early with a clear error message
+    naming the offending equation, instead of silently propagating the NaN
+    into later iterations and failing with an unrelated error."""
+    nw = Network()
+    nw.iterinfo = False
+    nw.units.set_defaults(pressure="bar", pressure_difference="bar", temperature="degC")
+
+    so = Source("source")
+    pi = Pipe("pipe", Q=0, pr=0.95)
+    si = Sink("sink")
+
+    c1 = Connection(so, "out1", pi, "in1", label="c1")
+    c2 = Connection(pi, "out1", si, "in1", label="c2")
+    nw.add_conns(c1, c2)
+
+    c1.set_attr(fluid={"water": 1}, T=30, m=1)
+
+    def func(ude):
+        return float("nan")
+
+    def dependents(ude):
+        c2, = ude.conns
+        return [c2.p]
+
+    ude = UserDefinedEquation("nan_ude", func, dependents, conns=[c2])
+    nw.add_ude(ude)
+
+    with raises(TESPyNetworkError, match="nan_ude"):
+        nw.solve("design")
 
 
 def test_missing_source_sink_cycle_closer():
@@ -631,13 +770,7 @@ def test_cyclic_linear_dependent_variables():
     with raises(TESPyNetworkError):
         nw.solve("design", init_only=True)
 
-    adjacency_list, _, _, _ = (
-        nw._build_graph(nw._structure_matrix, nw._rhs)
-    )
-    # Detect cycles (to check for circular dependencies)
-    cycle = nw._find_cycles_in_graph(
-        {k: [x[0] for x in v] for k, v in adjacency_list.items()}
-    )
+    cycle = nw.problem.structure_graph.find_cycle()
     # checksum for the variable numbers
     assert sum(cycle) == 19
 
@@ -672,13 +805,7 @@ def test_cyclic_linear_dependent_with_merge_and_split():
     with raises(TESPyNetworkError):
         nw.solve("design", init_only=True)
 
-    adjacency_list, _, _, _ = (
-        nw._build_graph(nw._structure_matrix, nw._rhs)
-    )
-    # Detect cycles (to check for circular dependencies)
-    cycle = nw._find_cycles_in_graph(
-        {k: [x[0] for x in v] for k, v in adjacency_list.items()}
-    )
+    cycle = nw.problem.structure_graph.find_cycle()
     # checksum for the variable numbers
     assert sum(cycle) == 45
 
@@ -770,7 +897,10 @@ def test_two_phase_in_supercritical_pressure_non_convergence():
     heater.set_attr(Q=0)
 
     nw.solve("design")
-    assert nw.status == 99
+    # the two phase specification bounds the pressure below the critical
+    # point, so instead of crashing on the property call (status 99) the
+    # solver stalls at the bound without progress
+    assert nw.status == 2
 
 
 def test_postprocessing_supercritical():
@@ -846,7 +976,7 @@ def test_nonconverged_simulation_does_not_overwrite_component_specification_2():
     instance.set_attr(Tamb=20, UA=500, pr=1)
     nw.solve("design")
 
-    assert nw.residual < 1e-3  # residual shows convergence
+    assert nw.problem.residual < 1e-3  # residual shows convergence
     assert nw.status == 2  # status shows non-convergence
 
     assert np.isnan(instance.UA.val_SI)  # calculated SI value is not equal to inputted value
@@ -881,7 +1011,7 @@ def test_offdesign_of_component_parameter_group():
     nw.assert_convergence()
     assert not instance.darcy_group.is_set
 
-    design_state = nw.save(as_dict=True)
+    design_state = nw.save()
     nw.solve("offdesign", design_path=design_state)
     nw.assert_convergence()
     assert instance.darcy_group.is_set
@@ -910,7 +1040,7 @@ def test_design_of_component_parameter_group():
     nw.assert_convergence()
     assert instance.darcy_group.is_set
 
-    design_state = nw.save(as_dict=True)
+    design_state = nw.save()
     nw.solve("offdesign", design_path=design_state)
     nw.assert_convergence()
     assert not instance.darcy_group.is_set
@@ -920,7 +1050,7 @@ class WaterElectrolyzer(WaterElectrolyzer):
 
     def get_mandatory_constraints(self):
         constraints = super().get_mandatory_constraints()
-        constraints['mass_flow_constraints'] = dc_cmc(**{
+        constraints['mass_flow_constraints'] = MandatoryConstraint(**{
             'func': self.reactor_mass_flow_func,
             'deriv': self.reactor_mass_flow_deriv,
             'dependents': self.reactor_mass_flow_dependents,
@@ -1177,25 +1307,601 @@ def test_export_creates_nonexistent_directory(tmp_path):
     assert design_path.exists()
 
 
+def test_export_before_solve_keeps_network_units(tmp_path):
+    """Plain numeric specifications mean the network's default units.
+
+    Exporting a never solved network used to serialize them with the
+    global default units instead (T=200 under degC defaults became
+    200 K on import).
+    """
+    nw = Network()
+    nw.units.set_defaults(
+        temperature="°C", pressure="bar", pressure_difference="bar",
+        heat="kW"
+    )
+    nw.iterinfo = False
+    pipe = Pipe("pipe", pr=1, Q=0)
+    c1 = Connection(Source("source"), "out1", pipe, "in1", label="c1")
+    c2 = Connection(pipe, "out1", Sink("sink"), "in1", label="c2")
+    nw.add_conns(c1, c2)
+    c1.set_attr(fluid={"water": 1}, T=200, p=10, m=1)
+
+    export_path = tmp_path / "network.json"
+    nw.export(str(export_path))
+
+    imported = Network.from_json(str(export_path))
+    imported.iterinfo = False
+    imported.solve("design")
+    imported.assert_convergence()
+    assert imported.get_conn("c1").T.val_SI == approx(473.15)
+    assert imported.get_conn("c1").p.val_SI == approx(10e5)
+    assert imported.get_comp("pipe").Q.val_SI == approx(0.0)
+
+
 class TestBackwardsCompatibility:
-    """Verify that save/export files written by v0.9.x are still readable."""
+    """Verify that export and state files written by v0.11.4 are readable."""
 
     _HERE = os.path.dirname(os.path.abspath(__file__))
 
-    def test_v09_export_design_and_offdesign(self):
-        """v0.9 export + flat design state: import, design, offdesign all work."""
-        nw = Network.from_json(os.path.join(self._HERE, "_exported_nwk.json"))
+    def test_v011_export_design_and_offdesign(self):
+        """v0.11.4 export and design state: import, design, offdesign work."""
+        nw = Network.from_json(os.path.join(self._HERE, "_exported_nwk_v0_11.json"))
         nw.iterinfo = False
         nw.solve("design")
         nw.assert_convergence()
         nw.get_comp('compressor').set_attr(igva='var')
-        nw.solve("offdesign", design_path=os.path.join(self._HERE, "_design_state.json"))
+        nw.solve(
+            "offdesign",
+            design_path=os.path.join(self._HERE, "_design_state_v0_11.json")
+        )
         nw.assert_convergence()
 
-    # integrated this test here because it has quite a few different components
-    def test_export_folder_csv_files(self, tmp_path):
-        nw = Network.from_json(os.path.join(self._HERE, "_exported_nwk.json"))
-        nw.solve("design")
-        nw.save_csv(tmp_path)
-        assert (tmp_path / "Component" / "TurboCompressor.csv").exists()
-        assert (tmp_path / "Connection" / "Connection.csv").exists()
+    def test_problem_access_before_solve_raises(self):
+        nw = Network()
+        with raises(TESPyNetworkError):
+            nw.problem
+        with raises(AttributeError):
+            nw.residual
+
+
+class TestSaveClearRestoreSpecifications:
+
+    def setup_method(self):
+        self.nw = Network()
+        self.nw.iterinfo = False
+        self.nw.units.set_defaults(**{
+            "pressure": "bar", "pressure_difference": "bar",
+            "temperature": "degC"
+        })
+
+        self.pipe = Pipe("pipe")
+        c1 = Connection(Source("source 1"), "out1", self.pipe, "in1", label="c1")
+        c2 = Connection(self.pipe, "out1", Sink("sink 1"), "in1", label="c2")
+
+        self.valve = Valve("valve")
+        c3 = Connection(Source("source 2"), "out1", self.valve, "in1", label="c3")
+        c4 = Connection(self.valve, "out1", Sink("sink 2"), "in1", label="c4")
+
+        self.nw.add_conns(c1, c2, c3, c4)
+
+        c1.set_attr(fluid={"H2O": 1}, m=1, T=25, p=2)
+        c2.set_attr(p=1.9)
+        self.pipe.set_attr(Q=0, D="var", ks=0.00005, L=100)
+
+        c3.set_attr(fluid={"N2": 0.8, "O2": 0.2}, T=25, p=10, m=Ref(c1, 2, -0.5))
+        self.valve.set_attr(dp_char={
+            "char_func": CharLine(x=[0.5, 1, 2, 3], y=[1] * 4, y_unit="bar"),
+            "is_set": True
+        })
+
+        self.udv = UserDefinedVariable("myvar", val0=1.0)
+
+        def ude_func(ude):
+            return (
+                ude.params["udv"].variable.val_SI
+                - 2 * ude.conns[0].m.val_SI
+            )
+
+        def ude_dependents(ude):
+            return [ude.conns[0].m, ude.params["udv"].variable]
+
+        self.ude = UserDefinedEquation(
+            "myude", ude_func, ude_dependents,
+            conns=[c1], params={"udv": self.udv}
+        )
+        self.nw.add_ude(self.ude)
+        self.nw.add_udv(self.udv)
+
+    def _solve_and_collect_results(self):
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        return {
+            c.label: (c.m.val_SI, c.p.val_SI, c.h.val_SI)
+            for c in self.nw.conns["object"]
+        }
+
+    def test_save_clear_restore_round_trip(self):
+        results = self._solve_and_collect_results()
+        D_design = self.pipe.D.val
+        specs = self.nw.save_specifications()
+
+        assert specs["Connection"]["c3"]["m_ref"]["conn"] == "c1"
+        assert specs["Component"]["pipe"]["D"]["is_var"]
+        assert specs["Connection"]["c1"]["T"]["val"] == 25
+        assert specs["Connection"]["c1"]["T"]["unit"] == "degree_Celsius"
+        assert specs["UserDefinedEquation"]["myude"]["is_set"]
+        assert specs["UserDefinedVariable"]["myvar"]["is_var"]
+
+        self.nw.clear_specifications()
+        for c in self.nw.conns["object"]:
+            for container in c.property_data.values():
+                assert not container.is_set
+        for cp in self.nw.comps["object"]:
+            for container in cp.parameters.values():
+                assert not container.is_set
+        assert not self.pipe.D.is_var
+        assert not self.valve.dp_char.is_set
+        assert not self.ude.is_set
+        assert not self.udv.variable.is_var
+
+        self.nw.restore_specifications(specs)
+        restored_results = self._solve_and_collect_results()
+        assert approx(D_design) == self.pipe.D.val
+        assert approx(self.udv.variable.val_SI) == 2
+        for label, values in results.items():
+            assert approx(values) == restored_results[label]
+
+    def test_save_restore_from_file(self, tmp_path):
+        results = self._solve_and_collect_results()
+        path = os.path.join(tmp_path, "specs.json")
+        self.nw.save_specifications(path)
+
+        self.nw.clear_specifications()
+        self.nw.restore_specifications(path)
+        restored_results = self._solve_and_collect_results()
+        for label, values in results.items():
+            assert approx(values) == restored_results[label]
+
+    def test_restore_after_specification_change(self):
+        results = self._solve_and_collect_results()
+        specs = self.nw.save_specifications()
+
+        c1 = self.nw.get_conn("c1")
+        c1.set_attr(T=None, h=c1.h.val, m=0.7)
+        self.pipe.set_attr(Q=-1e4)
+        self._solve_and_collect_results()
+        assert not c1.T.is_set
+        assert c1.h.is_set
+
+        self.nw.restore_specifications(specs)
+        assert c1.T.is_set
+        assert not c1.h.is_set
+        assert self.pipe.Q.val == 0
+        restored_results = self._solve_and_collect_results()
+        for label, values in results.items():
+            assert approx(values) == restored_results[label]
+
+    def test_restore_after_fluid_change(self):
+        results = self._solve_and_collect_results()
+        specs = self.nw.save_specifications()
+
+        c3 = self.nw.get_conn("c3")
+        c3.set_attr(fluid={"N2": 0.6, "O2": 0.4})
+        self._solve_and_collect_results()
+
+        self.nw.restore_specifications(specs)
+        assert approx(c3.fluid.val["N2"]) == 0.8
+        assert approx(c3.fluid.val["O2"]) == 0.2
+        restored_results = self._solve_and_collect_results()
+        for label, values in results.items():
+            assert approx(values) == restored_results[label]
+
+    def test_restore_after_unit_change(self):
+        results = self._solve_and_collect_results()
+        specs = self.nw.save_specifications()
+
+        with warns(UserWarning):
+            self.nw.units.set_defaults(**{
+                "pressure": "MPa", "pressure_difference": "kPa",
+                "temperature": "K", "enthalpy": "kJ/kg"
+            })
+
+        self.nw.restore_specifications(specs)
+
+        # the starting values are interpreted in stored units
+        c2 = self.nw.get_conn("c2")
+        m_SI, p_SI, h_SI = results["c2"]
+        assert str(c2.p.val0_with_unit.units) == "bar"
+        assert approx(c2.m.val0_with_unit.m_as("kg/s")) == m_SI
+        assert approx(c2.p.val0_with_unit.m_as("Pa")) == p_SI
+        assert approx(c2.h.val0_with_unit.m_as("J/kg")) == h_SI
+
+    def test_restore_specifications_saved_before_solving(self):
+        specs = self.nw.save_specifications()
+
+        for conn_data in specs["Connection"].values():
+            assert "good_starting_values" not in conn_data
+            for entry in conn_data.values():
+                assert "val0" not in entry
+
+        c1 = self.nw.get_conn("c1")
+        c1.set_attr(T=None, h=1.2e5, m=0.7)
+        self.pipe.set_attr(Q=-1e4)
+        self._solve_and_collect_results()
+
+        self.nw.restore_specifications(specs)
+        assert c1.T.is_set
+        assert not c1.h.is_set
+        # original starting values not present because not so
+        assert not c1.good_starting_values
+        self._solve_and_collect_results()
+        assert approx(c1.T.val_SI) == 25 + 273.15
+        assert approx(self.pipe.Q.val_SI) == 0
+
+
+def test_restore_specifications_preserves_starting_values():
+    nw = Network()
+    nw.iterinfo = False
+    nw.units.set_defaults(**{
+        "pressure": "bar", "pressure_difference": "bar", "temperature": "degC"
+    })
+
+    hx = MovingBoundaryHeatExchanger("condenser")
+    c1 = Connection(Source("hot source"), "out1", hx, "in1", label="c1")
+    c2 = Connection(hx, "out1", Sink("hot sink"), "in1", label="c2")
+    c3 = Connection(Source("cold source"), "out1", hx, "in2", label="c3")
+    c4 = Connection(hx, "out2", Sink("cold sink"), "in1", label="c4")
+    nw.add_conns(c1, c2, c3, c4)
+
+    # condensing hot side with desuperheating and subcooling at very low pinch
+    c1.set_attr(fluid={"NH3": 1}, m=1, td_dew=60, T=120)
+    c2.set_attr(td_bubble=5)
+    c3.set_attr(fluid={"water": 1}, p=1, T=50)
+    hx.set_attr(dp1=0.0, dp2=0.0, td_pinch=0.05)
+
+    nw.solve("design")
+    nw.assert_convergence()
+
+    # UA instead of pinch with good set of starting values converges
+    hx.set_attr(td_pinch=None, UA=hx.UA.val_SI)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    # save and change operating point
+    specs = nw.save_specifications()
+    hx.set_attr(UA=None, td_pinch=5)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    # restore and start with saved starting values should converge
+    nw.restore_specifications(specs)
+    nw.solve("design")
+    nw.assert_convergence()
+    assert approx(hx.td_pinch.val_SI, abs=1e-3) == 0.05
+
+
+class TestSaveRestoreFluidVariability:
+
+    def setup_method(self):
+        self.nw = Network()
+        self.nw.iterinfo = False
+        self.nw.units.set_defaults(**{
+            "pressure": "bar", "pressure_difference": "bar",
+            "temperature": "degC"
+        })
+
+        merge = Merge("merge", num_in=2)
+        self.c1 = Connection(Source("source 1"), "out1", merge, "in1", label="c1")
+        self.c2 = Connection(Source("source 2"), "out1", merge, "in2", label="c2")
+        self.c3 = Connection(merge, "out1", Sink("sink"), "in1", label="c3")
+        self.nw.add_conns(self.c1, self.c2, self.c3)
+
+    def _set_state_a(self):
+        # composition on c3 fixed, mass flow of c2 is a variable
+        self.c1.set_attr(fluid={"N2": 1}, m=1, p=1, T=25)
+        self.c2.set_attr(fluid={"O2": 1}, T=25)
+        self.c3.set_attr(fluid={"N2": 0.5, "O2": 0.5})
+
+    def _set_state_b(self):
+        # mass flows fixed, composition on c3 is a variable
+        self.c1.set_attr(fluid={"N2": 1}, m=1, p=1, T=25)
+        self.c2.set_attr(fluid={"O2": 1}, m=1, T=25)
+
+    def test_fluid_fixed_and_variable_round_trip(self):
+        self._set_state_a()
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert approx(self.c2.m.val_SI) == 1
+        specs_a = self.nw.save_specifications()
+
+        self.nw.clear_specifications()
+        self._set_state_b()
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert approx(self.c3.fluid.val["N2"]) == 0.5
+        specs_b = self.nw.save_specifications()
+
+        self.nw.restore_specifications(specs_a)
+        assert self.c3.fluid.is_set == {"N2", "O2"}
+        assert not self.c2.m.is_set
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert approx(self.c2.m.val_SI) == 1
+
+        self.nw.restore_specifications(specs_b)
+        assert self.c3.fluid.is_set == set()
+        assert self.c2.m.is_set
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert approx(self.c3.fluid.val["N2"]) == 0.5
+        assert approx(self.c3.fluid.val["O2"]) == 0.5
+
+    def test_restore_into_structurally_identical_clone(self):
+        self._set_state_a()
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+
+        clone = Network.from_dict(self.nw.export())
+        clone.iterinfo = False
+
+        self.c1.set_attr(m=2)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        specs = self.nw.save_specifications()
+
+        clone.restore_specifications(specs)
+        clone.solve("design")
+        clone.assert_convergence()
+        assert approx(clone.get_conn("c1").m.val_SI) == 2
+        assert approx(clone.get_conn("c2").m.val_SI) == self.c2.m.val_SI
+
+
+class TestSharedObjectsBetweenNetworks:
+
+    class PipeSubsystem(Subsystem):
+
+        def __init__(self, label):
+            self.num_in = 1
+            self.num_out = 1
+            super().__init__(label)
+
+        def create_network(self):
+            pipe = Pipe("pipe")
+            c1 = Connection(self.inlet, "out1", pipe, "in1", label="s1")
+            c2 = Connection(pipe, "out1", self.outlet, "in1", label="s2")
+            self.add_conns(c1, c2)
+
+    def test_subsystem_in_second_network_raises(self):
+        sub = self.PipeSubsystem("sub")
+
+        nw1 = Network()
+        nw1.add_subsystems(sub)
+
+        nw2 = Network()
+        with raises(TESPyNetworkError):
+            nw2.add_subsystems(sub)
+
+    def test_component_in_second_network_raises(self):
+        pipe = Pipe("pipe")
+
+        nw1 = Network()
+        c11 = Connection(Source("source 1"), "out1", pipe, "in1", label="c11")
+        c12 = Connection(pipe, "out1", Sink("sink 1"), "in1", label="c12")
+        nw1.add_conns(c11, c12)
+
+        nw2 = Network()
+        c21 = Connection(Source("source 2"), "out1", pipe, "in1", label="c21")
+        c22 = Connection(pipe, "out1", Sink("sink 2"), "in1", label="c22")
+        with raises(TESPyNetworkError):
+            nw2.add_conns(c21, c22)
+
+    def test_moving_objects_after_deletion_works(self):
+        sub = self.PipeSubsystem("sub")
+
+        nw1 = Network()
+        c11 = Connection(Source("source 1"), "out1", sub, "in1", label="c11")
+        c12 = Connection(sub, "out1", Sink("sink 1"), "in1", label="c12")
+        nw1.add_conns(c11, c12)
+        nw1.add_subsystems(sub)
+
+        nw1.del_conns(c11, c12)
+        nw1.del_subsystems(sub)
+
+        nw2 = Network()
+        c21 = Connection(Source("source 2"), "out1", sub, "in1", label="c21")
+        c22 = Connection(sub, "out1", Sink("sink 2"), "in1", label="c22")
+        nw2.add_conns(c21, c22)
+        nw2.add_subsystems(sub)
+        nw2.check_topology()
+
+    def test_ude_in_second_network_raises(self):
+        ude = UserDefinedEquation("myude", lambda ude: 0, lambda ude: [])
+        nw1 = Network()
+        nw1.add_ude(ude)
+        nw2 = Network()
+        with raises(TESPyNetworkError):
+            nw2.add_ude(ude)
+
+        nw1.del_ude(ude)
+        nw2.add_ude(ude)
+
+    def test_udv_in_second_network_raises(self):
+        udv = UserDefinedVariable("myvar", val0=1)
+        nw1 = Network()
+        nw1.add_udv(udv)
+        nw2 = Network()
+        with raises(TESPyNetworkError):
+            nw2.add_udv(udv)
+
+        nw1.del_udv(udv)
+        nw2.add_udv(udv)
+
+
+class TestSerializationMeta:
+
+    def setup_method(self):
+        self.nw = Network(iterinfo=False)
+        so = Source("source")
+        pi = Pipe("pipe", pr=0.95, Q=-1e4)
+        si = Sink("sink")
+        c1 = Connection(so, "out1", pi, "in1", label="c1")
+        c2 = Connection(pi, "out1", si, "in1", label="c2")
+        self.nw.add_conns(c1, c2)
+        c1.set_attr(fluid={"water": 1}, m=1, p=5e5, T=320)
+        self.nw.solve("design")
+        self.data = {
+            "network": self.nw.export(),
+            "state": self.nw.save(),
+            "specifications": self.nw.save_specifications(),
+        }
+
+    def _load(self, kind, data):
+        if kind == "network":
+            Network.from_dict(deepcopy(data))
+        elif kind == "state":
+            self.nw.solve("offdesign", design_path=deepcopy(data))
+        else:
+            self.nw.restore_specifications(data)
+
+    @mark.parametrize("kind", ["network", "state", "specifications"])
+    def test_meta_block_in_dict(self, kind):
+        meta = self.data[kind]["meta"]
+        assert meta["kind"] == kind
+        assert meta["format_version"] == FORMAT_VERSION
+        assert meta["tespy_version"] == __version__
+        assert "tespy_commit" in meta
+        assert "created" in meta
+
+    def test_meta_block_in_json(self, tmp_path):
+        self.nw.save(tmp_path / "state.json")
+        self.nw.export(tmp_path / "export.json")
+        self.nw.save_specifications(tmp_path / "specs.json")
+        for name, kind in [
+                ("state", "state"), ("export", "network"),
+                ("specs", "specifications")]:
+            with open(tmp_path / f"{name}.json") as f:
+                assert json.load(f)["meta"]["kind"] == kind
+
+    @mark.parametrize("kind", ["network", "state", "specifications"])
+    def test_matching_kind_loads_without_warning(self, kind):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            self._load(kind, self.data[kind])
+
+    @mark.parametrize("expected, found", [
+        (expected, found)
+        for expected in ["network", "state", "specifications"]
+        for found in ["network", "state", "specifications"]
+        if expected != found
+    ])
+    @mark.parametrize("legacy", [False, True])
+    def test_mismatched_kind_raises(self, expected, found, legacy):
+        data = deepcopy(self.data[found])
+        if legacy:
+            del data["meta"]
+        with raises(TESPyNetworkError, match="Expected"):
+            self._load(expected, data)
+
+    @mark.parametrize("kind", ["network", "state", "specifications"])
+    def test_legacy_data_raises(self, kind):
+        data = deepcopy(self.data[kind])
+        del data["meta"]
+        with raises(TESPyNetworkError, match="0.11.4"):
+            self._load(kind, data)
+
+    @mark.parametrize("kind", ["network", "state", "specifications"])
+    def test_data_of_earlier_format_version_are_refused(self, kind):
+        """Files of 0.11.3 and earlier hold parameters that do not exist
+        anymore, e.g. kA and zeta of a heat exchanger, and old names in the
+        design and offdesign lists. They have to be migrated with 0.11.4."""
+        data = deepcopy(self.data[kind])
+        data["meta"]["format_version"] = FORMAT_VERSION - 1
+        data["meta"]["tespy_version"] = "0.11.3"
+        with raises(TESPyNetworkError, match="0.11.4"):
+            self._load(kind, data)
+
+    def test_status_in_meta(self):
+        assert self.data["network"]["meta"]["status"] == 0
+        assert self.data["state"]["meta"]["status"] == 0
+        assert "status" not in self.data["specifications"]["meta"]
+
+    def test_import_converged_export_seeds_starting_values(self):
+        imported = Network.from_dict(deepcopy(self.data["network"]))
+        for c in imported.conns["object"]:
+            original = self.nw.get_conn(c.label)
+            assert c.good_starting_values
+            for key, variable in c.get_variables().items():
+                assert variable.val0 == approx(original.get_attr(key).val)
+            assert c.fluid.val0 == original.fluid.val
+        imported.solve("design")
+        imported.assert_convergence()
+        assert imported.problem.iter <= self.nw.problem.iter
+
+    @mark.parametrize("status", [2, 3, 99, None])
+    def test_import_without_converged_export_regenerates(self, status):
+        data = deepcopy(self.data["network"])
+        if status is None:
+            del data["meta"]["status"]
+        else:
+            data["meta"]["status"] = status
+        imported = Network.from_dict(data)
+        for c in imported.conns["object"]:
+            assert not c.good_starting_values
+            for variable in c.get_variables().values():
+                assert np.isnan(variable.val0)
+
+    def test_unknown_data_raises(self):
+        with raises(TESPyNetworkError, match="do not look like"):
+            self.nw.solve("offdesign", design_path={"foo": 1})
+
+    @mark.parametrize("kind", ["network", "state", "specifications"])
+    def test_newer_format_version_raises(self, kind):
+        data = deepcopy(self.data[kind])
+        data["meta"]["format_version"] = FORMAT_VERSION + 1
+        with raises(TESPyNetworkError, match="Please update tespy"):
+            self._load(kind, data)
+
+    def test_subsystem_kind(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            Subsystem.from_network("sub", self.nw)
+        with raises(TESPyNetworkError, match="Expected a subsystem"):
+            Subsystem.from_dict(self.nw.export(), label="sub")
+
+
+def _compressor_with_motor_network():
+    nw = Network(iterinfo=False)
+    so = Source("source")
+    si = Sink("sink")
+    cp = Compressor("compressor")
+    motor = Motor("motor")
+    grid = PowerSource("grid")
+    c1 = Connection(so, "out1", cp, "in1", label="c1")
+    c2 = Connection(cp, "out1", si, "in1", label="c2")
+    e1 = PowerConnection(grid, "power", motor, "power_in", label="e1")
+    e2 = PowerConnection(motor, "power_out", cp, "power", label="e2")
+    nw.add_conns(c1, c2, e1, e2)
+    c1.set_attr(fluid={"air": 1}, m=1, p=1e5, T=293.15)
+    c2.set_attr(p=3e5)
+    cp.set_attr(eta_s=0.8)
+    motor.set_attr(eta=0.95)
+    return nw
+
+
+def test_init_path_seeds_power_connection_starting_values():
+    nw = _compressor_with_motor_network()
+    nw.solve("design")
+    nw.assert_convergence()
+    state = nw.save()
+
+    fresh = _compressor_with_motor_network()
+    fresh.solve("design", init_path=state, init_only=True)
+    for label in ["e1", "e2"]:
+        E_saved = state["Connection"]["PowerConnection"][label]["E"]
+        E_start = fresh.get_conn(label).E.val_SI
+        assert E_start == approx(E_saved)
+
+    fresh = _compressor_with_motor_network()
+    fresh.solve("design", init_path=state)
+    fresh.assert_convergence()
+    assert fresh.get_conn("e1").E.val_SI == approx(nw.get_conn("e1").E.val_SI)

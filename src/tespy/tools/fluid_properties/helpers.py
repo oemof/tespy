@@ -15,6 +15,7 @@ import math
 
 import CoolProp.CoolProp as CP
 import numpy as np
+from scipy.optimize import brentq
 
 from tespy.tools.global_vars import ERR
 from tespy.tools.helpers import central_difference
@@ -71,12 +72,17 @@ def inverse_temperature_mixture(p=None, target_value=None, fluid_data=None, T0=N
         "p": p, "fluid_data": fluid_data, "T": T0,
         "function": f, "parameter": "T" , "delta": 0.001
     }
+    # the inversion tolerance bounds the relative noise floor of every
+    # residual evaluation chaining through mixture properties - it must
+    # stay well below the scaled convergence tolerances of the solver
     return newton_with_kwargs(
         central_difference,
         target_value,
         val0=T0,
         valmin=valmin,
         valmax=valmax,
+        tol_rel=1e-9,
+        max_iter=20,
         **function_kwargs
     )
 
@@ -219,40 +225,18 @@ def darcy_friction_factor(re, ks, d):
             elif re < 1e6:
                 return hanakov(re)
             else:
-                l0 = 0.02
-                function_kwargs = {
-                    "function": prandtl_karman,
-                    "parameter": "darcy_friction_factor",
-                    "reynolds": re
-
-                }
-                return newton_with_kwargs(
-                    prandtl_karman_derivative,
-                    0,
-                    val0=l0,
-                    valmin=0.00001,
-                    valmax=0.2,
-                    **function_kwargs
-                )
+                try:
+                    return brentq(lambda lam: prandtl_karman(re, lam), 0.00001, 0.2)
+                except ValueError:
+                    a, b = 0.00001, 0.2
+                    return a if abs(prandtl_karman(re, a)) <= abs(prandtl_karman(re, b)) else b
 
         else:
-            l0 = 0.002
-            function_kwargs = {
-                "function": colebrook,
-                "parameter": "darcy_friction_factor",
-                "reynolds": re,
-                "ks": ks,
-                "diameter": d,
-                "delta": 0.001
-            }
-            return newton_with_kwargs(
-                central_difference,
-                0,
-                val0=l0,
-                valmin=0.0001,
-                valmax=0.2,
-                **function_kwargs
-            )
+            try:
+                return brentq(lambda lam: colebrook(re, ks, d, lam), 0.0001, 0.2)
+            except ValueError:
+                a, b = 0.0001, 0.2
+                return a if abs(colebrook(re, ks, d, a)) <= abs(colebrook(re, ks, d, b)) else b
 
 
 def blasius(re):
@@ -297,7 +281,7 @@ def prandtl_karman(reynolds, darcy_friction_factor, **kwargs):
 
     Parameters
     ----------
-    re : float
+    reynolds : float
         Reynolds number.
 
     darcy_friction_factor : float
@@ -330,13 +314,13 @@ def colebrook(reynolds, ks, diameter, darcy_friction_factor, **kwargs):
 
     Parameters
     ----------
-    re : float
+    reynolds : float
         Reynolds number.
 
     ks : float
         Equivalent sand roughness.
 
-    d : float
+    diameter : float
         Pipe's diameter.
 
     darcy_friction_factor : float
@@ -357,11 +341,9 @@ def colebrook(reynolds, ks, diameter, darcy_friction_factor, **kwargs):
 
 def _check_fitting_data_structure(x: np.ndarray, y: np.ndarray) -> None:
     if len(x) != len(y):
-        msg = ""
-        raise ValueError(msg)
+        raise ValueError(f"x and y must have the same length, got {len(x)} and {len(y)}.")
     elif len(x) < 2:
-        msg = ""
-        raise ValueError(msg)
+        raise ValueError("At least 2 data points are required for fitting.")
 
 
 def fit_incompressible_viscosity(temperature: np.ndarray, viscosity: np.ndarray) -> tuple:

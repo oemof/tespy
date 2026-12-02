@@ -13,7 +13,7 @@ SPDX-License-Identifier: MIT
 
 from tespy.components.component import component_registry
 from tespy.components.nodes.base import NodeBase
-from tespy.tools.data_containers import ComponentMandatoryConstraints as dc_cmc
+from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import dh_mix_dpQ
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import single_fluid
@@ -40,7 +40,7 @@ class DropletSeparator(NodeBase):
     -----
 
     - Fluid inlets: in1
-    - Fluid outlets: out1, out2
+    - Fluid outlets: out1 (saturated liquid), out2 (saturated gas)
 
     Mandatory Equations
     -------------------
@@ -144,24 +144,25 @@ class DropletSeparator(NodeBase):
 
     def get_mandatory_constraints(self):
         return {
-            'mass_flow_constraints': dc_cmc(**{
+            'mass_flow_constraints': MandatoryConstraint(**{
                 'func': self.mass_flow_func,
                 'dependents': self.mass_flow_dependents,
                 'num_eq_sets': 1,
                 'description': 'mass balance constraint'
             }),
-            'energy_balance_constraints': dc_cmc(**{
+            'energy_balance_constraints': MandatoryConstraint(**{
                 'func': self.energy_balance_func,
                 'dependents': self.energy_balance_dependents,
+                "infer_composition": False,
                 'num_eq_sets': 1,
                 'description': 'energy balance constraint'
             }),
-            'pressure_constraints': dc_cmc(**{
+            'pressure_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.pressure_structure_matrix,
                 'num_eq_sets': self.num_i + self.num_o - 1,
                 'description': 'pressure equality constraints'
             }),
-            'outlet_constraint_liquid': dc_cmc(**{
+            'outlet_constraint_liquid': MandatoryConstraint(**{
                 'func': self.saturated_outlet_func,
                 'deriv': self.saturated_outlet_deriv,
                 'dependents': self.saturated_outlet_dependents,
@@ -169,7 +170,7 @@ class DropletSeparator(NodeBase):
                 'func_params': {'outconn': 0, 'quality': 0},
                 'description': 'outlet 0 is saturated liquid constraint'
             }),
-            'outlet_constraint_gas': dc_cmc(**{
+            'outlet_constraint_gas': MandatoryConstraint(**{
                 'func': self.saturated_outlet_func,
                 'deriv': self.saturated_outlet_deriv,
                 'dependents': self.saturated_outlet_dependents,
@@ -177,7 +178,7 @@ class DropletSeparator(NodeBase):
                 'func_params': {'outconn': 1, 'quality': 1},
                 'description': 'outlet 1 is saturated gas constraint'
             }),
-            'fluid_constraints': dc_cmc(**{
+            'fluid_constraints': MandatoryConstraint(**{
                 'structure_matrix': self.fluid_structure_matrix,
                 'num_eq_sets': self.num_o,
                 'description': 'fluid equality constraints'
@@ -191,6 +192,13 @@ class DropletSeparator(NodeBase):
     @staticmethod
     def outlets():
         return ['out1', 'out2']
+
+    @staticmethod
+    def port_descriptions():
+        return {
+            "out1": "saturated liquid",
+            "out2": "saturated gas",
+        }
 
     def energy_balance_func(self):
         r"""
@@ -260,15 +268,6 @@ class DropletSeparator(NodeBase):
             self._structure_matrix[k + eq, self.inl[0].fluid.sm_col] = 1
             self._structure_matrix[k + eq, conn.fluid.sm_col] = -1
 
-    def propagate_wrapper_to_target(self, branch):
-        if self in branch["components"]:
-            return
-
-        for outconn in self.outl:
-            branch["connections"] += [outconn]
-            branch["components"] += [self]
-            outconn.target.propagate_wrapper_to_target(branch)
-
     def convergence_check(self):
         # here all pressures are the same value
         o = self.outl[0]
@@ -278,10 +277,26 @@ class DropletSeparator(NodeBase):
             if o.p.val_SI > p_crit:
                 o.p.set_reference_val_SI(p_crit * 0.9)
 
+    def _initial_affine_edges(self):
+        # the enthalpy jumps to the bubble and dew line at the outlets, only
+        # the pressure relation is a usable guess
+        connections = self.inl + self.outl
+        first = connections[0]
+        return [(first.p, c.p, 1.0, 0.0) for c in connections[1:]]
+
+    def initial_state(self, port):
+        # every port sits on or inside the dome, so all pressures must be
+        # subcritical
+        if port == 'out1':
+            return {"phase": "liquid", "saturated": True}
+        elif port == 'out2':
+            return {"phase": "gas", "saturated": True}
+        return {"phase": "two-phase", "saturated": True}
+
     @staticmethod
     def initialise_source(c, key):
         r"""
-        Return a starting value for pressure and enthalpy at outlet.
+        Return a starting value for pressure at outlet.
 
         Parameters
         ----------
@@ -294,21 +309,17 @@ class DropletSeparator(NodeBase):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
+            Starting value for pressure in SI units.
         """
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
             return c.fluid.wrapper[fluid]._p_crit / 2
-        elif key == 'h':
-            if c.source_id == 'out1':
-                return h_mix_pQ(c.p.val_SI, 0, c.fluid_data)
-            else:
-                return h_mix_pQ(c.p.val_SI, 1, c.fluid_data)
+        return 0
 
     @staticmethod
     def initialise_target(c, key):
         r"""
-        Return a starting value for pressure and enthalpy at inlet.
+        Return a starting value for pressure at inlet.
 
         Parameters
         ----------
@@ -321,20 +332,12 @@ class DropletSeparator(NodeBase):
         Returns
         -------
         val : float
-            Starting value for pressure/enthalpy in SI units.
-
-            .. math::
-
-                val = \begin{cases}
-                10^6 & \text{key = 'p'}\\
-                h\left(p, x=0.5 \right) & \text{key = 'h' at inlet 1}
-                \end{cases}
+            Starting value for pressure in SI units.
         """
         if key == 'p':
             fluid = single_fluid(c.fluid_data)
             return c.fluid.wrapper[fluid]._p_crit / 2
-        elif key == 'h':
-            return h_mix_pQ(c.p.val_SI, 0.5, c.fluid_data)
+        return 0
 
     def get_plotting_data(self):
         """Generate a dictionary containing FluProDia plotting information.

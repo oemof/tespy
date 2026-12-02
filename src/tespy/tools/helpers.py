@@ -10,6 +10,7 @@ SPDX-License-Identifier: MIT
 """
 
 import os
+from collections import deque
 from collections.abc import Iterable
 from collections.abc import Mapping
 from copy import deepcopy
@@ -19,27 +20,11 @@ import pandas as pd
 
 from tespy import __datapath__
 from tespy.tools import logger
-from tespy.tools.data_containers import ComponentProperties as dc_cp
+from tespy.tools.data_containers import ComponentParameter as dc_cp
 from tespy.tools.data_containers import ScalarVariable as dc_scavar
 from tespy.tools.data_containers import VectorVariable as dc_vecvar
 from tespy.tools.global_vars import ERR
 from tespy.tools.global_vars import FLUID_ALIASES
-
-
-def get_all_subdictionaries(data):
-    subdictionaries = []
-    for value in data.values():
-        if len(value["subbranches"]) == 0:
-            subdictionaries.append(
-                {k: v for k, v in value.items() if k != "subbranches"}
-            )
-        else:
-            subdictionaries.append(
-                {k: v for k, v in value.items() if k != "subbranches"}
-            )
-            subdictionaries.extend(get_all_subdictionaries(value["subbranches"]))
-
-    return subdictionaries
 
 
 def fluidalias_in_list(fluid, fluid_list):
@@ -81,7 +66,7 @@ class TESPyComponentError(Exception):
 
 class UserDefinedEquation:
 
-    def __init__(self, label: str, func: callable, dependents:callable, deriv: callable=None, conns: list=[], comps:list=[], params:dict={}):
+    def __init__(self, label: str, func: callable, dependents:callable, deriv: callable=None, conns: list=None, comps:list=None, params:dict=None, infer_composition: bool=True):
         r"""
         A UserDefinedEquation allows use of generic user specified equations.
 
@@ -109,6 +94,13 @@ class UserDefinedEquation:
         params : dict
             Dictionary containing keyword arguments required by the function
             and/or derivative.
+
+        infer_composition : bool
+            Infer the dependence on the variable mass fractions of every
+            connection whose pressure or enthalpy is part of the dependents,
+            default: :code:`True`. Set it to :code:`False` in case the
+            equation evaluates no fluid property, or in case its dependents
+            list the mass fractions it depends on themselves.
 
         Note
         ----
@@ -275,9 +267,10 @@ class UserDefinedEquation:
         self.func = func
         self.deriv = deriv
         self.dependents = dependents
-        self.conns = conns
-        self.comps = comps
-        self.params = params
+        self.conns = [] if conns is None else conns
+        self.comps = [] if comps is None else comps
+        self.params = {} if params is None else params
+        self.infer_composition = infer_composition
         self._is_set = True
 
     def _get_is_set(self):
@@ -308,7 +301,6 @@ class UserDefinedEquation:
 
     def _prepare_for_solver(self, system_dependencies, eq_counter):
         self.num_eq = 0
-        self.it = 0
         self.equations = {}
         self._equation_lookup = {}
         self._equation_scalar_dependents_lookup = {}
@@ -324,7 +316,8 @@ class UserDefinedEquation:
                     dependents=self.dependents,
                     num_eq_sets=1,
                     func=self.func,
-                    deriv=self.deriv
+                    deriv=self.deriv,
+                    infer_composition=self.infer_composition
                 )
                 self._assign_dependents_and_eq_mapping(
                     value, self.equations[value], self.equations, eq_counter
@@ -343,6 +336,9 @@ class UserDefinedEquation:
             vector_dependents = [{} for _ in range(data.num_eq)]
         else:
             dependents = data.dependents(**data.func_params)
+            _validate_dependents(
+                dependents, f"the UserDefinedEquation {self.label}"
+            )
             if type(dependents) == list:
                 scalar_dependents = _get_dependents(dependents)
                 vector_dependents = [{} for _ in range(data.num_eq)]
@@ -355,6 +351,7 @@ class UserDefinedEquation:
                     vector_dependents = [{} for _ in range(data.num_eq)]
 
         eq_dict[value]._scalar_dependents = scalar_dependents
+        eq_dict[value]._sorted_scalar_dependents = None
         eq_dict[value]._vector_dependents = vector_dependents
         eq_dict[value]._first_eq_index = eq_counter
 
@@ -383,7 +380,152 @@ class UserDefinedEquation:
             self.jacobian[eq_num, var.J_col[dx]] = result
 
 
-def solve(obj, increment_filter):
+class UserDefinedVariable:
+    r"""
+    A UserDefinedVariable adds a standalone variable to the solver.
+
+    The variable is not attached to any connection or component. It is
+    referenced from the function and dependents of a
+    :py:class:`UserDefinedEquation`, which closes the degree of freedom the
+    variable adds - a typical use case is solving for an unknown parameter
+    of a user specified relation instead of specifying it.
+
+    Parameters
+    ----------
+    label : str
+        Label of the variable, must be unique within a network.
+
+    val0 : float
+        Starting value in SI units.
+
+    min_val : float, optional
+        Lower limit for the value during solving.
+
+    max_val : float, optional
+        Upper limit for the value during solving.
+
+    d : float, optional
+        Step size for the numeric derivatives, by default 1e-4.
+
+    Note
+    ----
+    The value is accessed in SI units through :code:`val_SI`, e.g. from
+    within the function of a :code:`UserDefinedEquation`. The dependents of
+    the equation reference the underlying container through the
+    :code:`variable` attribute. With :code:`set_attr(is_var=False)` the
+    variable turns into a plain constant read by the equation, removing it
+    from the variable space of the solver.
+    """
+
+    def __init__(self, label: str, val0: float, min_val: float=None, max_val: float=None, d: float=1e-4):
+        if not isinstance(label, str):
+            msg = "UserDefinedVariable label must be of type str."
+            logger.error(msg)
+            raise TypeError(msg)
+        self.label = label
+        kwargs = {
+            "is_set": True, "_is_var": True, "_potential_var": True,
+            "_val_SI": val0, "d": d
+        }
+        if min_val is not None:
+            kwargs["min_val"] = min_val
+        if max_val is not None:
+            kwargs["max_val"] = max_val
+        self.variable = dc_cp(**kwargs)
+
+    def get_variables(self):
+        if self.variable.is_var:
+            return {"variable": self.variable}
+        return {}
+
+    def get_attr(self, key):
+        """Get the value of an attribute.
+
+        Parameters
+        ----------
+        key : str
+            Name of the attribute.
+        """
+        if key in self.__dict__:
+            return self.__dict__[key]
+        msg = f"UserDefinedVariable has no attribute {key}."
+        logger.error(msg)
+        raise KeyError(msg)
+
+    def set_attr(self, val=None, is_var=None, min_val=None, max_val=None):
+        """Change the value, the variable state or the limits.
+
+        Parameters
+        ----------
+        val : float, optional
+            Value in SI units, the starting value if it is a variable.
+
+        is_var : bool, optional
+            :code:`False` turns the variable into a constant.
+
+        min_val : float, optional
+            Lower limit for the value during solving.
+
+        max_val : float, optional
+            Upper limit for the value during solving.
+        """
+        if val is not None:
+            self.variable.val_SI = val
+        if is_var is not None:
+            self.variable.is_var = is_var
+            self.variable._potential_var = is_var
+        if min_val is not None:
+            self.variable.min_val = min_val
+        if max_val is not None:
+            self.variable.max_val = max_val
+
+    @property
+    def val_SI(self):
+        return self.variable.val_SI
+
+    # forwarded so the object itself can be listed as dependent of an
+    # equation, consistent with how connection containers are used
+    @property
+    def is_var(self):
+        return self.variable.is_var
+
+    @property
+    def _reference_container(self):
+        return self.variable._reference_container
+
+
+def _topological_sort(calc_items):
+    """Return keys of calc_items in topological order based on calc_deps.
+
+    Raises ValueError if a dependency cycle is detected.
+    """
+    successors = {k: [] for k in calc_items}
+    in_degree = {k: 0 for k in calc_items}
+    for k, dc in calc_items.items():
+        for dep in dc.calc_deps:
+            if dep in calc_items:
+                successors[dep].append(k)
+                in_degree[k] += 1
+
+    queue = deque(k for k in calc_items if in_degree[k] == 0)
+    ordered = []
+    while queue:
+        k = queue.popleft()
+        ordered.append(k)
+        for succ in successors[k]:
+            in_degree[succ] -= 1
+            if in_degree[succ] == 0:
+                queue.append(succ)
+
+    if len(ordered) != len(calc_items):
+        cycle = set(calc_items) - set(ordered)
+        raise ValueError(f"Cycle detected in calc_deps: {cycle}")
+    return ordered
+
+
+
+
+def solve(obj, increment_filter, composition_derivatives=False):
     """
     Solve equations and calculate partial derivatives of a component.
 
@@ -391,11 +533,33 @@ def solve(obj, increment_filter):
     ----------
     increment_filter : ndarray
         Matrix for filtering non-changing variables.
+
+    composition_derivatives : bool
+        Calculate the derivatives to the mass fractions the dependence was
+        inferred for in addition to the declared ones.
     """
     for label, data in obj.equations.items():
         eq_num = data._first_eq_index
         _solve_residual(obj, data, eq_num)
         _solve_jacobian(obj, data, increment_filter, eq_num)
+        inferred = data._inferred_vector_dependents
+        if composition_derivatives and inferred is not None:
+            _solve_vector_jacobian(obj, data, inferred, increment_filter, eq_num)
+
+
+def get_variable_value(data):
+    """Current value of a variable entry of :code:`Problem.variables_dict`."""
+    if data["variable"] == "fluid":
+        return data["obj"].val[data["fluid"]]
+    return data["obj"]._val_SI
+
+
+def set_variable_value(data, value):
+    """Set the value of a variable entry of :code:`Problem.variables_dict`."""
+    if data["variable"] == "fluid":
+        data["obj"].val[data["fluid"]] = value
+    else:
+        data["obj"]._val_SI = value
 
 
 def solve_residuals(obj):
@@ -428,7 +592,15 @@ def _solve_jacobian(obj, data, increment_filter, eq_num):
             **data.func_params
         )
     else:
-        all_scalar_deps = set().union(*data._scalar_dependents)
+        # deterministic evaluation order: the set iterates in the per
+        # process id order, which must not leak into the numerics. The
+        # dependents do not change within a solve, the order is kept
+        all_scalar_deps = data._sorted_scalar_dependents
+        if all_scalar_deps is None:
+            all_scalar_deps = data._sorted_scalar_dependents = sorted(
+                set().union(*data._scalar_dependents),
+                key=lambda dep: dep.J_col if dep.is_var else -1
+            )
         for dependent in all_scalar_deps:
             result = _partial_derivative(dependent, data.func, increment_filter, **data.func_params)
             if result is None:
@@ -439,20 +611,26 @@ def _solve_jacobian(obj, data, increment_filter, eq_num):
                         result[eq_idx] if isinstance(result, np.ndarray) else result
                     )
 
-        all_vector_deps = {}
-        for eq_vec_deps in data._vector_dependents:
-            for var, dxs in eq_vec_deps.items():
-                all_vector_deps.setdefault(var, set()).update(dxs)
-        for var, dxs in all_vector_deps.items():
-            for dx in dxs:
-                result = _partial_derivative_vecvar(var, data.func, dx, increment_filter, **data.func_params)
-                if result is None:
-                    continue
-                for eq_idx, eq_vec_deps in enumerate(data._vector_dependents):
-                    if var in eq_vec_deps and dx in eq_vec_deps[var]:
-                        obj.jacobian[eq_num + eq_idx, var.J_col[dx]] = (
-                            result[eq_idx] if isinstance(result, np.ndarray) else result
-                        )
+        _solve_vector_jacobian(
+            obj, data, data._vector_dependents, increment_filter, eq_num
+        )
+
+
+def _solve_vector_jacobian(obj, data, vector_dependents, increment_filter, eq_num):
+    all_vector_deps = {}
+    for eq_vec_deps in vector_dependents:
+        for var, dxs in eq_vec_deps.items():
+            all_vector_deps.setdefault(var, set()).update(dxs)
+    for var, dxs in all_vector_deps.items():
+        for dx in sorted(dxs):
+            result = _partial_derivative_vecvar(var, data.func, dx, increment_filter, **data.func_params)
+            if result is None:
+                continue
+            for eq_idx, eq_vec_deps in enumerate(vector_dependents):
+                if var in eq_vec_deps and dx in eq_vec_deps[var]:
+                    obj.jacobian[eq_num + eq_idx, var.J_col[dx]] = (
+                        result[eq_idx] if isinstance(result, np.ndarray) else result
+                    )
 
 
 def _is_variable(var, increment_filter=None):
@@ -513,17 +691,21 @@ def _numeric_deriv(variable, func, **kwargs):
 
         .. math::
 
-            \frac{\partial f}{\partial x} = \frac{f(x + d) + f(x - d)}{2 d}
+            \frac{\partial f}{\partial x} = \frac{f(x + d) - f(x - d)}{2 d}
     """
     d = variable.d
-    tol = max(variable.val_SI * d, d)
-    variable.val_SI += tol
+    original = variable.val_SI
+    tol = max(original * d, d)
+    # restore the original value bit-exact: the arithmetic roundtrip
+    # x + tol - 2 tol + tol leaves one-ulp residues, which make the
+    # jacobian depend on the evaluation order of the dependents
+    variable.val_SI = original + tol
     upper = np.asarray(func(**kwargs))
 
-    variable.val_SI -= 2 * tol
+    variable.val_SI = original - tol
     lower = np.asarray(func(**kwargs))
 
-    variable.val_SI += tol
+    variable.val_SI = original
     result = (upper - lower) / (2 * tol)
     return result.item() if result.ndim == 0 else result
 
@@ -554,7 +736,7 @@ def _numeric_deriv_vecvar(variable, func, dx, **kwargs):
 
         .. math::
 
-            \frac{\partial f}{\partial x} = \frac{f(x + d) + f(x - d)}{2 d}
+            \frac{\partial f}{\partial x} = \frac{f(x + d) - f(x - d)}{2 d}
     """
     original_vector = variable.val.copy()
     # this is specific to fluids right now (upper limit of 1, lower limit of 0)
@@ -577,7 +759,41 @@ def newton_with_kwargs(
         derivative, target_value, val0=300, valmin=70, valmax=3000, max_iter=10,
         tol_rel=ERR, tol_abs=ERR ** 0.5, tol_mode="rel", **function_kwargs
     ):
+    """Find the value of a parameter at which a function meets a target.
 
+    Parameters
+    ----------
+    derivative : callable
+        Derivative of the function to the parameter, called with
+        :code:`function_kwargs`.
+
+    target_value : float
+        Value the function should return.
+
+    val0 : float
+        Starting value of the parameter.
+
+    valmin, valmax : float
+        Lower and upper limit of the parameter.
+
+    max_iter : int
+        Maximum number of iterations.
+
+    tol_rel, tol_abs : float
+        Relative and absolute tolerance of the residual.
+
+    tol_mode : str
+        Tolerance to apply, :code:`"rel"` or :code:`"abs"`.
+
+    **function_kwargs :
+        :code:`function` (callable), :code:`parameter` (name of the keyword
+        to vary) and all other keywords passed to the function.
+
+    Returns
+    -------
+    float
+        Value of the parameter.
+    """
     iteration = 0
     expr = True
     x = val0
@@ -589,10 +805,21 @@ def newton_with_kwargs(
         tol_mode = "abs"
 
     while expr:
-        # calculate function residual and new value
         function_kwargs[parameter] = x
         residual = target_value - function(**function_kwargs)
+
+        if residual == 0:
+            break
+
+        if tol_mode == 'abs':
+            expr = abs(residual) >= tol_abs
+        elif tol_mode == 'rel':
+            expr = abs(residual / target_value) >= tol_rel
+
         x += residual / derivative(**function_kwargs) * relax
+
+        if not expr:
+            break
 
         # check for value ranges
         if x < valmin:
@@ -604,7 +831,7 @@ def newton_with_kwargs(
         # relaxation to help convergence in case of jumping
         if iteration == 5:
             relax = 0.75
-            max_iter = 12
+            max_iter = max(max_iter, 12)
 
         if iteration > max_iter:
             msg = (
@@ -615,17 +842,33 @@ def newton_with_kwargs(
                 'iterations.'
             )
             logger.debug(msg)
-
             break
-        if tol_mode == 'abs':
-            expr = abs(residual) >= tol_abs
-        elif tol_mode == 'rel':
-            expr = abs(residual / target_value) >= tol_rel
 
     return x
 
 
 def central_difference(function=None, parameter=None, delta=None, **kwargs):
+    """Calculate the derivative of a function by central differences.
+
+    Parameters
+    ----------
+    function : callable
+        Function to derive.
+
+    parameter : str
+        Name of the keyword to derive to.
+
+    delta : float
+        Relative increment of the parameter, absolute if larger.
+
+    **kwargs :
+        Keywords passed to the function, including the parameter.
+
+    Returns
+    -------
+    float
+        Derivative of the function to the parameter.
+    """
     delta = abs(max(kwargs[parameter] * delta, delta))
     upper = kwargs.copy()
     upper[parameter] += delta
@@ -694,6 +937,55 @@ def _get_vector_dependents(variable_list):
         return [
             set(var for var in variable_list)
         ]
+
+
+def _validate_dependents(dependents, context):
+    """Raise on dependents that cannot enter the incidence.
+
+    Every variable container of a network object receives a reference container
+    during the affine elimination. A dependent without one is either a variable
+    of an object outside of the network or a property that can never be a
+    variable of the solver. Both silently disappear from the incidence
+    otherwise, leaving the equation with incomplete dependency information.
+    """
+    candidates = (
+        dependents["scalars"] if isinstance(dependents, dict)
+        else dependents
+    )
+    flat = []
+    for item in candidates:
+        if isinstance(item, list):
+            flat.extend(item)
+        else:
+            flat.append(item)
+    for dependent in flat:
+        if getattr(dependent, "_reference_container", None) is not None:
+            continue
+        if dependent.is_var:
+            msg = (
+                f"The dependents of {context} reference a variable that is "
+                "not part of the network's variable space, e.g. a "
+                "UserDefinedVariable that has not been added to the network "
+                "or has been removed from it."
+            )
+            logger.error(msg)
+            raise TESPyNetworkError(msg)
+        elif (
+                getattr(dependent, "func", None) is not None
+                and not isinstance(dependent, dc_cp)
+            ):
+            # component parameters are exempt: listing one that is not switched
+            # to a variable is the established pattern for conditional
+            # dependents, e.g. the specific energy of the reactor components
+            msg = (
+                f"The dependents of {context} reference a property that is "
+                "never a variable of the solver, e.g. a temperature "
+                "container. List the variables the property is calculated "
+                "from instead, e.g. pressure and enthalpy in case of the "
+                "temperature."
+            )
+            logger.error(msg)
+            raise TESPyNetworkError(msg)
 
 
 def _get_dependents(variable_list):

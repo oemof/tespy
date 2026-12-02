@@ -1,5 +1,5 @@
 [build-system]
-requires = ["flit_core >=3.2,<4"]
+requires = ["flit_core >=3.2,<5"]
 build-backend = "flit_core.buildapi"
 
 [tool.flit.sdist]
@@ -27,7 +27,7 @@ exclude = [
 
 [project]
 name = "tespy"
-version = "0.10.1.dev0"
+version = "0.12.3.dev0"
 description = "Thermal Engineering Systems in Python (TESPy)"
 readme = "README.rst"
 authors = [
@@ -49,7 +49,8 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "CoolProp>=6.8",
+    "coolplot[matplotlib]>=1.7.1",
+    "coolprop>=8.0.0",
     "fluprodia>=4.1.2",
     "jinja2",
     "matplotlib>=3.2.1",
@@ -68,28 +69,48 @@ Changelog = "https://tespy.readthedocs.io/en/main/whats_new.html"
 "Issue Tracker" = "https://github.com/oemof/tespy/issues"
 
 [project.optional-dependencies]
-dev = [
-    "build",
+test = [
     "exerpy",
-    "flit",
-    "fluprodia>=4",
-    "furo",
+    "ht",
     "iapws",
-    "isort",
-    "myst-nb",
+    "plotly>=5.22",
     "pymoo",
-    "pyromat",
+    "pyromat; python_version >= '3.12'",
+    "pyromat<3; python_version < '3.12'",
     "pytest",
+    "pytest-cov",
+    "teqp>=0.23",
+    "thermopack>=2.2",
+]
+docs = [
+    "exerpy",
+    "furo",
+    "myst-nb",
+    "plotly>=5.22",
+    "pymoo",
     "sphinx>=7.2.2",
     "sphinx-copybutton",
     "sphinx-design",
     "sphinx-notfound-page>=1.1.0",
-    "sphinxcontrib.bibtex",
+    "sphinx-reredirects",
+    "sphinxcontrib.bibtex>=2.0",
+    "teqp>=0.23",
+    "thermopack>=2.2",
+]
+dev = [
+    "tespy[docs,test]",
+    "build",
+    "check-manifest",
+    "flit",
+    "isort",
     "tox",
     "twine"
 ]
 opt = [
     "pymoo"
+]
+plotly = [
+    "plotly>=5.22",
 ]
 
 [tool.pytest.ini_options]
@@ -119,6 +140,7 @@ testpaths = [
 force_single_line = true
 line_length = 120
 known_first_party = "tespy"
+src_paths = ["src", "tests"]
 default_section = "THIRDPARTY"
 forced_separate = "test_tespy"
 skip = "migrations"

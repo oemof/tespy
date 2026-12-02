@@ -446,6 +446,9 @@ TESPY_PAPER = Style(
 
 _REGISTRY = {s.name: s for s in (TESPY, TESPY_PAPER, TESPY_DARK)}
 
+#: Names of the styles that ship with TESPy.
+SHIPPED_STYLES = tuple(_REGISTRY)
+
 
 def register_style(style, overwrite=False):
     """Register a style under its name.

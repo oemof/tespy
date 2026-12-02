@@ -3,6 +3,12 @@ v0.12.3 - Under development
 
 New Features
 ############
+- Settings of a project can be kept in a configuration: plotting style and
+  own styles, logging, output (iterinfo, display mode) and the units of the
+  project's networks. It is loaded from a TOML file or a dictionary and has
+  no effect until it is applied. Units are set on each network, see
+  :ref:`configuration <general_configuration_label>`
+  (`Issue #1052 <https://github.com/oemof/tespy/issues/1052>`__).
 - Subsystems can be nested. The network knows the innermost subsystem of every
   component and connection (:code:`nw.subsystem_of`), nested subsystems are
   found by their path (:code:`nw.get_subsystem("plant/drive")`) and

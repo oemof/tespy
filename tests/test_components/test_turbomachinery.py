@@ -35,7 +35,7 @@ from tespy.tools.characteristics import load_default_char as ldc
 from tespy.tools.fluid_properties import isentropic
 
 
-def calc_eta_s(c1: Connection, c2: Connection) -> float:
+def calc_eta_compression(c1: Connection, c2: Connection) -> float:
     h_s: float = isentropic(
         c1.p.val_SI,
         c1.h.val_SI,
@@ -45,6 +45,16 @@ def calc_eta_s(c1: Connection, c2: Connection) -> float:
     )
     return (h_s - c1.h.val_SI) / (c2.h.val_SI - c1.h.val_SI)
 
+
+def calc_eta_expansion(c1: Connection, c2: Connection) -> float:
+    h_s: float = isentropic(
+        c1.p.val_SI,
+        c1.h.val_SI,
+        c2.p.val_SI,
+        c1.fluid_data,
+        c1.mixing_rule
+    )
+    return  (c2.h.val_SI - c1.h.val_SI) / (h_s - c1.h.val_SI)
 
 @fixture
 def build_network() -> Callable[[Component], SimpleNamespace]:
@@ -79,7 +89,7 @@ def turbocompressor_design(build_network) -> SimpleNamespace:
     net.nw.solve("design")
     net.nw.assert_convergence()
     net.design_state = net.nw.save()
-    net.eta_s_design = calc_eta_s(net.c1, net.c2)
+    net.eta_s_design = calc_eta_compression(net.c1, net.c2)
     return net
 
 @fixture
@@ -114,7 +124,7 @@ def compressor_design(build_network) -> SimpleNamespace:
     net.nw.solve("design")
     net.nw.assert_convergence()
     net.design_state = net.nw.save()
-    net.eta_s_design = calc_eta_s(net.c1, net.c2)
+    net.eta_s_design = calc_eta_compression(net.c1, net.c2)
     return net
 
 
@@ -140,7 +150,7 @@ def pump_design(build_network) -> SimpleNamespace:
     net.nw.solve("design")
     net.nw.assert_convergence()
     net.design_state = net.nw.save()
-    net.eta_s_design = calc_eta_s(net.c1, net.c2)
+    net.eta_s_design = calc_eta_compression(net.c1, net.c2)
     return net
 
 
@@ -229,7 +239,7 @@ def turbine_design(build_network) -> SimpleNamespace:
     net.nw.assert_convergence()
     net.design_state = net.nw.save()
     # inverse for expansion
-    net.eta_s_design = 1 / calc_eta_s(net.c1, net.c2)
+    net.eta_s_design = calc_eta_expansion(net.c1, net.c2)
     return net
 
 
@@ -281,7 +291,7 @@ class TestTurbomachinery:
         net.nw.solve("design")
         net.nw.assert_convergence()
 
-        eta_s = calc_eta_s(net.c1, net.c2)
+        eta_s = calc_eta_compression(net.c1, net.c2)
         assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
     def test_offdesign_at_design_point(
@@ -374,7 +384,7 @@ class TestTurbomachinery:
         net.nw.solve("design")
         net.nw.assert_convergence()
 
-        assert net.instance.eta_s.val == approx(calc_eta_s(net.c1, net.c2))
+        assert net.instance.eta_s.val == approx(calc_eta_compression(net.c1, net.c2))
         assert net.c1.calc_s() == approx(net.c2.calc_s(), abs=1e-4)
 
     def test_pump_offdesign_at_design_point(self, pump_offdesign):
@@ -463,7 +473,7 @@ class TestTurbomachinery:
         net.nw.solve("design")
         net.nw.assert_convergence()
 
-        eta_s = 1 / calc_eta_s(net.c1, net.c2)
+        eta_s = calc_eta_expansion(net.c1, net.c2)
         assert net.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
     def test_turbine_offdesign_at_design_point(self, turbine_offdesign):

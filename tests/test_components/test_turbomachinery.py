@@ -260,9 +260,15 @@ def turbine_offdesign(turbine_design) -> SimpleNamespace:
     setup: SimpleNamespace = turbine_design
     # inlet pressure from cone law, eta_s from characteristic
     setup.c1.set_attr(p=None)
-    setup.instance.cone.is_set = True
-    setup.instance.eta_s_char.is_set = True
-    setup.instance.eta_s.is_set = False
+    setup.instance.set_attr(
+        eta_s=None,
+        cone=True,
+        eta_s_char={
+            "char_func": ldc("Turbine", "eta_s_char", "DEFAULT", CharLine),
+            "is_set": True,
+            "param": "m",
+        }
+    )
     return setup
 
 
@@ -373,7 +379,7 @@ class TestTurbomachinery:
         compressor_offdesign
     ):
         setup: SimpleNamespace = compressor_offdesign
-        setup.instance.eta_s_char.set_attr(param="pr")
+        setup.instance.set_attr(eta_s_char={"param": "pr"})
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
         expr = (
@@ -508,7 +514,7 @@ class TestTurbomachinery:
     ):
         setup: SimpleNamespace = turbine_offdesign
         setup.c1.set_attr(m=10)
-        setup.instance.eta_s_char.param = "v"
+        setup.instance.set_attr(eta_s_char={"param": "v"})
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
         expr = setup.c1.v.val_SI / setup.c1.v.design

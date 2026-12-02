@@ -41,7 +41,7 @@ from pathlib import Path
 #: Keys of the sections of a configuration, :code:`None` for any key.
 SECTIONS = {
     "units": None,
-    "plotting": ("style", "logo", "logo_location", "styles"),
+    "plotting": ("default_style", "logo", "logo_location", "styles"),
     "logging": ("screen_level", "file_level", "file"),
     "output": ("iterinfo", "display_mode"),
 }
@@ -161,13 +161,14 @@ def apply_style(configuration):
             "replaced, give your style another name."
         )
         raise ValueError(msg)
-    registered, defaults = dict(style._REGISTRY), get_defaults()
+    registered = dict(style._REGISTRY)
+    defaults = get_defaults()
     try:
         # in order, a style may be based on one defined before it
         for name, data in styles.items():
             register_style(Style.from_dict({**data, "name": name}), overwrite=True)
         set_defaults(
-            style=plotting.get("style"), logo=plotting.get("logo"),
+            style=plotting.get("default_style"), logo=plotting.get("logo"),
             logo_location=plotting.get("logo_location")
         )
     except Exception:
@@ -248,6 +249,7 @@ def current():
     from tespy.tools.global_vars import get_display_mode
 
     plotting = get_defaults()
+    plotting["default_style"] = plotting.pop("style")
     if _state["styles"]:
         plotting["styles"] = deepcopy(_state["styles"])
     output = {"iterinfo": _state["iterinfo"], "display_mode": get_display_mode()}

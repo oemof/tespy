@@ -18,7 +18,7 @@ from tespy.tools.logger import get_logger
 DATA = {
     "units": {"temperature": "degC", "pressure": "bar"},
     "plotting": {
-        "style": "company",
+        "default_style": "company",
         "logo": False,
         "logo_location": "upper left",
         "styles": {"company": {"based_on": "tespy", "categorical": ["#00395b", "#ec6707"]}},
@@ -152,7 +152,7 @@ def test_current_holds_all_effective_values():
     current = config.current().to_dict()
     assert "units" not in current
     assert current["output"] == {"iterinfo": True, "display_mode": "compact"}
-    assert current["plotting"]["style"] == "tespy"
+    assert current["plotting"]["default_style"] == "tespy"
     config.apply_config(config.from_dict(DATA))
     current = config.current().to_dict()
     assert "units" not in current
@@ -198,7 +198,7 @@ def test_file_level_needs_a_file(tmp_path):
 
 
 def test_failed_apply_style_changes_nothing():
-    data = {"plotting": {"style": "nope", "styles": {"b": {"based_on": "tespy"}}}}
+    data = {"plotting": {"default_style": "nope", "styles": {"b": {"based_on": "tespy"}}}}
     with pytest.raises(KeyError):
         config.apply_style(data)
     assert "b" not in available_styles()

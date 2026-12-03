@@ -153,3 +153,23 @@ def test_block_on_filled_areas_is_one_box_with_the_logo():
     assert box.x < lines.x < box.x + box.sizex
     top = box.y if box.yanchor == "top" else box.y + box.sizey
     assert top - box.sizey < lines.y < top
+
+
+def test_matrix_starts_below_the_title():
+    """Plotly widens the left margin for long tick labels only when it
+    draws: the margin is estimated, so that the square cells fill the plot
+    area, the rest goes below the matrix."""
+    labels = [f"component {i}.energy_balance_constraints" for i in range(4)]
+    description = PlotDescription(
+        kind="incidence_matrix", title="matrix",
+        x_axis=Axis("variable", tick_labels=["m0", "m1", "h0", "h1"]),
+        y_axis=Axis("equation", tick_labels=labels),
+        series=[Series("entries", x=[0, 1, 2, 3], y=[0, 1, 2, 3], z=[[1] * 4] * 4, kind="cells")],
+    )
+    figure = draw_plotly(description)
+    margin = figure.layout.margin
+    assert margin.l > max(len(label) for label in labels) * 9 * 0.6
+    assert figure.layout.yaxis.constraintoward == "top"
+    plot_width = figure.layout.width - margin.l - margin.r
+    plot_height = figure.layout.height - margin.t - margin.b
+    assert plot_height == pytest.approx(plot_width)

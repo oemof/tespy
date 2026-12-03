@@ -34,6 +34,8 @@ CELL_RADIUS = 0.17
 BOX_RADIUS = 0.25
 #: Tick labels of matrix plots are left out beyond this number.
 MAX_TICK_LABELS = 60
+#: Font size of the tick labels of matrix plots in Plotly in pixels.
+TICK_FONT_PX = 9
 #: Space between the columns of panels in pixels, without and with
 #: secondary axes.
 GRID_GAP_PX = {False: 90, True: 180}
@@ -507,9 +509,20 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         # restore it would only duplicate autoscale
         figure.update_layout(
             xaxis=frameless,
-            yaxis={**frameless, "scaleanchor": "x", "scaleratio": 1},
+            yaxis={
+                **frameless, "scaleanchor": "x", "scaleratio": 1,
+                "constraintoward": "top"
+            },
             modebar={"remove": ["resetScale2d"]}
         )
+        # Plotly widens the margins for the tick labels only when it draws,
+        # after the height followed from the width of the plot area: they
+        # are estimated here, so that the matrix fills the plot area
+        margin = figure.layout.margin
+        figure.update_layout(margin={
+            "l": max(margin.l, _tick_label_room(description.y_axis, style)),
+            "b": max(margin.b, _tick_label_room(description.x_axis, style)),
+        })
         for series in cells:
             for color, path in _cell_paths(series, style):
                 figure.add_shape(
@@ -548,6 +561,14 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
             height=plot_width * rows / columns + margin.t + margin.b
         )
     return figure
+
+
+def _tick_label_room(axis, style):
+    """Estimated pixels the tick labels and the title of an axis of a
+    matrix take beside the plot area."""
+    labels = axis.tick_labels if len(axis.tick_labels or ()) <= MAX_TICK_LABELS else []
+    longest = max((len(label) for label in labels), default=0)
+    return longest * TICK_FONT_PX * 0.62 + style.font_size * PX_PER_PT * 1.5 + 12
 
 
 def _cell_paths(series, style):
@@ -853,7 +874,7 @@ def _axis_settings(axis):
             "tickvals": list(range(len(axis.tick_labels))),
             "ticktext": list(axis.tick_labels),
             "showticklabels": len(axis.tick_labels) <= MAX_TICK_LABELS,
-            "tickfont": {"size": 9},
+            "tickfont": {"size": TICK_FONT_PX},
         }
     return settings
 

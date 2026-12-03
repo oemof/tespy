@@ -96,9 +96,9 @@ def build_network() -> Callable[[Component], SimpleNamespace]:
         c1: Connection = Connection(source, "out1", instance, "in1")
         c2: Connection = Connection(instance, "out1", sink, "in1")
         nw.add_conns(c1, c2)
-        return SimpleNamespace(nw=nw, source=source, sink=sink, c1=c1, c2=c2,
-                               instance=instance
-                               )
+        return SimpleNamespace(
+            nw=nw, source=source, sink=sink, c1=c1, c2=c2, instance=instance
+        )
 
     return _build
 
@@ -121,18 +121,8 @@ def turbocompressor_offdesign(turbocompressor_design) -> SimpleNamespace:
     setup: SimpleNamespace = turbocompressor_design
     setup.c2.set_attr(p=None)
     setup.instance.set_attr(
-        char_map_pr={
-            "char_func": ldc(
-                "TurboCompressor", "char_map_pr", "DEFAULT", CharMap
-            ),
-            "is_set": True,
-        },
-        char_map_eta_s={
-            "char_func": ldc(
-                "TurboCompressor", "char_map_eta_s", "DEFAULT", CharMap
-            ),
-            "is_set": True,
-        },
+        char_map_pr={"is_set": True},
+        char_map_eta_s={"is_set": True},
         eta_s=None,
         igva=0,
     )
@@ -156,11 +146,7 @@ def compressor_design(build_network) -> SimpleNamespace:
 def compressor_offdesign(compressor_design) -> SimpleNamespace:
     setup: SimpleNamespace = compressor_design
     setup.instance.set_attr(
-        eta_s_char={
-            "char_func": ldc("Compressor", "eta_s_char", "DEFAULT", CharLine),
-            "is_set": True,
-            "param": "m",
-        }
+        eta_s_char={"is_set": True, "param": "m"}
     )
     return setup
 
@@ -188,10 +174,7 @@ def pump_offdesign(pump_design) -> SimpleNamespace:
     setup.instance.set_attr(
         flow_char={"char_func": CharLine(x, y, y_unit="bar"), "is_set": True},
         eta_s=None,
-        eta_s_char={
-            "char_func": ldc("Pump", "eta_s_char", "DEFAULT", CharLine),
-            "is_set": True,
-        },
+        eta_s_char={"is_set": True},
     )
     return setup
 
@@ -204,15 +187,8 @@ def pump_flow_char_design(pump_design) -> SimpleNamespace:
     x = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4]
     y = [14, 13.5, 12.5, 11, 9, 6.5, 3.5, 0]
     setup.instance.set_attr(
-        flow_char={"char_func": CharLine(x, y, y_unit="bar"), "is_set": True},
-        eta_s=None,
-        eta_s_char={
-            "char_func": ldc("Pump", "eta_s_char", "DEFAULT", CharLine),
-            "is_set": True,
-        },
+        flow_char={"char_func": CharLine(x, y, y_unit="bar"), "is_set": True}
     )
-    setup.instance.eta_s_char.is_set = False
-    setup.instance.set_attr(eta_s=0.8)
     return setup
 
 
@@ -274,7 +250,6 @@ def turbine_design(build_network) -> SimpleNamespace:
     setup.nw.solve("design")
     setup.nw.assert_convergence()
     setup.design_state = setup.nw.save()
-    # inverse for expansion
     setup.eta_s_design = calc_eta_expansion(setup.c1, setup.c2)
     return setup
 
@@ -287,11 +262,7 @@ def turbine_offdesign(turbine_design) -> SimpleNamespace:
     setup.instance.set_attr(
         eta_s=None,
         cone=True,
-        eta_s_char={
-            "char_func": ldc("Turbine", "eta_s_char", "DEFAULT", CharLine),
-            "is_set": True,
-            "param": "m",
-        }
+        eta_s_char={"is_set": True, "param": "m"}
     )
     return setup
 
@@ -339,9 +310,9 @@ class TestTurbomachinery:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
-        assert setup.instance.eta_s.val == approx(calc_eta_compression(
-            setup.c1,
-            setup.c2))
+        assert setup.instance.eta_s.val == approx(
+            calc_eta_compression(setup.c1, setup.c2)
+        )
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
     def test_offdesign_at_design_point(
@@ -361,10 +332,11 @@ class TestTurbomachinery:
         setup.c1.set_attr(v=None, m=setup.c1.m.val * 0.8, T=-30)
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
+        # clipped to the first point of the highest speedline
         z = setup.instance.char_map_eta_s.char_func.z
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design * z[6, 0],
-                                                  abs=1e-4
-                                                  )
+        assert setup.instance.eta_s.val == approx(
+            setup.eta_s_design * z[-1, 0], abs=1e-4
+        )
 
     def test_offdesign_lowest_speedline_high_mass_flow(
         self,
@@ -372,14 +344,31 @@ class TestTurbomachinery:
     ):
         setup: SimpleNamespace = turbocompressor_offdesign
         setup.c1.set_attr(v=None, m=setup.c1.m.val * 0.8, T=175)
-        setup.nw.solve("offdesign", design_path=setup.design_state,
-                       init_path=setup.design_state
-                       )
+        setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
+        # clipped to the last point of the lowest speedline
         z = setup.instance.char_map_eta_s.char_func.z
-        assert setup.instance.eta_s.val == approx(setup.eta_s_design * z[0, 9],
-                                                  abs=1e-4
-                                                  )
+        assert setup.instance.eta_s.val == approx(
+            setup.eta_s_design * z[0, -1], abs=1e-4
+        )
+
+    def test_turbocompressor_igva(self, turbocompressor_offdesign):
+        setup: SimpleNamespace = turbocompressor_offdesign
+        igva = 10
+        setup.instance.set_attr(igva=igva)
+        setup.nw.solve("offdesign", design_path=setup.design_state)
+        setup.nw.assert_convergence()
+        # unchanged inlet state: speedline 1 at nondimensional mass flow 1
+        # on the scaled axis
+        y = 1 / (1 - igva / 100)
+        pr_map = setup.instance.char_map_pr.char_func.evaluate(1, y)
+        eta_map = setup.instance.char_map_eta_s.char_func.evaluate(1, y)
+        assert setup.instance.pr.val == approx(
+            setup.instance.pr.design * pr_map * (1 - igva / 100)
+        )
+        assert setup.instance.eta_s.val == approx(
+            setup.eta_s_design * eta_map * (1 - igva ** 2 / 10000)
+        )
 
     def test_compressor_offdesign_at_design_point(self, compressor_offdesign):
         setup: SimpleNamespace = compressor_offdesign
@@ -413,8 +402,9 @@ class TestTurbomachinery:
             setup.c2.p.val_SI * setup.c1.p.design
             / (setup.c2.p.design * setup.c1.p.val_SI)
         )
-        eta_s = setup.eta_s_design * setup.instance.eta_s_char.char_func.evaluate(
-            expr
+        eta_s = (
+            setup.eta_s_design
+            * setup.instance.eta_s_char.char_func.evaluate(expr)
         )
         assert setup.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
@@ -424,11 +414,10 @@ class TestTurbomachinery:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
-        assert setup.instance.eta_s.val == approx(calc_eta_compression(
-            setup.c1,
-            setup.c2))
+        assert setup.instance.eta_s.val == approx(
+            calc_eta_compression(setup.c1, setup.c2)
+        )
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
-
 
     def test_pump_eta_s_one_is_isentropic(self, pump_design):
         setup: SimpleNamespace = pump_design
@@ -436,29 +425,30 @@ class TestTurbomachinery:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
-        assert setup.instance.eta_s.val == approx(calc_eta_compression(
-            setup.c1,
-            setup.c2))
+        assert setup.instance.eta_s.val == approx(
+            calc_eta_compression(setup.c1, setup.c2)
+        )
         assert setup.c1.calc_s() == approx(setup.c2.calc_s(), abs=1e-4)
 
     def test_pump_offdesign_at_design_point(self, pump_offdesign):
         setup: SimpleNamespace = pump_offdesign
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
-        dp = setup.c2.p.val_SI - setup.c1.p.val_SI
-        assert dp == approx(650000.0, abs=1)
+        # v = 1 m3/s
+        assert setup.c2.p.val - setup.c1.p.val == approx(6.5)
 
     def test_pump_offdesign_partload(self, pump_offdesign):
         setup: SimpleNamespace = pump_offdesign
         setup.c1.set_attr(v=0.9)
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
-        dp = setup.c2.p.val_SI - setup.c1.p.val_SI
-        assert dp == approx(775000.0, abs=1)
+        # halfway between 0.8 m3/s and 1 m3/s
+        assert setup.c2.p.val - setup.c1.p.val == approx(7.75)
 
         expr = setup.c1.v.val_SI / setup.c1.v.design
-        eta_s = setup.eta_s_design * setup.instance.eta_s_char.char_func.evaluate(
-            expr
+        eta_s = (
+            setup.eta_s_design
+            * setup.instance.eta_s_char.char_func.evaluate(expr)
         )
         assert setup.instance.eta_s.val == approx(eta_s, abs=1e-3)
 
@@ -467,16 +457,14 @@ class TestTurbomachinery:
         setup.c1.set_attr(m=0, v=None)
         setup.nw.solve("design")
         setup.nw.assert_convergence()
-        dp = setup.c2.p.val_SI - setup.c1.p.val_SI
-        assert dp == approx(14e5, abs=1)
+        assert setup.c2.p.val - setup.c1.p.val == approx(14)
 
     def test_pump_flow_char_upper_boundary(self, pump_flow_char_design):
         setup: SimpleNamespace = pump_flow_char_design
         setup.c1.set_attr(v=1.5, m=None)
         setup.nw.solve("design")
         setup.nw.assert_convergence()
-        dp = setup.c2.p.val_SI - setup.c1.p.val_SI
-        assert dp == approx(0, abs=1)
+        assert setup.c2.p.val - setup.c1.p.val == approx(0, abs=1e-6)
 
     def test_pump_maps_design_frequency(self, pump_maps):
         setup: SimpleNamespace = pump_maps
@@ -515,7 +503,6 @@ class TestTurbomachinery:
             / (setup.c2.h.val_SI - setup.c1.h.val_SI)
         )
         assert setup.instance.eta.val == approx(eta)
-
 
     def test_turbine_eta_s_above_one(self, turbine_design):
         setup: SimpleNamespace = turbine_design
@@ -572,7 +559,7 @@ class TestTurbomachinery:
     ):
         setup: SimpleNamespace = turbine_offdesign
         setup.c1.set_attr(m=10)
-        setup.instance.eta_s_char.param = "pr"
+        setup.instance.set_attr(eta_s_char={"param": "pr"})
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
         expr = (
@@ -691,14 +678,15 @@ class TestTurbomachinery:
     @mark.parametrize(
         "design, param, value, conn, attr, unset",
         [
-            ("turbomachine_design", "pr", 3, "c2", "p", {}),
+            ("turbomachine_design", "pr", 4, "c2", "p", {}),
+            ("turbomachine_design", "dp", -3, "c2", "p", {}),
             ("turbomachine_design", "P", 1e6, "c2", "h", {}),
-            ("compressor_design", "eta_s", 0.8, "c2", "h", {}),
-            ("turbocompressor_design", "eta_s", 0.8, "c2", "h", {}),
-            ("pump_design", "eta_s", 0.8, "c2", "h", {}),
-            ("turbine_design", "eta_s", 0.85, "c1", "T", {}),
+            ("compressor_design", "eta_s", 0.7, "c2", "h", {}),
+            ("turbocompressor_design", "eta_s", 0.7, "c2", "h", {}),
+            ("pump_design", "eta_s", 0.7, "c2", "h", {}),
+            ("turbine_design", "eta_s", 0.75, "c1", "T", {}),
             (
-                "steamturbine_design", "eta_s", 0.9, "c2", "h",
+                "steamturbine_design", "eta_s", 0.8, "c2", "h",
                 {"eta_s_dry": None, "alpha": None}
             ),
         ],

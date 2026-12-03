@@ -12,6 +12,7 @@ import base64
 import functools
 import importlib.metadata
 import io
+import json
 import os
 
 import tespy
@@ -22,9 +23,16 @@ from tespy.plotting.style import get_style
 LOGO_WIDTH_PT = 60.0
 #: Font size of legend entries relative to the font size of the style.
 LEGEND_FONT = 0.9
+#: Variants of the TESPy logo, for light and for dark surfaces.
+LOGO_VARIANTS = ("light", "dark")
+#: The last shapes of the logo are its mark, the ring with the symbol.
+MARK_SHAPES = 5
+#: x and y limits that leave the same margin on all sides of the logo, with
+#: and without its lettering.
+LOGO_LIMITS = {True: ((-5, 902), (4, 285)), False: ((-5, 295), (4, 285))}
 
 
-def _logo_path(variant="light", fmt="png"):
+def _logo_path(variant="light", fmt="svg"):
     """Path of a logo file shipped with TESPy.
 
     Parameters
@@ -33,13 +41,14 @@ def _logo_path(variant="light", fmt="png"):
         :code:`"light"` for light and :code:`"dark"` for dark surfaces.
 
     fmt : str
-        :code:`"png"` or :code:`"svg"`.
+        :code:`"svg"`, or :code:`"json"` for the outlines of its shapes,
+        which matplotlib draws as vectors.
     """
-    if variant not in ("light", "dark"):
+    if variant not in LOGO_VARIANTS:
         msg = f"The logo variant is 'light' or 'dark', not {variant}."
         raise ValueError(msg)
-    if fmt not in ("png", "svg"):
-        msg = f"The logo format is 'png' or 'svg', not {fmt}."
+    if fmt not in ("svg", "json"):
+        msg = f"The logo format is 'svg' or 'json', not {fmt}."
         raise ValueError(msg)
     return os.path.join(tespy.__datapath__, "logos", f"logo_tespy_{variant}.{fmt}")
 
@@ -53,8 +62,8 @@ LOGO_MEDIA_TYPES = {
 
 def _logo_file(logo):
     """File of a logo: the SVG of a TESPy variant or the given file."""
-    if logo in ("light", "dark"):
-        return _logo_path(logo, "svg")
+    if logo in LOGO_VARIANTS:
+        return _logo_path(logo)
     path = os.fspath(logo)
     if os.path.splitext(path)[1].lower() not in LOGO_MEDIA_TYPES:
         msg = (
@@ -83,14 +92,12 @@ def _logo_data_uri(logo="light"):
 
 @functools.lru_cache(maxsize=8)
 def _logo_image(logo="light"):
-    """The logo as image array for matplotlib.
+    """A logo file as image array for matplotlib.
 
     An SVG logo is rasterized with the optional package :code:`cairosvg`.
     """
     from matplotlib.image import imread
 
-    if logo in ("light", "dark"):
-        return imread(_logo_path(logo, "png"))
     path = _logo_file(logo)
     if not path.lower().endswith(".svg"):
         return imread(path)
@@ -138,25 +145,34 @@ def _info_lines(lines=None):
 
 @functools.lru_cache(maxsize=2)
 def _logo_shapes(variant):
-    """Outlines of a TESPy logo variant, generated from its SVG by
-    :code:`docs/scripts/generate_logo_paths.py`."""
-    import json
-
-    path = os.path.join(tespy.__datapath__, "logos", f"logo_tespy_{variant}.json")
-    with open(path, encoding="utf-8") as f:
+    """Outlines of the shapes of a TESPy logo variant, y pointing up."""
+    with open(_logo_path(variant, "json"), encoding="utf-8") as f:
         return json.load(f)
 
 
-def _logo_artist(logo="light"):
+def _logo_patches(shapes, transform, scale):
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path
+
+    return [
+        PathPatch(
+            Path(shape["vertices"], shape["codes"]),
+            facecolor=shape["fill"] or "none", edgecolor=shape["stroke"] or "none",
+            linewidth=shape["stroke_width"] * scale, joinstyle=shape["joinstyle"],
+            capstyle=shape["capstyle"], transform=transform
+        )
+        for shape in shapes
+    ]
+
+
+def _logo_artist(logo):
     """The logo as offset box for matplotlib: the TESPy logos as vector
     paths, other logos as image. Its gid is :code:`"logo"`."""
     from matplotlib.offsetbox import DrawingArea
     from matplotlib.offsetbox import OffsetImage
-    from matplotlib.patches import PathPatch
-    from matplotlib.path import Path
     from matplotlib.transforms import Affine2D
 
-    if logo not in ("light", "dark"):
+    if logo not in LOGO_VARIANTS:
         image = _logo_image(logo)
         # the offset image scales with the resolution of the figure itself
         artist = OffsetImage(image, zoom=LOGO_WIDTH_PT / image.shape[1], interpolation="hanning")
@@ -168,16 +184,61 @@ def _logo_artist(logo="light"):
     scale = LOGO_WIDTH_PT / data["width"]
     area = DrawingArea(LOGO_WIDTH_PT, data["height"] * scale)
     transform = Affine2D().scale(scale) + area.get_transform()
-    for shape in data["shapes"]:
-        patch = PathPatch(
-            Path(shape["vertices"], shape["codes"]),
-            facecolor=shape["fill"] or "none", edgecolor=shape["stroke"] or "none",
-            linewidth=shape["stroke_width"] * scale, joinstyle=shape["joinstyle"],
-            capstyle=shape["capstyle"], transform=transform
-        )
+    for patch in _logo_patches(data["shapes"], transform, scale):
         area.add_artist(patch)
     area.set_gid("logo")
     return area
+
+
+def plot_tespy_logo(variant="light", text=True, width=4.0):
+    """Draw the TESPy logo as a matplotlib figure of its own.
+
+    Parameters
+    ----------
+    variant : str
+        :code:`"light"` for light and :code:`"dark"` for dark surfaces.
+
+    text : bool
+        Draw the lettering next to the mark.
+
+    width : float
+        Width of the figure in inches, its height follows from the logo.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+    """
+    from matplotlib import pyplot as plt
+
+    shapes = _logo_shapes(variant)["shapes"]
+    shapes = shapes if text else shapes[-MARK_SHAPES:]
+    x, y = LOGO_LIMITS[bool(text)]
+    size = x[1] - x[0], y[1] - y[0]
+    figure = plt.figure(figsize=(width, width * size[1] / size[0]), facecolor="none")
+    ax = figure.add_axes((0, 0, 1, 1), xlim=x, ylim=y, aspect="equal")
+    ax.axis("off")
+    for patch in _logo_patches(shapes, ax.transData, 72 * width / size[0]):
+        ax.add_patch(patch)
+    return ax
+
+
+def _plot_area(figure):
+    """Width and height of the plot area of a Plotly figure in pixels."""
+    layout, margin = figure.layout, figure.layout.margin
+    return layout.width - margin.l - margin.r, layout.height - margin.t - margin.b
+
+
+def _box_uri(width, height, fill, opacity=1, content=""):
+    """A filled box as SVG data URI. Plotly draws shapes above images, so
+    the box below a logo is an image as well."""
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' "
+        "xmlns:xlink='http://www.w3.org/1999/xlink' "
+        f"viewBox='0 0 {width:.1f} {height:.1f}' preserveAspectRatio='none'>"
+        f"<rect width='100%' height='100%' fill='{fill}' fill-opacity='{opacity}'/>"
+        f"{content}</svg>"
+    )
+    return f"data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}"
 
 
 @functools.cache

@@ -1,5 +1,7 @@
 """Plotly figures have a fixed design size and place legend, logo and
 information where matplotlib places them."""
+import sys
+
 import matplotlib
 import pytest
 
@@ -8,6 +10,7 @@ matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.offsetbox import AnchoredOffsetbox  # noqa: E402
 
+from tespy.plotting import get_style  # noqa: E402
 from tespy.plotting import plot_property_diagram  # noqa: E402
 from tespy.plotting import plot_property_diagram_plotly  # noqa: E402
 from tespy.plotting import settings  # noqa: E402
@@ -173,3 +176,32 @@ def test_matrix_starts_below_the_title():
     plot_width = figure.layout.width - margin.l - margin.r
     plot_height = figure.layout.height - margin.t - margin.b
     assert plot_height == pytest.approx(plot_width)
+
+
+def test_plotly_diagram_with_svg_logo_needs_no_rasterizer(heat_pump, tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "cairosvg", None)
+    path = tmp_path / "company.svg"
+    path.write_text(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 100'>"
+        "<rect width='300' height='100'/></svg>"
+    )
+    style = get_style("tespy").derive("company", logo=path)
+    figure = plot_property_diagram_plotly(heat_pump, "1", style=style)
+    assert len(figure.layout.images) == 2
+
+
+def test_label_on_a_heat_map_counts_in_its_corner():
+    description = PlotDescription(
+        kind="operating_map", x_axis=Axis("x"), y_axis=Axis("y"), z_axis=Axis("z"),
+        series=[Series("z", x=[0, 1, 2], y=[0, 1], z=[[1, 2, 3], [2, 3, 4]], kind="heatmap")],
+        annotations=[Annotation("text", x=[1.9], y=[0.05], text="design point")],
+    )
+    assert _matplotlib_corner(draw_matplotlib(description)) != "lower right"
+    assert _plotly_corner(draw_plotly(description)) != "lower right"
+
+
+def test_panels_keep_a_width_in_narrow_grids():
+    figure = _draw_plotly_grid([_sweep()] * 3, columns=3, width=350)
+    domains = [figure.layout[f"xaxis{n or ''}"].domain for n in ("", 2, 3)]
+    assert all(high - low > 0.1 for low, high in domains)
+    assert all(a[1] < b[0] for a, b in zip(domains, domains[1:]))

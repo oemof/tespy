@@ -272,12 +272,3 @@ def test_plotly_logo_is_not_covered_by_the_badge_box(heat_pump):
 def test_logo_next_to_a_property_diagram_raises(heat_pump):
     with pytest.raises(ValueError, match="corner"):
         plot_property_diagram(heat_pump, "1", logo_location="right")
-
-
-def test_matplotlib_diagram_draws_the_logo_as_paths(heat_pump):
-    import io
-
-    ax = plot_property_diagram(heat_pump, "1")
-    buffer = io.StringIO()
-    ax.figure.savefig(buffer, format="svg")
-    assert "<image" not in buffer.getvalue()

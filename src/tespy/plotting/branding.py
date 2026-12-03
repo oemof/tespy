@@ -134,6 +134,23 @@ def _info_lines(lines=None):
     return [f"TESPy {importlib.metadata.version('tespy')}"] + list(lines or [])
 
 
+@functools.cache
+def _unsampled_bbox_image():
+    """Image class that vector output (SVG, PDF) embeds with all its pixels.
+
+    matplotlib resamples the image of an offset box to the dpi of the output,
+    which makes the logo blurry in a scaled SVG. Raster output never asks
+    the question and is resampled as before.
+    """
+    from matplotlib.image import BboxImage
+
+    class UnsampledBboxImage(BboxImage):
+        def _check_unsampled_image(self):
+            return True
+
+    return UnsampledBboxImage
+
+
 def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
              background=False):
     """Add the block of legend, logo and information to matplotlib axes.
@@ -205,7 +222,10 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         zoom = LOGO_WIDTH_PT / image.shape[1]
         if children:
             children.append(DrawingArea(1, 3))
-        children.append(OffsetImage(image, zoom=zoom, interpolation="hanning"))
+        offset_image = OffsetImage(image, zoom=zoom, interpolation="hanning")
+        # the subclass adds no state, swapping the class keeps the image
+        offset_image.image.__class__ = _unsampled_bbox_image()
+        children.append(offset_image)
         children.append(TextArea("\n".join(_info_lines(lines)), textprops={
             "color": style.ink_secondary, "fontsize": style.font_size * 0.65
         }))

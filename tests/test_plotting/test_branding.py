@@ -73,3 +73,20 @@ def test_svg_logo_scales_with_its_aspect_ratio(variant):
     _, _, width, height = (float(v) for v in viewbox.split())
     png = plt.imread(_logo_path(variant, "png"))
     assert width / height == pytest.approx(png.shape[1] / png.shape[0], rel=0.01)
+
+
+def test_vector_output_embeds_the_logo_with_all_pixels():
+    import base64
+    import io
+    import re
+
+    from matplotlib.image import imread
+
+    fig, ax = plt.subplots()
+    add_logo(ax)
+    buffer = io.StringIO()
+    fig.savefig(buffer, format="svg", dpi=100)
+    plt.close(fig)
+    encoded = re.search(r'xlink:href="data:image/png;base64,\s*([A-Za-z0-9+/=\s]+)"', buffer.getvalue())
+    embedded = imread(io.BytesIO(base64.b64decode(re.sub(r"\s", "", encoded.group(1)))))
+    assert embedded.shape[1] == imread(_logo_path("light", "png")).shape[1]

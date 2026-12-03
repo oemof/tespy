@@ -198,3 +198,16 @@ ul.roadmap-timeline > li::before {
 .roadmap-additions p.rubric {
     color: var(--color-foreground-secondary);
 }
+
+/* Notebook figures fill the text column: matplotlib figures are SVG, Plotly
+   figures are scaled by custom.js */
+
+.cell_output img[src$=".svg"] {
+    width: 100%;
+    height: auto;
+}
+
+.plotly-scaled {
+    width: 100%;
+    overflow: hidden;
+}

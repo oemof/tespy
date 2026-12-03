@@ -1,8 +1,8 @@
 """Regenerate the figures of the documentation in the TESPy styles.
 
-Every figure is written twice to :code:`docs/_static/images`: with the light
-style as :code:`<name>.svg` and with the dark style as
-:code:`<name>_darkmode.svg`. Run it from the repository root with the sources
+Every figure is written twice to :code:`docs/_static/images`, or to the path
+inside :code:`docs` a job gives: with the light style as :code:`<name>.svg`
+and with the dark style as :code:`<name>_darkmode.svg`. Run it from the repository root with the sources
 of the checkout:
 
 .. code-block:: bash
@@ -94,7 +94,9 @@ def render(name, verbose=False):
         ):
             figures = func(style) if prepare is None else func(data, style)
             for target, figure in figures.items():
-                path = IMAGES / f"{target}{suffix}.svg"
+                # a job gives a name in the image folder or a path in docs
+                folder = DOCS if isinstance(target, Path) else IMAGES
+                path = folder / f"{target}{suffix}.svg"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if isinstance(figure, (str, Path)):
                     shutil.copyfile(figure, path)
@@ -128,7 +130,7 @@ def main(argv=None):
     for name in args.jobs or sorted(JOBS):
         start = time.perf_counter()
         written = render(name, args.verbose)
-        files = ", ".join(str(path.relative_to(IMAGES)) for path in written)
+        files = ", ".join(str(path.relative_to(DOCS)) for path in written)
         print(f"{name} ({time.perf_counter() - start:.0f} s): {files}")
 
 

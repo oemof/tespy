@@ -3,7 +3,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from conftest import build_heat_pump
-from matplotlib.offsetbox import OffsetImage
 
 from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
@@ -121,12 +120,12 @@ def test_matplotlib_diagram(heat_pump):
     ax = plot_property_diagram(heat_pump, "1")
     assert "kJ/kg" in ax.get_xlabel()
     assert ax.get_yscale() == "log"
-    assert len(ax.findobj(OffsetImage)) == 1
+    assert len(ax.findobj(lambda a: a.get_gid() == "logo")) == 1
 
 
 def test_diagram_without_logo(heat_pump):
     ax = plot_property_diagram(heat_pump, "1", logo=False)
-    assert len(ax.findobj(OffsetImage)) == 0
+    assert len(ax.findobj(lambda a: a.get_gid() == "logo")) == 0
     figure = plot_property_diagram_plotly(heat_pump, "1", logo=False)
     assert len(figure.layout.images) == 0
 
@@ -273,3 +272,12 @@ def test_plotly_logo_is_not_covered_by_the_badge_box(heat_pump):
 def test_logo_next_to_a_property_diagram_raises(heat_pump):
     with pytest.raises(ValueError, match="corner"):
         plot_property_diagram(heat_pump, "1", logo_location="right")
+
+
+def test_matplotlib_diagram_draws_the_logo_as_paths(heat_pump):
+    import io
+
+    ax = plot_property_diagram(heat_pump, "1")
+    buffer = io.StringIO()
+    ax.figure.savefig(buffer, format="svg")
+    assert "<image" not in buffer.getvalue()

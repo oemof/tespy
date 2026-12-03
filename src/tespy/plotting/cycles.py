@@ -19,6 +19,7 @@ import warnings
 
 from tespy.plotting.branding import LOGO_WIDTH_PT
 from tespy.plotting.branding import _info_lines
+from tespy.plotting.branding import _logo_artist
 from tespy.plotting.branding import _logo_aspect
 from tespy.plotting.branding import _logo_data_uri
 from tespy.plotting.branding import _logo_image
@@ -489,7 +490,28 @@ def _draw_diagram_matplotlib(description, ax, style, logo, location, diagram_hoo
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
         diagram.draw(MatplotlibRenderer(ax=ax))
+    if logo and style.logo in ("light", "dark"):
+        _vector_logo_into_badge(ax, style)
     return diagram
+
+
+def _vector_logo_into_badge(ax, style):
+    """Put the vector logo in place of the image CoolPlot draws in its badge.
+
+    CoolPlot draws the logo as image, which a browser shows pixelated in
+    SVG output.
+    """
+    from matplotlib.offsetbox import AnchoredOffsetbox
+    from matplotlib.offsetbox import OffsetImage
+
+    for box in ax.findobj(AnchoredOffsetbox):
+        children = box.get_child().get_children()
+        for index, child in enumerate(children):
+            if isinstance(child, OffsetImage):
+                logo = _logo_artist(style.logo)
+                logo.set_figure(box.figure)
+                logo.axes = ax
+                children[index] = logo
 
 
 def _matplotlib_corner(description, style, diagram_hook):

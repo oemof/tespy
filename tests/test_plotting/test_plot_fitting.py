@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-from matplotlib.offsetbox import OffsetImage
 
 from tespy.plotting import fitting_report_data
 from tespy.plotting import plot_fitting_report
@@ -113,7 +112,7 @@ def test_matplotlib_report(oil):
     axes = plot_fitting_report(oil)
     assert len(axes) == 4
     figure = axes[0].figure
-    assert len(figure.findobj(OffsetImage)) == 1
+    assert len(figure.findobj(lambda a: a.get_gid() == "logo")) == 1
     assert axes[2].get_yscale() == "log"
     assert all(ax.get_title(loc="left") for ax in axes)
     # every panel has its deviation on a twin axis on the right

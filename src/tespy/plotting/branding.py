@@ -136,6 +136,50 @@ def _info_lines(lines=None):
     return [f"TESPy {importlib.metadata.version('tespy')}"] + list(lines or [])
 
 
+@functools.lru_cache(maxsize=2)
+def _logo_shapes(variant):
+    """Outlines of a TESPy logo variant, generated from its SVG by
+    :code:`docs/scripts/generate_logo_paths.py`."""
+    import json
+
+    path = os.path.join(tespy.__datapath__, "logos", f"logo_tespy_{variant}.json")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _logo_artist(logo="light"):
+    """The logo as offset box for matplotlib: the TESPy logos as vector
+    paths, other logos as image. Its gid is :code:`"logo"`."""
+    from matplotlib.offsetbox import DrawingArea
+    from matplotlib.offsetbox import OffsetImage
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path
+    from matplotlib.transforms import Affine2D
+
+    if logo not in ("light", "dark"):
+        image = _logo_image(logo)
+        # the offset image scales with the resolution of the figure itself
+        artist = OffsetImage(image, zoom=LOGO_WIDTH_PT / image.shape[1], interpolation="hanning")
+        # the subclass adds no state, swapping the class keeps the image
+        artist.image.__class__ = _unsampled_bbox_image()
+        artist.set_gid("logo")
+        return artist
+    data = _logo_shapes(logo)
+    scale = LOGO_WIDTH_PT / data["width"]
+    area = DrawingArea(LOGO_WIDTH_PT, data["height"] * scale)
+    transform = Affine2D().scale(scale) + area.get_transform()
+    for shape in data["shapes"]:
+        patch = PathPatch(
+            Path(shape["vertices"], shape["codes"]),
+            facecolor=shape["fill"] or "none", edgecolor=shape["stroke"] or "none",
+            linewidth=shape["stroke_width"] * scale, joinstyle=shape["joinstyle"],
+            capstyle=shape["capstyle"], transform=transform
+        )
+        area.add_artist(patch)
+    area.set_gid("logo")
+    return area
+
+
 @functools.cache
 def _unsampled_bbox_image():
     """Image class that vector output (SVG, PDF) embeds with all its pixels.
@@ -198,7 +242,6 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
     from matplotlib.offsetbox import AnchoredOffsetbox
     from matplotlib.offsetbox import DrawingArea
     from matplotlib.offsetbox import HPacker
-    from matplotlib.offsetbox import OffsetImage
     from matplotlib.offsetbox import TextArea
     from matplotlib.offsetbox import VPacker
     from matplotlib.patches import Rectangle
@@ -219,15 +262,9 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         })
         children.append(HPacker(children=[area, text], align="center", pad=0, sep=5))
     if logo:
-        image = _logo_image(style.logo)
-        # the offset image scales with the resolution of the figure itself
-        zoom = LOGO_WIDTH_PT / image.shape[1]
         if children:
             children.append(DrawingArea(1, 3))
-        offset_image = OffsetImage(image, zoom=zoom, interpolation="hanning")
-        # the subclass adds no state, swapping the class keeps the image
-        offset_image.image.__class__ = _unsampled_bbox_image()
-        children.append(offset_image)
+        children.append(_logo_artist(style.logo))
         children.append(TextArea("\n".join(_info_lines(lines)), textprops={
             "color": style.ink_secondary, "fontsize": style.font_size * 0.65
         }))

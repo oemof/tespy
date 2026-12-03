@@ -7,12 +7,15 @@ import pytest
 matplotlib.use("Agg")
 
 from matplotlib import pyplot as plt  # noqa: E402
-from matplotlib.offsetbox import OffsetImage  # noqa: E402
 from matplotlib.text import Text  # noqa: E402
 
 from tespy.plotting.branding import _info_lines  # noqa: E402
 from tespy.plotting.branding import _logo_path  # noqa: E402
 from tespy.plotting.branding import add_logo  # noqa: E402
+
+
+def _logos(artist):
+    return artist.findobj(lambda a: a.get_gid() == "logo")
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +55,7 @@ def test_info_lines_accept_single_string():
 def test_add_logo_to_matplotlib_axes():
     _, ax = plt.subplots()
     add_logo(ax, lines=["heat pump"])
-    assert len(ax.findobj(OffsetImage)) == 1
+    assert len(_logos(ax)) == 1
     texts = [t.get_text() for t in ax.findobj(Text)]
     assert "heat pump" in "\n".join(texts)
 
@@ -75,18 +78,35 @@ def test_svg_logo_scales_with_its_aspect_ratio(variant):
     assert width / height == pytest.approx(png.shape[1] / png.shape[0], rel=0.01)
 
 
-def test_vector_output_embeds_the_logo_with_all_pixels():
+def _svg(style=None):
+    import io
+
+    fig, ax = plt.subplots()
+    add_logo(ax, style)
+    buffer = io.StringIO()
+    fig.savefig(buffer, format="svg", dpi=100)
+    plt.close(fig)
+    return buffer.getvalue()
+
+
+def test_vector_output_draws_the_logo_as_paths():
+    svg = _svg()
+    assert "<image" not in svg
+    # the ring of the logo
+    assert "stroke: #1f567d" in svg
+
+
+def test_vector_output_embeds_a_raster_logo_with_all_pixels():
     import base64
     import io
     import re
 
     from matplotlib.image import imread
 
-    fig, ax = plt.subplots()
-    add_logo(ax)
-    buffer = io.StringIO()
-    fig.savefig(buffer, format="svg", dpi=100)
-    plt.close(fig)
-    encoded = re.search(r'xlink:href="data:image/png;base64,\s*([A-Za-z0-9+/=\s]+)"', buffer.getvalue())
+    from tespy.plotting.style import get_style
+
+    png = _logo_path("light", "png")
+    svg = _svg(get_style("tespy").derive("raster logo", logo=png))
+    encoded = re.search(r'xlink:href="data:image/png;base64,\s*([A-Za-z0-9+/=\s]+)"', svg)
     embedded = imread(io.BytesIO(base64.b64decode(re.sub(r"\s", "", encoded.group(1)))))
-    assert embedded.shape[1] == imread(_logo_path("light", "png")).shape[1]
+    assert embedded.shape[1] == imread(png).shape[1]

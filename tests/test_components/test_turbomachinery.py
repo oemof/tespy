@@ -536,7 +536,18 @@ class TestTurbomachinery:
         setup.c1.set_attr(m=setup.c1.m.val * 0.8)
         setup.nw.solve("offdesign", design_path=setup.design_state)
         setup.nw.assert_convergence()
-        assert setup.instance.pr.val == approx(0.128, abs=1e-3)
+        c1, c2 = setup.c1, setup.c2
+        pr_design = setup.instance.pr.design
+        m_cone = (
+            c1.m.design * c1.p.val_SI / c1.p.design
+            * (
+                c1.p.design * c1.vol.design / (c1.p.val_SI * c1.vol.val_SI)
+            ) ** 0.5
+            * (
+                (1 - (c2.p.val_SI / c1.p.val_SI) ** 2) / (1 - pr_design ** 2)
+            ) ** 0.5
+        )
+        assert c1.m.val_SI == approx(m_cone)
 
     def test_turbine_offdesign_eta_s_char_volumetric_flow(
         self,

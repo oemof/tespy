@@ -31,8 +31,8 @@ from tespy.connections import Connection
 from tespy.networks import Network
 from tespy.tools.characteristics import CharLine
 from tespy.tools.characteristics import CharMap
-from tespy.tools.characteristics import load_default_char as ldc
 from tespy.tools.fluid_properties import isentropic
+from tespy.tools.global_vars import GRAVITY
 
 
 def calc_eta_compression(c1: Connection, c2: Connection) -> float:
@@ -76,7 +76,7 @@ def calc_eta_pump(c1: Connection, c2: Connection) -> float:
 
 
 def calc_head(c1: Connection, c2: Connection) -> float:
-    return (c2.p.val_SI - c1.p.val_SI) * c1.v.val_SI / c1.m.val_SI / 9.80665
+    return (c2.p.val_SI - c1.p.val_SI) * c1.v.val_SI / c1.m.val_SI / GRAVITY
 
 
 @fixture

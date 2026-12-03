@@ -3,7 +3,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from conftest import build_heat_pump
-from matplotlib.offsetbox import OffsetImage
 
 from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
@@ -121,12 +120,12 @@ def test_matplotlib_diagram(heat_pump):
     ax = plot_property_diagram(heat_pump, "1")
     assert "kJ/kg" in ax.get_xlabel()
     assert ax.get_yscale() == "log"
-    assert len(ax.findobj(OffsetImage)) == 1
+    assert len(ax.findobj(lambda a: a.get_gid() == "logo")) == 1
 
 
 def test_diagram_without_logo(heat_pump):
     ax = plot_property_diagram(heat_pump, "1", logo=False)
-    assert len(ax.findobj(OffsetImage)) == 0
+    assert len(ax.findobj(lambda a: a.get_gid() == "logo")) == 0
     figure = plot_property_diagram_plotly(heat_pump, "1", logo=False)
     assert len(figure.layout.images) == 0
 

@@ -8,10 +8,13 @@ available from its original location tespy/plotting/render.py
 
 SPDX-License-Identifier: MIT
 """
+from tespy.plotting.branding import LEGEND_FONT
 from tespy.plotting.branding import LOGO_WIDTH_PT
+from tespy.plotting.branding import _box_uri
 from tespy.plotting.branding import _info_lines
 from tespy.plotting.branding import _logo_aspect
 from tespy.plotting.branding import _logo_data_uri
+from tespy.plotting.branding import _plot_area
 from tespy.plotting.branding import add_logo
 from tespy.plotting.settings import CORNERS
 from tespy.plotting.settings import _require
@@ -31,6 +34,16 @@ CELL_RADIUS = 0.17
 BOX_RADIUS = 0.25
 #: Tick labels of matrix plots are left out beyond this number.
 MAX_TICK_LABELS = 60
+#: Font size of the tick labels of matrix plots in Plotly in pixels.
+TICK_FONT_PX = 9
+#: Estimated width of a character relative to the font size, Plotly reports
+#: no sizes of text before it draws.
+CHAR_WIDTH = 0.6
+#: Space between the columns of panels in pixels, without and with
+#: secondary axes.
+GRID_GAP_PX = {False: 90, True: 180}
+#: A label of an annotation weighs as this share of the data in its corner.
+LABEL_LOAD = 0.1
 
 
 def _series_color(series, style):
@@ -115,13 +128,17 @@ def _corner_loads(description):
     total = sum(len(group) for group, _ in groups)
     for group, y_axis in groups:
         for fx, fy in zip(*_fractions(group, description.x_axis, y_axis)):
-            if math.isnan(fx) or math.isnan(fy):
-                continue
-            vertical = "upper" if fy > 0.7 else "lower" if fy < 0.3 else None
-            horizontal = "right" if fx > 0.6 else "left" if fx < 0.4 else None
-            if vertical and horizontal:
-                loads[f"{vertical} {horizontal}"] += 1 / max(total, 1)
+            corner = _corner(fx, fy)
+            if corner:
+                loads[corner] += 1 / max(total, 1)
     return loads
+
+
+def _corner(fx, fy):
+    """Corner a point at fractions of the axes lies in, None for none."""
+    vertical = "upper" if fy > 0.7 else "lower" if fy < 0.3 else None
+    horizontal = "right" if fx > 0.6 else "left" if fx < 0.4 else None
+    return f"{vertical} {horizontal}" if vertical and horizontal else None
 
 
 def _fractions(points, x_axis, y_axis):
@@ -159,7 +176,39 @@ def _choose_corner(description, location):
     if any(series.kind == "cells" for series in description.series):
         return "right"
     loads = _corner_loads(description)
+    for corner in _label_corners(description):
+        loads[corner] += LABEL_LOAD
     return min(reversed(CORNERS), key=loads.get)
+
+
+def _label_corners(description):
+    """Corners the labels of the annotations lie in."""
+    from itertools import zip_longest
+
+    labels = [
+        a for a in description.annotations
+        if a.text and a.kind in ("segment", "vline", "text")
+    ]
+    if not labels:
+        return []
+    points = [
+        ((a.x[0] + a.x[1]) / 2, (a.y[0] + a.y[1]) / 2) if a.kind == "segment"
+        else (a.x[0], None if a.kind == "vline" else a.y[0])
+        for a in labels
+    ]
+    # without a range of its own, an axis spans the data. x and y of a heat
+    # map differ in length
+    data = [
+        (x, None if series.secondary else y) for series in description.series
+        for x, y in zip_longest(series.x, series.y)
+    ]
+    fx, fy = _fractions(points + data, description.x_axis, description.y_axis)
+    # the label of a vertical line is at the top of the plot
+    corners = [
+        _corner(f, 1.0 if label.kind == "vline" else g)
+        for label, f, g in zip(labels, fx, fy)
+    ]
+    return [corner for corner in corners if corner]
 
 
 def _legend_labels(description):
@@ -466,9 +515,20 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         # restore it would only duplicate autoscale
         figure.update_layout(
             xaxis=frameless,
-            yaxis={**frameless, "scaleanchor": "x", "scaleratio": 1},
+            yaxis={
+                **frameless, "scaleanchor": "x", "scaleratio": 1,
+                "constraintoward": "top"
+            },
             modebar={"remove": ["resetScale2d"]}
         )
+        # Plotly widens the margins for the tick labels only when it draws,
+        # after the height followed from the width of the plot area: they
+        # are estimated here, so that the matrix fills the plot area
+        margin = figure.layout.margin
+        figure.update_layout(margin={
+            "l": max(margin.l, _tick_label_room(description.y_axis, style)),
+            "b": max(margin.b, _tick_label_room(description.x_axis, style)),
+        })
         for series in cells:
             for color, path in _cell_paths(series, style):
                 figure.add_shape(
@@ -483,25 +543,39 @@ def draw_plotly(description, style=None, logo=None, logo_location=None,
         showlegend=sum(label is not None for label in labels) > 1,
         meta={"tespy": description.to_dict()}
     )
-    if logo and location in ("auto", "right"):
+    corner = _choose_corner(description, location)
+    entries = [label for label in labels if label is not None]
+    # a single entry has no legend
+    entries = entries if len(entries) > 1 else []
+    lines = _info_lines(description.info) if logo else []
+    if corner != "right":
+        _add_plotly_block(
+            figure, style, corner, lines, entries, logo,
+            background=any(s.z is not None for s in description.series)
+        )
+    elif logo:
         _add_plotly_logo_beside_legend(
-            figure, style, _info_lines(description.info),
-            [label for label in labels if label is not None],
+            figure, style, lines, entries,
             colorbar=any(s.kind in ("heatmap", "contour") for s in description.series)
             or description.y2_axis is not None,
             square=cells[0] if cells else None
         )
-    elif logo:
-        _add_plotly_logo(figure, style, location, _info_lines(description.info))
     if cells:
         # square cells: the height follows from the width of the plot area
         margin = figure.layout.margin
-        plot_width = figure.layout.width - margin.l - margin.r
         rows, columns = len(cells[0].y), len(cells[0].x)
         figure.update_layout(
-            height=plot_width * rows / columns + margin.t + margin.b
+            height=_plot_area(figure)[0] * rows / columns + margin.t + margin.b
         )
     return figure
+
+
+def _tick_label_room(axis, style):
+    """Estimated pixels the tick labels and the title of an axis of a
+    matrix take beside the plot area."""
+    labels = axis.tick_labels if len(axis.tick_labels or ()) <= MAX_TICK_LABELS else []
+    longest = max((len(label) for label in labels), default=0)
+    return longest * TICK_FONT_PX * CHAR_WIDTH + style.font_size * PX_PER_PT * 1.5 + 12
 
 
 def _cell_paths(series, style):
@@ -687,7 +761,9 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
         Corner of the logo, the default places it beside the legend.
 
     width, height : int, optional
-        Size of the figure in pixels.
+        Size of the figure in pixels, by default one and a half times the
+        width of :py:data:`tespy.plotting.style.PLOTLY_SIZE` and 360 pixels
+        per row.
 
     Returns
     -------
@@ -705,11 +781,10 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
     figure = subplots.make_subplots(
         rows=rows, cols=columns,
         subplot_titles=[d.title for d in descriptions],
-        horizontal_spacing=0.16 if secondary else 0.1,
         vertical_spacing=0.12 if rows > 1 else 0.2,
         specs=[[{"secondary_y": secondary}] * columns for _ in range(rows)],
     )
-    layout = style.plotly_layout(width, height or 360 * rows)
+    layout = style.plotly_layout(width or PLOTLY_SIZE[0] * 3 // 2, height or 360 * rows)
     for key in ("xaxis", "yaxis"):
         axis = layout.pop(key)
         figure.update_xaxes(axis) if key == "xaxis" else figure.update_yaxes(axis)
@@ -751,8 +826,24 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
             colorbar=secondary
         )
     elif logo:
-        _add_plotly_logo(figure, style, location, _info_lines(descriptions[-1].info))
+        _add_plotly_block(figure, style, location, _info_lines(descriptions[-1].info))
+    _space_columns(figure, columns, GRID_GAP_PX[secondary])
     return figure
+
+
+def _space_columns(figure, columns, gap_px):
+    """Columns of panels a fixed number of pixels apart, which the axes
+    titles and tick labels between them need. The titles of the panels move
+    with their columns."""
+    gap = min(gap_px / _plot_area(figure)[0], 0.5 / max(columns - 1, 1))
+    width = (1 - (columns - 1) * gap) / columns
+    for column in range(columns):
+        old = figure.get_subplot(1, column + 1).xaxis.domain
+        new = (column * (width + gap), column * (width + gap) + width)
+        figure.update_xaxes(domain=new, col=column + 1)
+        for title in figure.layout.annotations:
+            if title.xref == "paper" and abs(title.x - (old[0] + old[1]) / 2) < 1e-6:
+                title.x = (new[0] + new[1]) / 2
 
 
 def _set_axes_plotly(figure, description):
@@ -787,7 +878,7 @@ def _axis_settings(axis):
             "tickvals": list(range(len(axis.tick_labels))),
             "ticktext": list(axis.tick_labels),
             "showticklabels": len(axis.tick_labels) <= MAX_TICK_LABELS,
-            "tickfont": {"size": 9},
+            "tickfont": {"size": TICK_FONT_PX},
         }
     return settings
 
@@ -869,24 +960,10 @@ def _add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False
         Matrix with square cells in the figure. Its axes can be smaller
         than the plot area, the block is then placed next to the axes.
     """
-    font_px = style.font_size * PX_PER_PT
-    info_px = font_px * 0.75
-    logo_px = LOGO_WIDTH_PT * PX_PER_PT
-    shown = entries if len(entries) > 1 else []
-    # widths of text are estimated, Plotly reports none before drawing
-    block_px = max(
-        [logo_px]
-        + [len(line) * info_px * 0.55 for line in lines]
-        + [len(label) * font_px * 0.6 + 45 for label in shown]
-    )
+    block_px, heights, info_px, legend_px = _block_sizes(style, lines, entries)
     offset_px = 110 if colorbar else 12
-    margin = figure.layout.margin
-    figure.update_layout(margin={"r": max(margin.r or 0, offset_px + block_px + 12)})
-    width = figure.layout.width or PLOTLY_SIZE[0]
-    height = figure.layout.height or PLOTLY_SIZE[1]
-    plot_width = width - (margin.l or 0) - figure.layout.margin.r
-    plot_height = height - (margin.t or 0) - (margin.b or 0)
-
+    figure.update_layout(margin={"r": max(figure.layout.margin.r, offset_px + block_px + 12)})
+    plot_width, plot_height = _plot_area(figure)
     if square is not None:
         # the matrix takes the width of the plot area, its height follows
         plot_height = plot_width * len(square.y) / len(square.x)
@@ -895,13 +972,12 @@ def _add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False
     # the height of the logo and its lines is known, the height of the
     # legend is not: the legend follows below them
     x = 1 + offset_px / plot_width
-    size_y = logo_px / _logo_aspect(style.logo) / plot_height
+    size_y = heights["logo"] / plot_height
     gap = 4 / plot_height
-    lines_height = len(lines) * info_px * 1.3 / plot_height
     figure.add_layout_image(
         source=_logo_data_uri(style.logo), xref=xref, yref=yref, x=x,
-        y=1, sizex=logo_px / plot_width, sizey=size_y, sizing="contain",
-        xanchor="left", yanchor="top", layer="above"
+        y=1, sizex=LOGO_WIDTH_PT * PX_PER_PT / plot_width, sizey=size_y,
+        sizing="contain", xanchor="left", yanchor="top", layer="above"
     )
     figure.add_annotation(
         x=x, y=1 - size_y - gap, xref=xref, yref=yref,
@@ -910,14 +986,41 @@ def _add_plotly_logo_beside_legend(figure, style, lines, entries, colorbar=False
         font={"color": style.ink_secondary, "size": info_px}
     )
     figure.update_layout(legend={
-        "x": x, "y": 1 - size_y - lines_height - 4 * gap, "xanchor": "left",
-        "yanchor": "top", "tracegroupgap": 0
+        "x": x, "y": 1 - size_y - heights["lines"] / plot_height - 4 * gap,
+        "xanchor": "left", "yanchor": "top", "tracegroupgap": 0,
+        "font": {"size": legend_px}
     })
 
 
-def _add_plotly_logo(figure, style, location, lines):
-    """Add the logo and the information lines to a corner of the plot area
-    of a Plotly figure.
+def _block_sizes(style, lines, entries, logo=True):
+    """Estimated width of the block of legend, logo and information lines,
+    the heights of its parts and the font sizes of lines and legend, all in
+    pixels."""
+    font_px = style.font_size * PX_PER_PT
+    info_px, legend_px = font_px * 0.75, font_px * LEGEND_FONT
+    logo_px = LOGO_WIDTH_PT * PX_PER_PT if logo else 0
+    width = max(
+        [logo_px]
+        + [len(line) * info_px * CHAR_WIDTH for line in lines]
+        + [45 + len(label) * legend_px * CHAR_WIDTH for label in entries]
+    )
+    heights = {
+        "legend": len(entries) * (legend_px * 1.4 + 5) + 4 if entries else 0,
+        "logo": logo_px / _logo_aspect(style.logo) if logo else 0,
+        "lines": len(lines) * info_px * 1.3,
+    }
+    return width, heights, info_px, legend_px
+
+
+def _add_plotly_block(figure, style, location, lines, entries=(), logo=True,
+                      background=False):
+    """Add the block of legend, logo and information lines to a corner of
+    the plot area of a Plotly figure.
+
+    The parts are stacked as in matplotlib, see
+    :py:func:`tespy.plotting.branding.add_logo`, and share one left edge.
+    Their sizes are fixed in pixels, so the figure keeps its size and is
+    scaled as a whole where it is shown smaller.
 
     Parameters
     ----------
@@ -932,32 +1035,69 @@ def _add_plotly_logo(figure, style, location, lines):
 
     lines : list
         Lines of text, drawn below the logo.
+
+    entries : list
+        Labels of the legend.
+
+    logo : bool
+        Show the logo.
+
+    background : bool
+        Put the block into a box of the surface color, for plots with filled
+        areas.
     """
-    width = figure.layout.width or PLOTLY_SIZE[0]
-    height = figure.layout.height or PLOTLY_SIZE[1]
-    margin = figure.layout.margin
-    plot_width = width - (margin.l or 0) - (margin.r or 0)
-    plot_height = height - (margin.t or 0) - (margin.b or 0)
-    logo_px = LOGO_WIDTH_PT * PX_PER_PT
-    size_y = logo_px / _logo_aspect(style.logo) / plot_height
+    plot_width, plot_height = _plot_area(figure)
+    block_w, heights, info_px, legend_px = _block_sizes(style, lines, entries, logo)
+    logo_w = LOGO_WIDTH_PT * PX_PER_PT
+    # with a logo, one box holds the whole block: an image of the box with
+    # the logo in it, legend and lines lie on top of it
+    boxed = background and logo
+    pad = 4 if boxed else 0
     upper = location.startswith("upper")
-    right = location.endswith("right")
-    gap = 4 / plot_height
-    font_px = style.font_size * PX_PER_PT * 0.75
-    text_height = len(lines) * font_px * 1.3 / plot_height
-    x = 0.99 if right else 0.01
-    figure.add_annotation(
-        x=x, y=0.99 - size_y - gap if upper else 0.01, xref="paper",
-        yref="paper", showarrow=False, text="<br>".join(lines),
-        align="right" if right else "left",
-        xanchor="right" if right else "left",
-        yanchor="top" if upper else "bottom",
-        font={"color": style.ink_secondary, "size": font_px}
+    x = (
+        0.99 - (block_w + pad) / plot_width if location.endswith("right")
+        else 0.01 + pad / plot_width
     )
-    figure.add_layout_image(
-        source=_logo_data_uri(style.logo), xref="paper", yref="paper", x=x,
-        y=0.99 if upper else 0.01 + text_height + gap,
-        sizex=logo_px / plot_width, sizey=size_y, sizing="contain",
-        xanchor="right" if right else "left",
-        yanchor="top" if upper else "bottom", layer="above"
-    )
+    anchor = "top" if upper else "bottom"
+    fill = style.surface if background and not boxed else "rgba(0,0,0,0)"
+    names = [name for name in heights if heights[name]]
+    edge = 0.99 - pad / plot_height if upper else 0.01 + pad / plot_height
+    for name in names if upper else reversed(names):
+        if name == "legend":
+            # the legend draws its entries with an inner padding of 5 px
+            figure.update_layout(legend={
+                "x": x - 5 / plot_width, "y": edge, "xanchor": "left",
+                "yanchor": anchor, "font": {"size": legend_px},
+                "itemwidth": 30, "tracegroupgap": 0, "bgcolor": fill
+            })
+        elif name == "logo" and not boxed:
+            figure.add_layout_image(
+                source=_logo_data_uri(style.logo), xref="paper", yref="paper",
+                x=x, y=edge, sizex=logo_w / plot_width,
+                sizey=heights["logo"] / plot_height, sizing="contain",
+                xanchor="left", yanchor=anchor, layer="above"
+            )
+        elif name == "lines":
+            figure.add_annotation(
+                x=x, y=edge, xref="paper", yref="paper", showarrow=False,
+                text="<br>".join(lines), align="left", xanchor="left",
+                yanchor=anchor, bgcolor=fill,
+                font={"color": style.ink_secondary, "size": info_px}
+            )
+        step = (heights[name] + 4) / plot_height
+        edge += -step if upper else step
+    if boxed:
+        block_h = sum(heights[name] + 4 for name in names) - 4
+        logo_top = pad + (heights["legend"] + 4 if heights["legend"] else 0)
+        box_w, box_h = block_w + 2 * pad, block_h + 2 * pad
+        image = (
+            f"<image x='{pad}' y='{logo_top:.1f}' width='{logo_w:.1f}' "
+            f"height='{heights['logo']:.1f}' xlink:href='{_logo_data_uri(style.logo)}'/>"
+        )
+        figure.add_layout_image(
+            source=_box_uri(box_w, box_h, style.surface, 0.85, image),
+            xref="paper", yref="paper", x=x - pad / plot_width,
+            y=0.99 if upper else 0.01,
+            sizex=box_w / plot_width, sizey=box_h / plot_height, sizing="stretch",
+            xanchor="left", yanchor=anchor, layer="above"
+        )

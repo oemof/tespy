@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import tempfile
 
 import pandas as pd
 from sphinx.ext import apidoc
@@ -652,3 +653,11 @@ nb_execution_timeout = 300
 # notebooks check this to shorten expensive cells; the kernel spawned by
 # myst-nb inherits the environment of the sphinx process
 os.environ["TESPY_DOCS_BUILD"] = "true"
+# matplotlib figures of the notebooks as SVG, custom.css scales them to the
+# text column. The kernel reads its settings from the profile in IPYTHONDIR,
+# a directory that is removed when the build ends
+_ipython = tempfile.TemporaryDirectory(prefix="tespy-docs-ipython-")
+os.makedirs(os.path.join(_ipython.name, "profile_default"))
+with open(os.path.join(_ipython.name, "profile_default", "ipython_kernel_config.py"), "w") as f:
+    f.write('c.InlineBackend.figure_formats = {"svg"}\n')
+os.environ["IPYTHONDIR"] = _ipython.name

@@ -17,18 +17,22 @@ import io
 import math
 import warnings
 
+from tespy.plotting.branding import LOGO_VARIANTS
 from tespy.plotting.branding import LOGO_WIDTH_PT
+from tespy.plotting.branding import _box_uri
 from tespy.plotting.branding import _info_lines
+from tespy.plotting.branding import _logo_artist
 from tespy.plotting.branding import _logo_aspect
 from tespy.plotting.branding import _logo_data_uri
 from tespy.plotting.branding import _logo_image
-from tespy.plotting.branding import _logo_path
+from tespy.plotting.branding import _plot_area
 from tespy.plotting.description import Axis
 from tespy.plotting.description import PlotDescription
 from tespy.plotting.description import Series
 from tespy.plotting.description import _display_unit
 from tespy.plotting.settings import _require
 from tespy.plotting.settings import _resolve
+from tespy.plotting.style import PLOTLY_SIZE
 from tespy.plotting.style import PX_PER_PT
 from tespy.plotting.style import get_style
 from tespy.tools.fluid_properties.helpers import single_fluid
@@ -57,6 +61,10 @@ _QUANTITIES = {
 _DENSITY_UNIT = "kg/m3"
 _BASIS = {"mass": "mass", "molar": "mole"}
 _CYCLE = "process"
+#: Size of new matplotlib figures of property diagrams in inches.
+MATPLOTLIB_SIZE = (8, 6)
+#: Height of Plotly figures of property diagrams in pixels.
+PLOTLY_HEIGHT = 480
 
 
 def _branch(nw, connection_label):
@@ -425,7 +433,7 @@ def _png_data_uri(image):
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
-def _branding(style, logo, location, lines, picture):
+def _branding(style, logo, location, lines, pictures=()):
     from coolplot.spec.settings import BrandingSettings
 
     if not logo:
@@ -436,15 +444,8 @@ def _branding(style, logo, location, lines, picture):
             "or 'auto' as logo_location."
         )
         raise ValueError(msg)
-    if style.logo in ("light", "dark"):
-        pictures = (_logo_path(style.logo, "svg"), _logo_path(style.logo, "png"))
-    elif picture:
-        # CoolPlot draws a PNG with matplotlib
-        pictures = (_logo_data_uri(style.logo), _png_data_uri(_logo_image(style.logo)))
-    else:
-        pictures = ()
     return BrandingSettings(
-        logo=pictures if picture else (), logo_width_pt=LOGO_WIDTH_PT,
+        logo=pictures, logo_width_pt=LOGO_WIDTH_PT,
         references="short", versions=True, lines=tuple(lines),
         location=location,
     )
@@ -461,22 +462,80 @@ def _draw_property_diagram_matplotlib(description, ax=None, style=None, logo=Non
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
         e.g. to change isolines or limits.
     """
-    from coolplot.render.mpl import MatplotlibRenderer
     from matplotlib import pyplot as plt
 
     style = get_style(style)
     logo, location = _resolve(logo, logo_location)
-    branding = _branding(style, logo, location, _info_lines(description.info), True)
+    if ax is None:
+        with plt.rc_context(style.rc_params()):
+            _, ax = plt.subplots(figsize=MATPLOTLIB_SIZE, layout="constrained")
+    _draw_diagram_matplotlib(description, ax, style, logo, location, diagram_hook)
+    return ax
+
+
+def _draw_diagram_matplotlib(description, ax, style, logo, location, diagram_hook,
+                             layout_only=False):
+    """Draw a property diagram description into matplotlib axes and return
+    the CoolPlot diagram.
+
+    CoolPlot draws the logo as PNG image. A TESPy logo is drawn as vector
+    paths afterwards, CoolPlot gets a blank image of its shape for the
+    layout, and so it does if only the layout is of interest.
+    """
+    import numpy as np
+    from coolplot.render.mpl import MatplotlibRenderer
+    from matplotlib import pyplot as plt
+
+    vector = style.logo in LOGO_VARIANTS
+    pictures = ()
+    if logo and (vector or layout_only):
+        pictures = (_png_data_uri(np.zeros((100, round(100 * _logo_aspect(style.logo)), 4))),)
+    elif logo:
+        pictures = (_png_data_uri(_logo_image(style.logo)),)
+    branding = _branding(style, logo, location, _info_lines(description.info), pictures)
     # CoolPlot keeps the isoline labels clear of its own, centered title
     params = {**style.rc_params(), "axes.titlelocation": "center"}
     with plt.rc_context(params), warnings.catch_warnings():
         # CoolPlot reports isolines outside the view, which is expected
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
-        if ax is None:
-            _, ax = plt.subplots(figsize=(8, 6), layout="constrained")
         diagram.draw(MatplotlibRenderer(ax=ax))
-    return ax
+    if logo and vector and not layout_only:
+        _vector_logo_into_badge(ax, style)
+    return diagram
+
+
+def _vector_logo_into_badge(ax, style):
+    """Put the vector logo in place of the image in CoolPlot's badge, which
+    a browser would show pixelated in SVG output."""
+    from matplotlib.offsetbox import AnchoredOffsetbox
+    from matplotlib.offsetbox import OffsetImage
+
+    for box in ax.findobj(AnchoredOffsetbox):
+        children = box.get_child().get_children()
+        for index, child in enumerate(children):
+            if isinstance(child, OffsetImage):
+                logo = _logo_artist(style.logo)
+                logo.set_figure(box.figure)
+                logo.axes = ax
+                children[index] = logo
+
+
+def _matplotlib_corner(description, style, diagram_hook):
+    """Corner CoolPlot gives the badge of the matplotlib version of a
+    diagram.
+
+    CoolPlot chooses the corner for the size of the plot area in points,
+    which differs between the back ends, so the Plotly version takes the
+    corner of a matplotlib layout.
+    """
+    from matplotlib import pyplot as plt
+    from matplotlib.figure import Figure
+
+    with plt.rc_context(style.rc_params()):
+        ax = Figure(figsize=MATPLOTLIB_SIZE, layout="constrained").add_subplot()
+    diagram = _draw_diagram_matplotlib(description, ax, style, True, "auto", diagram_hook, True)
+    return diagram.scene.axes.badge.location
 
 
 def _draw_property_diagram_plotly(description, style=None, logo=None, logo_location=None,
@@ -484,10 +543,14 @@ def _draw_property_diagram_plotly(description, style=None, logo=None, logo_locat
     """Draw a property diagram description with Plotly, see
     :py:func:`tespy.plotting.render.draw_plotly`.
 
+    The badge takes the corner of the matplotlib version.
+
     Parameters
     ----------
     diagram_hook : callable, optional
-        Called with the :code:`coolplot.PropertyDiagram` before it is drawn.
+        Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
+        once more for the matplotlib version if the corner of the logo is
+        chosen automatically.
     """
     _require("plotly.graph_objects", "plotly")
     from coolplot.render.plotly import PlotlyRenderer
@@ -497,12 +560,14 @@ def _draw_property_diagram_plotly(description, style=None, logo=None, logo_locat
 
     style = get_style(style)
     logo, location = _resolve(logo, logo_location)
+    if logo and location == "auto":
+        location = _matplotlib_corner(description, style, diagram_hook)
     # CoolPlot draws the text of the badge in Plotly, TESPy adds the logo
-    branding = _branding(style, logo, location, _info_lines(description.info), False)
+    branding = _branding(style, logo, location, _info_lines(description.info))
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
-        size = {"width": width or 800, "height": height or 600}
+        size = {"width": width or PLOTLY_SIZE[0], "height": height or PLOTLY_HEIGHT}
         figure = diagram.draw(PlotlyRenderer(**size)).figure
 
     states = description.series[0]
@@ -529,9 +594,7 @@ def _logo_into_badge(figure, style):
     """Grow the badge box CoolPlot drew in a Plotly figure by the height of
     the logo and put the logo above its lines."""
     box = figure.layout.shapes[0]
-    margin = figure.layout.margin
-    plot_width = figure.layout.width - margin.l - margin.r
-    plot_height = figure.layout.height - margin.t - margin.b
+    plot_width, plot_height = _plot_area(figure)
     pad_x, pad_y = 6 / plot_width, 5 / plot_height
     logo_px = LOGO_WIDTH_PT * PX_PER_PT
     size_x = logo_px / plot_width
@@ -554,14 +617,9 @@ def _logo_into_badge(figure, style):
     # the logo
     fill, opacity = box.fillcolor or style.surface, box.opacity
     box.fillcolor = "rgba(0,0,0,0)"
-    svg = (
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1' "
-        "preserveAspectRatio='none'>"
-        f"<rect width='1' height='1' fill='{fill}'/></svg>"
-    )
     figure.add_layout_image(
-        source="data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode(),
-        xref="paper", yref="paper", x=box.x0, y=box.y1,
+        source=_box_uri(1, 1, fill), xref="paper", yref="paper",
+        x=box.x0, y=box.y1,
         sizex=box.x1 - box.x0, sizey=box.y1 - box.y0, sizing="stretch",
         xanchor="left", yanchor="top", layer="above",
         opacity=1 if opacity is None else opacity
@@ -636,8 +694,10 @@ def plot_property_diagram_plotly(nw, connection_label, diagram_type="ph",
                                  tp_limits=None):
     """Plot a property diagram of a part of a network with Plotly.
 
-    Hovering a state shows its values and the label of its connection. See
-    :py:func:`plot_property_diagram` for the parameters.
+    Hovering a state shows its values and the label of its connection. The
+    logo takes the corner it has in the matplotlib version, the figure is 640
+    x 480 pixels by default. See :py:func:`plot_property_diagram` for the
+    parameters.
 
     Returns
     -------

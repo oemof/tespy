@@ -281,9 +281,10 @@ def generate_network_with_starting_values(wf):
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from tespy.plotting import get_style
 
-# make text reasonably sized
-plt.rc("font", **{"size": 18})
+# fonts, colors and color cycle of the TESPy style for all following plots
+plt.style.use(get_style().rc_params())
 
 cop = pd.DataFrame(columns=["COP"])
 
@@ -294,15 +295,13 @@ for wf in ["NH3", "R22", "R134a", "R152a", "R290", "R718"]:
     heat = nw.get_conn("h1").E.val
     cop.loc[wf] = heat / power
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
+fig, ax = plt.subplots(1, figsize=(9, 4.5), layout="constrained")
 
-cop.plot.bar(ax=ax, legend=False)
+cop.plot.bar(ax=ax, legend=False, rot=0)
 
-ax.set_axisbelow(True)
-ax.yaxis.grid(linestyle="dashed")
+ax.xaxis.grid(False)
 ax.set_xlabel("Name of working fluid")
-ax.set_ylabel("Coefficicent of performance")
-plt.tight_layout()
+ax.set_ylabel("Coefficient of performance")
 
 fig.savefig("COP_by_wf.svg")
 # %%[sec_8]

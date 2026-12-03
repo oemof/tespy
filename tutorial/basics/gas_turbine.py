@@ -87,8 +87,11 @@ nw.iterinfo = False
 import matplotlib.pyplot as plt
 import numpy as np
 
-# make text reasonably sized
-plt.rc('font', **{'size': 18})
+from tespy.plotting import get_style
+
+# fonts, colors and color cycle of the TESPy style for all following plots
+style = get_style()
+plt.style.use(style.rc_params())
 
 data = {
     'T_3': np.linspace(900, 1400, 11),
@@ -121,23 +124,23 @@ for pr in data['pr']:
 # reset to base value
 cp.set_attr(pr=15)
 
-fig, ax = plt.subplots(2, 2, figsize=(16, 8), sharex='col', sharey='row')
+fig, ax = plt.subplots(
+    2, 2, figsize=(9, 5), sharex='col', sharey='row', layout='constrained'
+)
 
 ax = ax.flatten()
-[(a.grid(), a.set_axisbelow(True)) for a in ax]
 
 i = 0
 for key in data:
-    ax[i].scatter(data[key], eta[key], s=100, color="#1f567d")
-    ax[i + 2].scatter(data[key], power[key], s=100, color="#18a999")
+    ax[i].scatter(data[key], eta[key], color=style.color(0))
+    ax[i + 2].scatter(data[key], power[key], color=style.color(1))
     i += 1
 
 ax[0].set_ylabel('Efficiency in %')
 ax[2].set_ylabel('Power in MW')
 ax[2].set_xlabel('Turbine inlet temperature °C')
-ax[3].set_xlabel('Compressure pressure ratio')
+ax[3].set_xlabel('Compressor pressure ratio')
 
-plt.tight_layout()
 fig.savefig('gas_turbine_parametric.svg')
 plt.close()
 # %%[sec_12]
@@ -157,16 +160,13 @@ T3 = T3[::-1]
 c3.fluid.is_set.remove("O2")
 c3.set_attr(T=1200)
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
+fig, ax = plt.subplots(1, figsize=(9, 4.5), layout='constrained')
 
-ax.scatter(data * 100, T3, s=100, color="#1f567d")
-ax.grid()
-ax.set_axisbelow(True)
+ax.scatter(data * 100, T3)
 
 ax.set_ylabel('Turbine inlet temperature in °C')
 ax.set_xlabel('Oxygen mass fraction in flue gas in %')
 
-plt.tight_layout()
 fig.savefig('gas_turbine_oxygen.svg')
 plt.close()
 
@@ -189,19 +189,16 @@ for ti in data:
 
 nw.assert_convergence()
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
+fig, ax = plt.subplots(1, figsize=(9, 4.5), layout='constrained')
 
-ax.scatter(data, CH4, s=100, color="#1f567d", label="CH4 mass fraction")
-ax.scatter(data, H2, s=100, color="#18a999", label="H2 mass fraction")
-ax.grid()
-ax.set_axisbelow(True)
+ax.scatter(data, CH4, label="CH4 mass fraction")
+ax.scatter(data, H2, label="H2 mass fraction")
 ax.legend()
 
 ax.set_ylabel('Mass fraction of the fuel in %')
 ax.set_xlabel('Thermal input in MW')
 ax.set_ybound([0, 100])
 
-plt.tight_layout()
 fig.savefig('gas_turbine_fuel_composition.svg')
 plt.close()
 # %%[sec_14]

@@ -8,6 +8,8 @@ available from its original location tespy/plotting/render.py
 
 SPDX-License-Identifier: MIT
 """
+import base64
+
 from tespy.plotting.branding import LEGEND_FONT
 from tespy.plotting.branding import LOGO_WIDTH_PT
 from tespy.plotting.branding import _info_lines
@@ -32,6 +34,9 @@ CELL_RADIUS = 0.17
 BOX_RADIUS = 0.25
 #: Tick labels of matrix plots are left out beyond this number.
 MAX_TICK_LABELS = 60
+#: Space between the columns of panels in pixels, without and with
+#: secondary axes.
+GRID_GAP_PX = {False: 90, True: 180}
 #: A label of an annotation weighs as this share of the data in its corner.
 LABEL_LOAD = 0.1
 
@@ -795,7 +800,25 @@ def _draw_plotly_grid(descriptions, columns=2, style=None, logo=None, logo_locat
         )
     elif logo:
         _add_plotly_block(figure, style, location, _info_lines(descriptions[-1].info))
+    _space_columns(figure, columns, GRID_GAP_PX[secondary])
     return figure
+
+
+def _space_columns(figure, columns, gap_px):
+    """Columns of panels a fixed number of pixels apart, which the axes
+    titles and tick labels between them need. The titles of the panels move
+    with their columns."""
+    margin = figure.layout.margin
+    plot_width = figure.layout.width - margin.l - margin.r
+    gap = min(gap_px / plot_width, 0.5)
+    width = (1 - (columns - 1) * gap) / columns
+    for column in range(columns):
+        old = figure.get_subplot(1, column + 1).xaxis.domain
+        new = (column * (width + gap), column * (width + gap) + width)
+        figure.update_xaxes(domain=new, col=column + 1)
+        for title in figure.layout.annotations:
+            if title.xref == "paper" and abs(title.x - (old[0] + old[1]) / 2) < 1e-6:
+                title.x = (new[0] + new[1]) / 2
 
 
 def _set_axes_plotly(figure, description):
@@ -986,8 +1009,8 @@ def _add_plotly_block(figure, style, location, lines, entries=(), background=Fal
         one.
 
     background : bool
-        Fill the legend and the lines with the surface color, for plots with
-        filled areas.
+        Put the block into a box of the surface color, for plots with filled
+        areas.
     """
     margin = figure.layout.margin
     plot_width = figure.layout.width - margin.l - margin.r
@@ -1008,12 +1031,19 @@ def _add_plotly_block(figure, style, location, lines, entries=(), background=Fal
         + [len(line) * info_px * 0.6 for line in lines]
         + [45 + len(label) * legend_px * 0.62 for label in shown]
     )
+    # with a logo, one box holds the whole block: an image of the box with
+    # the logo in it, legend and lines lie on top of it
+    boxed = background and logo_w
+    pad = 4 if boxed else 0
     upper = location.startswith("upper")
-    x = 0.99 - block_w / plot_width if location.endswith("right") else 0.01
+    x = (
+        0.99 - (block_w + pad) / plot_width if location.endswith("right")
+        else 0.01 + pad / plot_width
+    )
     anchor = "top" if upper else "bottom"
-    fill = style.surface if background else "rgba(0,0,0,0)"
+    fill = style.surface if background and not boxed else "rgba(0,0,0,0)"
     names = [name for name in ("legend", "logo", "lines") if heights[name]]
-    edge = 0.99 if upper else 0.01
+    edge = 0.99 - pad / plot_height if upper else 0.01 + pad / plot_height
     for name in names if upper else reversed(names):
         if name == "legend":
             # the legend draws its entries with an inner padding of 5 px
@@ -1022,14 +1052,14 @@ def _add_plotly_block(figure, style, location, lines, entries=(), background=Fal
                 "yanchor": anchor, "font": {"size": legend_px},
                 "itemwidth": 30, "tracegroupgap": 0, "bgcolor": fill
             })
-        elif name == "logo":
+        elif name == "logo" and not boxed:
             figure.add_layout_image(
                 source=_logo_data_uri(style.logo), xref="paper", yref="paper",
                 x=x, y=edge, sizex=logo_w / plot_width,
                 sizey=heights["logo"] / plot_height, sizing="contain",
                 xanchor="left", yanchor=anchor, layer="above"
             )
-        else:
+        elif name == "lines":
             figure.add_annotation(
                 x=x, y=edge, xref="paper", yref="paper", showarrow=False,
                 text="<br>".join(lines), align="left", xanchor="left",
@@ -1038,3 +1068,22 @@ def _add_plotly_block(figure, style, location, lines, entries=(), background=Fal
             )
         step = (heights[name] + 4) / plot_height
         edge += -step if upper else step
+    if boxed:
+        block_h = sum(heights[name] + 4 for name in names) - 4
+        logo_top = heights["legend"] + 4 if heights["legend"] else 0
+        box_w, box_h = block_w + 2 * pad, block_h + 2 * pad
+        svg = (
+            f"<svg xmlns='http://www.w3.org/2000/svg' "
+            f"xmlns:xlink='http://www.w3.org/1999/xlink' width='{box_w:.1f}' "
+            f"height='{box_h:.1f}' viewBox='0 0 {box_w:.1f} {box_h:.1f}'>"
+            f"<rect width='100%' height='100%' fill='{style.surface}' fill-opacity='0.85'/>"
+            f"<image x='{pad}' y='{pad + logo_top:.1f}' width='{logo_w:.1f}' "
+            f"height='{heights['logo']:.1f}' xlink:href='{_logo_data_uri(style.logo)}'/></svg>"
+        )
+        figure.add_layout_image(
+            source=f"data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}",
+            xref="paper", yref="paper", x=x - pad / plot_width,
+            y=0.99 if upper else 0.01,
+            sizex=box_w / plot_width, sizey=box_h / plot_height, sizing="stretch",
+            xanchor="left", yanchor=anchor, layer="above"
+        )

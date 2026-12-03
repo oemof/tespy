@@ -139,3 +139,17 @@ def test_property_diagram_takes_the_corner_of_matplotlib(heat_pump):
         x, y = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
         assert f"{'upper' if y > 0.5 else 'lower'} {'right' if x > 0.5 else 'left'}" == expected
         assert (figure.layout.width, figure.layout.height) == (640, 480)
+
+
+def test_block_on_filled_areas_is_one_box_with_the_logo():
+    description = PlotDescription(
+        kind="operating_map", x_axis=Axis("x"), y_axis=Axis("y"), z_axis=Axis("z"),
+        series=[Series("z", x=[0, 1, 2], y=[0, 1], z=[[1, 2, 3], [2, 3, 4]], kind="heatmap")],
+    )
+    figure = draw_plotly(description)
+    box, lines = figure.layout.images[0], figure.layout.annotations[-1]
+    assert box.source.startswith("data:image/svg+xml") and box.sizing == "stretch"
+    assert lines.bgcolor in (None, "rgba(0,0,0,0)")
+    assert box.x < lines.x < box.x + box.sizex
+    top = box.y if box.yanchor == "top" else box.y + box.sizey
+    assert top - box.sizey < lines.y < top

@@ -20,6 +20,8 @@ from tespy.plotting.style import get_style
 
 #: Width of the logo in points.
 LOGO_WIDTH_PT = 60.0
+#: Font size of legend entries relative to the font size of the style.
+LEGEND_FONT = 0.9
 
 
 def _logo_path(variant="light", fmt="png"):
@@ -213,7 +215,7 @@ def add_logo(ax, style=None, location=None, lines=None, logo=True, entries=(),
         else:
             area.add_artist(Line2D([2, 12, 22], [4.5, 4.5, 4.5], markevery=[1], **handle))
         text = TextArea(label, textprops={
-            "color": style.ink_secondary, "fontsize": style.font_size * 0.9
+            "color": style.ink_secondary, "fontsize": style.font_size * LEGEND_FONT
         })
         children.append(HPacker(children=[area, text], align="center", pad=0, sep=5))
     if logo:

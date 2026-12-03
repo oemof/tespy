@@ -29,6 +29,7 @@ from tespy.plotting.description import Series
 from tespy.plotting.description import _display_unit
 from tespy.plotting.settings import _require
 from tespy.plotting.settings import _resolve
+from tespy.plotting.style import PLOTLY_SIZE
 from tespy.plotting.style import PX_PER_PT
 from tespy.plotting.style import get_style
 from tespy.tools.fluid_properties.helpers import single_fluid
@@ -57,6 +58,8 @@ _QUANTITIES = {
 _DENSITY_UNIT = "kg/m3"
 _BASIS = {"mass": "mass", "molar": "mole"}
 _CYCLE = "process"
+#: Size of new matplotlib figures of property diagrams in inches.
+MATPLOTLIB_SIZE = (8, 6)
 
 
 def _branch(nw, connection_label):
@@ -461,11 +464,23 @@ def _draw_property_diagram_matplotlib(description, ax=None, style=None, logo=Non
         Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
         e.g. to change isolines or limits.
     """
-    from coolplot.render.mpl import MatplotlibRenderer
     from matplotlib import pyplot as plt
 
     style = get_style(style)
     logo, location = _resolve(logo, logo_location)
+    if ax is None:
+        with plt.rc_context(style.rc_params()):
+            _, ax = plt.subplots(figsize=MATPLOTLIB_SIZE, layout="constrained")
+    _draw_diagram_matplotlib(description, ax, style, logo, location, diagram_hook)
+    return ax
+
+
+def _draw_diagram_matplotlib(description, ax, style, logo, location, diagram_hook):
+    """Draw a property diagram description into matplotlib axes and return
+    the CoolPlot diagram."""
+    from coolplot.render.mpl import MatplotlibRenderer
+    from matplotlib import pyplot as plt
+
     branding = _branding(style, logo, location, _info_lines(description.info), True)
     # CoolPlot keeps the isoline labels clear of its own, centered title
     params = {**style.rc_params(), "axes.titlelocation": "center"}
@@ -473,10 +488,25 @@ def _draw_property_diagram_matplotlib(description, ax=None, style=None, logo=Non
         # CoolPlot reports isolines outside the view, which is expected
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
-        if ax is None:
-            _, ax = plt.subplots(figsize=(8, 6), layout="constrained")
         diagram.draw(MatplotlibRenderer(ax=ax))
-    return ax
+    return diagram
+
+
+def _matplotlib_corner(description, style, diagram_hook):
+    """Corner CoolPlot gives the badge of the matplotlib version of a
+    diagram.
+
+    CoolPlot chooses the corner for the size of the plot area in points,
+    which differs between the back ends, so the Plotly version takes the
+    corner of a matplotlib layout.
+    """
+    from matplotlib import pyplot as plt
+    from matplotlib.figure import Figure
+
+    with plt.rc_context(style.rc_params()):
+        ax = Figure(figsize=MATPLOTLIB_SIZE, layout="constrained").add_subplot()
+    diagram = _draw_diagram_matplotlib(description, ax, style, True, "auto", diagram_hook)
+    return diagram.scene.axes.badge.location
 
 
 def _draw_property_diagram_plotly(description, style=None, logo=None, logo_location=None,
@@ -484,10 +514,14 @@ def _draw_property_diagram_plotly(description, style=None, logo=None, logo_locat
     """Draw a property diagram description with Plotly, see
     :py:func:`tespy.plotting.render.draw_plotly`.
 
+    The badge takes the corner of the matplotlib version.
+
     Parameters
     ----------
     diagram_hook : callable, optional
-        Called with the :code:`coolplot.PropertyDiagram` before it is drawn.
+        Called with the :code:`coolplot.PropertyDiagram` before it is drawn,
+        once more for the matplotlib version if the corner of the logo is
+        chosen automatically.
     """
     _require("plotly.graph_objects", "plotly")
     from coolplot.render.plotly import PlotlyRenderer
@@ -497,12 +531,14 @@ def _draw_property_diagram_plotly(description, style=None, logo=None, logo_locat
 
     style = get_style(style)
     logo, location = _resolve(logo, logo_location)
+    if logo and location == "auto":
+        location = _matplotlib_corner(description, style, diagram_hook)
     # CoolPlot draws the text of the badge in Plotly, TESPy adds the logo
     branding = _branding(style, logo, location, _info_lines(description.info), False)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", "Skipping the line", UserWarning)
         diagram = _diagram(description, style, branding, diagram_hook)
-        size = {"width": width or 800, "height": height or 600}
+        size = {"width": width or PLOTLY_SIZE[0], "height": height or 480}
         figure = diagram.draw(PlotlyRenderer(**size)).figure
 
     states = description.series[0]
@@ -636,8 +672,10 @@ def plot_property_diagram_plotly(nw, connection_label, diagram_type="ph",
                                  tp_limits=None):
     """Plot a property diagram of a part of a network with Plotly.
 
-    Hovering a state shows its values and the label of its connection. See
-    :py:func:`plot_property_diagram` for the parameters.
+    Hovering a state shows its values and the label of its connection. The
+    logo takes the corner it has in the matplotlib version, the figure is 640
+    x 480 pixels by default. See :py:func:`plot_property_diagram` for the
+    parameters.
 
     Returns
     -------

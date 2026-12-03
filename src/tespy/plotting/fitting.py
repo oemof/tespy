@@ -230,5 +230,5 @@ def plot_fitting_report_plotly(wrapper, units=None, style=None, logo=None,
     report = fitting_report_data(wrapper, units, points, info)
     return _draw_plotly_grid(
         report.values(), columns=2, style=style, logo=logo,
-        logo_location=logo_location, width=width or 1000, height=height
+        logo_location=logo_location, width=width, height=height
     )

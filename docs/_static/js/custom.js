@@ -43,12 +43,15 @@ document.addEventListener("DOMContentLoaded", () => {
 // their places
 function scalePlotlyFigures() {
   document.querySelectorAll(".plotly-graph-div").forEach(plot => {
-    const figure = plot.parentElement;
-    const width = parseFloat(figure.style.width);
-    const height = parseFloat(figure.style.height);
-    if (!figure.style.width.endsWith("px") || !figure.style.height.endsWith("px")) {
+    // the version of Plotly decides which of the two carries the size
+    const figure = [plot, plot.parentElement].find(
+      e => e.style.width.endsWith("px") && e.style.height.endsWith("px")
+    );
+    if (!figure) {
       return;
     }
+    const width = parseFloat(figure.style.width);
+    const height = parseFloat(figure.style.height);
     let holder = figure.parentElement;
     if (!holder.classList.contains("plotly-scaled")) {
       holder = document.createElement("div");

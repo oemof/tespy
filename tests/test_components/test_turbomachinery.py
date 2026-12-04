@@ -37,9 +37,12 @@ from tespy.tools.global_vars import GRAVITY
 
 ROUNDTRIP_CASES = [("turbomachine_design", "pr", 3, "c2", "p", {}),
     ("turbomachine_design", "P", 1e6, "c2", "h", {}),
+    ("turbomachine_design", "dp", -3, "c2", "p", {}),
     ("compressor_design", "eta_s", 0.8, "c2", "h", {}),
     ("turbocompressor_design", "eta_s", 0.8, "c2", "h", {}),
     ("pump_design", "eta_s", 0.8, "c2", "h", {}),
+    ("pump_design", "eta", 0.7, "c2", "h", {"eta_s": None}),
+    ("pump_design", "head", 20, "c2", "p", {}),
     ("turbine_design", "eta_s", 0.85, "c1", "T", {}),
     (
         "steamturbine_design", "eta_s", 0.9, "c2", "h",
@@ -721,24 +724,7 @@ class TestTurbomachinery:
         )
 
     @mark.parametrize(
-<<<<<<< Updated upstream
-        "design, param, value, conn, attr, unset",
-        [
-            ("turbomachine_design", "pr", 4, "c2", "p", {}),
-            ("turbomachine_design", "dp", -3, "c2", "p", {}),
-            ("turbomachine_design", "P", 1e6, "c2", "h", {}),
-            ("compressor_design", "eta_s", 0.7, "c2", "h", {}),
-            ("turbocompressor_design", "eta_s", 0.7, "c2", "h", {}),
-            ("pump_design", "eta_s", 0.7, "c2", "h", {}),
-            ("turbine_design", "eta_s", 0.75, "c1", "T", {}),
-            (
-                "steamturbine_design", "eta_s", 0.8, "c2", "h",
-                {"eta_s_dry": None, "alpha": None}
-            ),
-        ],
-=======
         "design, param, value, conn, attr, unset", ROUNDTRIP_CASES
->>>>>>> Stashed changes
     )
     def test_round_trip(
         self, design, param, value, conn, attr, unset, request

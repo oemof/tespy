@@ -26,6 +26,7 @@ from tespy.components import SteamTurbine
 from tespy.components import Turbine
 from tespy.components import TurboCompressor
 from tespy.components.component import Component
+from tespy.components.component import ComponentParameter
 from tespy.components.turbomachinery.base import Turbomachine
 from tespy.connections import Connection
 from tespy.networks import Network
@@ -33,6 +34,39 @@ from tespy.tools.characteristics import CharLine
 from tespy.tools.characteristics import CharMap
 from tespy.tools.fluid_properties import isentropic
 from tespy.tools.global_vars import GRAVITY
+
+ROUNDTRIP_CASES = [("turbomachine_design", "pr", 3, "c2", "p", {}),
+    ("turbomachine_design", "P", 1e6, "c2", "h", {}),
+    ("compressor_design", "eta_s", 0.8, "c2", "h", {}),
+    ("turbocompressor_design", "eta_s", 0.8, "c2", "h", {}),
+    ("pump_design", "eta_s", 0.8, "c2", "h", {}),
+    ("turbine_design", "eta_s", 0.85, "c1", "T", {}),
+    (
+        "steamturbine_design", "eta_s", 0.9, "c2", "h",
+        {"eta_s_dry": None, "alpha": None}
+    )]
+
+DESIGN_FIXTURE_CLASS = {
+    "turbomachine_design": Turbomachine,
+    "compressor_design": Compressor,
+    "turbocompressor_design": TurboCompressor,
+    "pump_design": Pump,
+    "turbine_design": Turbine,
+    "steamturbine_design": SteamTurbine,
+}
+
+ROUNDTRIP_EXEMPT = {}
+
+
+def roundtrip_params(cls):
+    parameters = cls("x").get_parameters()
+    inherited = cls.__mro__[1]("x").get_parameters()
+    return {
+        name for name, data in parameters.items()
+        if name not in inherited
+        and type(data) is ComponentParameter
+        and data.num_eq_sets == 1
+    }
 
 
 def calc_eta_compression(c1: Connection, c2: Connection) -> float:
@@ -687,6 +721,7 @@ class TestTurbomachinery:
         )
 
     @mark.parametrize(
+<<<<<<< Updated upstream
         "design, param, value, conn, attr, unset",
         [
             ("turbomachine_design", "pr", 4, "c2", "p", {}),
@@ -701,6 +736,9 @@ class TestTurbomachinery:
                 {"eta_s_dry": None, "alpha": None}
             ),
         ],
+=======
+        "design, param, value, conn, attr, unset", ROUNDTRIP_CASES
+>>>>>>> Stashed changes
     )
     def test_round_trip(
         self, design, param, value, conn, attr, unset, request
@@ -720,6 +758,20 @@ class TestTurbomachinery:
         setup.nw.assert_convergence()
 
         assert getattr(setup.instance, param).val == approx(value)
+
+    def test_round_trip_covers_all_parameters(self):
+        covered = {
+            (DESIGN_FIXTURE_CLASS[design], param)
+            for design, param, *_ in ROUNDTRIP_CASES
+        }
+        missing = [
+            (cls.__name__, name)
+            for cls in DESIGN_FIXTURE_CLASS.values()
+            for name in sorted(roundtrip_params(cls))
+            if (cls, name) not in covered
+            and (cls, name) not in ROUNDTRIP_EXEMPT
+        ]
+        assert not missing, f"no round-trip test for: {missing}"
 
     def test_pump_postprocessing(self, pump_design):
         setup: SimpleNamespace = pump_design

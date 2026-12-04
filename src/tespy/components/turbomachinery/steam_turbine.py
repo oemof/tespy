@@ -20,6 +20,7 @@ from tespy.tools.fluid_properties import Q_mix_ph
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import isentropic
 from tespy.tools.fluid_properties.helpers import single_fluid
+from tespy.tools.helpers import TESPyNetworkError
 from tespy.tools.helpers import fluidalias_in_list
 from tespy.tools.logger import logger
 
@@ -91,6 +92,8 @@ class SteamTurbine(Turbine):
 
     eta_s_dry : float, dict
         Isentropic efficiency of dry expansion. Quantity: :code:`efficiency`.
+        The Baumann rule does not support supercritical inlet states.
+        Use :code:`eta_s` instead for supercritical expansion.
 
     eta_s_dry_group : ParameterGroup
         Method to apply Baumann rule. Elements: :code:`alpha`,
@@ -226,6 +229,14 @@ class SteamTurbine(Turbine):
         outl = self.outl[0]
 
         state = inl.calc_phase()
+        if state == "sc":
+            msg = (
+                f"The Baumann rule of SteamTurbine '{self.label}' does not "
+                "support supercritical inlet states. Specify eta_s instead "
+                "of eta_s_dry for supercritical expansion."
+            )
+            raise TESPyNetworkError(msg)
+
         if state == "tp":  # two-phase or saturated vapour
 
             ym = 1 - (inl.calc_x() + outl.calc_x()) / 2  # average wetness

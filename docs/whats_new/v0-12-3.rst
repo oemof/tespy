@@ -79,6 +79,10 @@ API Changes
 
 Bug Fixes
 #########
+- The Baumann rule of :code:`SteamTurbine` now reports a clear error for
+  unsupported supercritical inlet states, recommending :code:`eta_s`
+  instead of :code:`eta_s_dry`
+  (`Issue #1152 <https://github.com/oemof/tespy/issues/1152>`__).
 - :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
   :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
   now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.
@@ -91,4 +95,5 @@ Bug Fixes
 
 Contributors
 ############
+- adrianocortezz (`@adrianocortezz <https://github.com/adrianocortezz>`__)
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)

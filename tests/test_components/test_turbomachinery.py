@@ -12,6 +12,8 @@ SPDX-License-Identifier: MIT
 
 import numpy as np
 from pytest import approx
+from pytest import mark
+from pytest import raises
 
 from tespy.components import Compressor
 from tespy.components import Pump
@@ -27,6 +29,7 @@ from tespy.tools.characteristics import CharLine
 from tespy.tools.characteristics import CharMap
 from tespy.tools.characteristics import load_default_char as ldc
 from tespy.tools.fluid_properties import isentropic
+from tespy.tools.helpers import TESPyNetworkError
 
 
 class TestTurbomachinery:
@@ -579,6 +582,29 @@ class TestTurbomachinery:
             f"efficiency ({eta_s_dry}) cannot be identical."
         )
         assert eta_s_dry != eta_s, msg
+
+    @mark.parametrize("outlet_pressure", [250, 50, 1])
+    def test_SteamTurbine_supercritical_baumann(self, outlet_pressure):
+        """The Baumann rule must explain its unsupported inlet state."""
+        instance = SteamTurbine("turbine")
+        self.setup_network(instance)
+        self.c1.set_attr(fluid={"H2O": 1}, m=1, p=300, T=600)
+        self.c2.set_attr(p=outlet_pressure)
+        instance.set_attr(eta_s_dry=0.9, alpha=1)
+        with raises(TESPyNetworkError, match="Baumann rule.*supercritical.*eta_s"):
+            self.nw.solve("design")
+
+    @mark.parametrize("outlet_pressure", [250, 50, 1])
+    def test_SteamTurbine_supercritical_eta_s(self, outlet_pressure):
+        """Supercritical expansion still works with a specified efficiency."""
+        instance = SteamTurbine("turbine")
+        self.setup_network(instance)
+        self.c1.set_attr(fluid={"H2O": 1}, m=1, p=300, T=600)
+        self.c2.set_attr(p=outlet_pressure)
+        instance.set_attr(eta_s=0.9)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert approx(0.9) == instance.calc_eta_s()
 
     def test_SteamTurbine_outlet_near_saturation(self):
         """Expansion ending marginally wet or marginally superheated must

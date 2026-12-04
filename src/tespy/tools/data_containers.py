@@ -1370,6 +1370,7 @@ class CharacteristicData(DataContainer):
         elif isinstance(value, dict):
             if "char_func" in value:
                 self._check_signature(value["char_func"])
+                value = {**value, "_is_default": False}
             self.set_attr(**value)
         elif hasattr(value, "evaluate") and hasattr(value, "num_inputs"):
             self._check_signature(value)

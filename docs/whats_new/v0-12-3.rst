@@ -88,7 +88,19 @@ Bug Fixes
   (`PR #1148 <https://github.com/oemof/tespy/pull/1148>`__).
 - The starting enthalpy of a :code:`Merge` inlet does not take the value of
   the other inlets anymore, e.g. liquid and vapor at an open intercooler.
+- A characteristic passed as a dictionary with :code:`char_func` after a first
+  solve of the network was read in SI units instead of the network's default
+  units, if the characteristic does not specify its own units
+  (`PR #1151 <https://github.com/oemof/tespy/pull/1151>`__).
+
+Other Changes
+#############
+- The tests of components are split into one test per parameter or operating
+  point, check postprocessed values against their definition and specify
+  parameters with their own results again
+  (`Issue #588 <https://github.com/oemof/tespy/issues/588>`__).
 
 Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- `@Piequals31415 <https://github.com/Piequals31415>`__

@@ -419,6 +419,22 @@ class TestPumpFlowCharacteristicUnits:
         nw.assert_convergence()
         assert outlet.p.val - inlet.p.val == pytest.approx(6, abs=1e-3)
 
+    def test_flow_char_set_after_solve_follows_network_units(self):
+        """The first solve assigns a default characteristic, data provided
+        afterwards are not default data."""
+        nw, pump, inlet, outlet = self._network(pressure_difference="bar")
+        outlet.set_attr(p=3)
+        nw.solve("design")
+        outlet.set_attr(p=None)
+        char = CharLine(
+            x=[0, 0.4, 0.8, 1.2, 1.6, 2], y=[15, 14, 12, 9, 5, 0]
+        )
+        pump.set_attr(flow_char={"char_func": char, "is_set": True})
+        with pytest.warns(UserWarning, match="pump: flow_char"):
+            nw.solve("design")
+        nw.assert_convergence()
+        assert outlet.p.val - inlet.p.val == pytest.approx(6, abs=1e-3)
+
     def test_flow_char_with_declared_units(self):
         nw, pump, inlet, outlet = self._network(
             volumetric_flow="m3/h", pressure_difference="bar"

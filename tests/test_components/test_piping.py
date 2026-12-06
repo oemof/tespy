@@ -56,7 +56,7 @@ class TestPiping:
         # dp char
         x = np.array([8, 9, 10, 11, 12])
         y = np.array([5, 8, 9, 9.5, 9.6]) * 1e5
-        dp_char = CharLine(x, y)
+        dp_char = CharLine(x, y, y_unit="Pa")
         instance.set_attr(
             pr=None,
             dp_char={"char_func": dp_char, "is_set": True}

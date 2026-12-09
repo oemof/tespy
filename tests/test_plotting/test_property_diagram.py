@@ -272,3 +272,12 @@ def test_plotly_logo_is_not_covered_by_the_badge_box(heat_pump):
 def test_logo_next_to_a_property_diagram_raises(heat_pump):
     with pytest.raises(ValueError, match="corner"):
         plot_property_diagram(heat_pump, "1", logo_location="right")
+
+
+@pytest.mark.parametrize("scale", ["linear", "log"])
+def test_axis_range_ignores_round_off_spans(scale):
+    from tespy.plotting.cycles import _axis_range
+
+    noisy = _axis_range([90.00000000000003, 89.99999999999997], scale)
+    flat = _axis_range([90.0, 90.0], scale)
+    assert noisy == pytest.approx(flat)

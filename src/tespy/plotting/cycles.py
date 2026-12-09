@@ -189,9 +189,12 @@ def _tp_limits(connections):
 
 def _axis_range(values, scale, padding=0.3):
     low, high = min(values), max(values)
+    # states at one value carry round-off from the solver, a span that small
+    # would give a view of zero height
+    flat = math.isclose(low, high, rel_tol=1e-9)
     if scale == "log":
         low, high = math.log10(low), math.log10(high)
-    delta = (high - low) or abs(high) * 0.1 or 1.0
+    delta = (abs(high) * 0.1 or 1.0) if flat else high - low
     low, high = low - padding * delta, high + padding * delta
     if scale == "log":
         return [10 ** low, 10 ** high]

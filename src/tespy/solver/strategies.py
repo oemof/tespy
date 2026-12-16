@@ -609,6 +609,7 @@ class BlockDriver:
                 # failed block's variables were restored by the strategy, so
                 # the coupled solution of everything remaining starts from
                 # the solved blocks plus the original starting values.
+                problem.fallback_used = True
                 remainder = self._remainder_of(decomposition, position)
                 eq_str = ", ".join(
                     f"{lbl}.{problem.format_eq_name(name)}"
@@ -645,6 +646,7 @@ class BlockDriver:
             if self.skip_fallbacks:
                 problem.status = 2
                 return
+            problem.fallback_used = True
             problem._solve_simultaneous(iterinfo, print_results)
             return
 

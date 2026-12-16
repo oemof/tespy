@@ -85,6 +85,14 @@ def _claim_ownership(obj, network):
     _network_ownership[obj] = weakref.ref(network)
 
 
+_SKIP_FALLBACKS_MSG = (
+    "A block did not converge or the verification of the residual failed and "
+    "the solver fell back to the simultaneous solution. From version 0.13 "
+    "these fallbacks are skipped by default. Pass skip_fallbacks=False to "
+    "keep them or skip_fallbacks=True to adopt the new default."
+)
+
+
 class Network:
     r"""
     The container for TESPy simulations.
@@ -251,6 +259,7 @@ class Network:
         self.iterinfo = True
         self._problem = None
         self._presolve_pending = False
+        self._skip_fallbacks_default = True
         self.units = Units()
 
         msg = 'Default unit specifications:\n'
@@ -2770,7 +2779,7 @@ class Network:
               oscillation_damping=False, block_solve=True,
               pause_on_block_failure=False, line_search="always",
               increment_filter=INCREMENT_FILTER_RTOL,
-              block_solve_fluid_composition=True, skip_fallbacks=False):
+              block_solve_fluid_composition=True, skip_fallbacks=None):
         r"""
         Solve the network.
 
@@ -2894,7 +2903,8 @@ class Network:
         skip_fallbacks : boolean
             End the block-wise solution process without convergence
             (:code:`status` is 2) instead of escalating to the simultaneous
-            solution, default: :code:`False`. This skips the simultaneous
+            solution, default: :code:`None`, which is :code:`False` and will
+            be :code:`True` from version 0.13. This skips the simultaneous
             solution of the remaining blocks after a failed block, the
             restart with the full system and the simultaneous solution in
             case the verification of the full residual vector fails. Use it
@@ -2915,7 +2925,7 @@ class Network:
         if init_only:
             return
 
-        self.solve_continue(
+        self._solve_continue(
             max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
             print_results=print_results, robust_relax=robust_relax,
             skip_postprocess=skip_postprocess,
@@ -2925,6 +2935,8 @@ class Network:
             block_solve_fluid_composition=block_solve_fluid_composition,
             skip_fallbacks=skip_fallbacks
         )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
 
     def presolve(self, mode, init_path=None, design_path=None,
                  init_previous=True, check=True):
@@ -3005,6 +3017,7 @@ class Network:
 
         self._prepare_problem()
         self._presolve_pending = True
+        self._skip_fallbacks_default = True
 
         if not check:
             return
@@ -3053,6 +3066,33 @@ class Network:
             Default: :code:`None`, which keeps the value of the initiating
             solve call.
         """
+        self._solve_continue(
+            max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
+            print_results=print_results, robust_relax=robust_relax,
+            skip_postprocess=skip_postprocess,
+            oscillation_damping=oscillation_damping, block_solve=block_solve,
+            pause_on_block_failure=pause_on_block_failure,
+            line_search=line_search, increment_filter=increment_filter,
+            block_solve_fluid_composition=block_solve_fluid_composition,
+            skip_fallbacks=skip_fallbacks
+        )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
+
+    def _default_fallbacks_used(self):
+        return (
+            self._skip_fallbacks_default and self._problem is not None
+            and self._problem.fallback_used
+        )
+
+    def _solve_continue(self, max_iter=50, min_iter=2, use_cuda=False,
+                        print_results=True, robust_relax=False,
+                        skip_postprocess=False, oscillation_damping=False,
+                        block_solve=True, pause_on_block_failure=None,
+                        line_search="always",
+                        increment_filter=INCREMENT_FILTER_RTOL,
+                        block_solve_fluid_composition=True,
+                        skip_fallbacks=None):
         if self._problem is None or not (
                 self._presolve_pending or self._problem.paused):
             msg = (
@@ -3060,6 +3100,9 @@ class Network:
                 "Network.presolve or Network.solve first."
             )
             raise hlp.TESPyNetworkError(msg)
+
+        if skip_fallbacks is not None:
+            self._skip_fallbacks_default = False
 
         self.skip_postprocess = skip_postprocess
         if self.skip_postprocess:

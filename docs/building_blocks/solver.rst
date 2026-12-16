@@ -284,6 +284,13 @@ optimization evaluating many design points, they can be switched off with
 without convergence (:code:`status` 2) at the first block that fails or in case
 the verification of the full residual vector fails.
 
+.. attention::
+
+    From version 0.13 the fallbacks are skipped by default. Until then, a
+    calculation that uses a fallback without :code:`skip_fallbacks` being
+    specified issues a :code:`FutureWarning`. Pass
+    :code:`skip_fallbacks=False` to keep the fallbacks.
+
 The simultaneous solution can be enforced with
 :code:`nw.solve(mode, block_solve=False)`.
 

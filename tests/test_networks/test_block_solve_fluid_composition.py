@@ -723,7 +723,9 @@ def test_custom_component_explicit_composition_dependents(fallbacks):
 
 def test_custom_component_wrongly_flagged(fallbacks):
     nw = merge_chain(cooler_class=WronglyFlaggedCooler)
-    nw.solve("design", block_solve_fluid_composition=True)
+    nw.solve(
+        "design", block_solve_fluid_composition=True, skip_fallbacks=False
+    )
     nw.assert_convergence()
     assert nw.get_conn("5").T.val == approx(80)
 
@@ -751,7 +753,9 @@ def test_custom_component_wrongly_flagged(fallbacks):
 
 def test_skip_fallbacks_at_failed_verification(fallbacks):
     reference = merge_chain(cooler_class=WronglyFlaggedCooler)
-    reference.solve("design", block_solve_fluid_composition=True)
+    reference.solve(
+        "design", block_solve_fluid_composition=True, skip_fallbacks=False
+    )
     reference.assert_convergence()
     # the model only is a case for the option, if the residual check fails
     assert fallbacks

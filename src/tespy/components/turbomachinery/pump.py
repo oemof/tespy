@@ -322,7 +322,7 @@ class Pump(Turbomachine):
         non-extrapolation leads to non-convergence.
 
     >>> outg.set_attr(p=1.2)
-    >>> nw.solve("design")
+    >>> nw.solve("design", skip_fallbacks=True)
     >>> nw.status  # check status variable of the network, 2: non-convergence
     2
 

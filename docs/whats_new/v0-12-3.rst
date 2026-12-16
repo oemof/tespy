@@ -63,6 +63,11 @@ Deprecations
         - :code:`plot_property_diagram` raises for unsupported fluids
       * - :code:`IncompressibleFluidWrapper.get_fitting_report`
         - :code:`tespy.plotting.plot_fitting_report`
+- The default of :code:`skip_fallbacks` in :code:`nw.solve` will change to
+  :code:`True` in version 0.13. A calculation that falls back to the
+  simultaneous solution without the option being specified issues a
+  :code:`FutureWarning`. Pass :code:`skip_fallbacks=False` to keep the
+  fallbacks.
 
 API Changes
 ###########

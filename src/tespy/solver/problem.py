@@ -104,6 +104,7 @@ class Problem:
         self.structure_graph = None
         self._decomposition = None
         self._paused_driver = None
+        self.fallback_used = False
 
         self.num_original_variables = 0
         self.num_original_equations = 0
@@ -1793,6 +1794,7 @@ class Problem:
         self.robust_relax = robust_relax
         self.oscillation_damping = oscillation_damping
         self._auto_damping = False
+        self.fallback_used = False
 
         if self._paused_driver is not None:
             driver = self._paused_driver

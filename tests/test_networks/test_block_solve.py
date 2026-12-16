@@ -9,8 +9,10 @@ tests/test_networks/test_block_solve.py
 
 SPDX-License-Identifier: MIT
 """
+import pytest
 from pytest import approx
 from pytest import raises
+from pytest import warns
 
 from tespy.components import Compressor
 from tespy.components import Merge
@@ -201,7 +203,9 @@ def test_pause_then_escalate():
 
     # turning the pause off hands the still failing block over to the
     # standard escalation stages
-    nw.solve_continue(max_iter=2, pause_on_block_failure=False)
+    nw.solve_continue(
+        max_iter=2, pause_on_block_failure=False, skip_fallbacks=False
+    )
     assert nw.status != 20
     assert not nw.problem.paused
 
@@ -232,6 +236,32 @@ def test_skip_fallbacks_at_failed_block(monkeypatch):
     nw.solve("design", skip_fallbacks=True)
     nw.assert_convergence()
     assert calls == []
+
+
+def test_skip_fallbacks_default_warns_if_fallback_is_used():
+    nw = _compressor_heater_network()
+    with warns(FutureWarning, match="skip_fallbacks"):
+        nw.solve("design", max_iter=2)
+
+    nw = _compressor_heater_network()
+    nw.presolve("design")
+    with warns(FutureWarning, match="skip_fallbacks"):
+        nw.solve_continue(max_iter=2)
+
+
+@pytest.mark.filterwarnings("error::FutureWarning")
+def test_skip_fallbacks_default_is_silent_without_fallback():
+    nw = _compressor_heater_network()
+    nw.solve("design")
+    nw.assert_convergence()
+
+
+@pytest.mark.filterwarnings("error::FutureWarning")
+@pytest.mark.parametrize("skip_fallbacks", [True, False])
+def test_skip_fallbacks_explicit_is_silent(skip_fallbacks):
+    nw = _compressor_heater_network()
+    nw.solve("design", max_iter=2, skip_fallbacks=skip_fallbacks)
+    assert not nw.converged
 
 
 def test_skip_fallbacks_kept_on_continue():

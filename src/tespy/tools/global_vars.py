@@ -97,7 +97,7 @@ class CombustionGases:
             "ethane": {"hf": -84.0, "LHV": None},
             "propane":{"hf": -103.8, "LHV": None},
             "butane":{"hf": -125.7, "LHV": None},
-            "nDodecane":{"hf": -289.4, "LHV": None},
+            "nDodecane": {"hf": -350.9, "LHV": None},
             "Dichloroethane":{"hf": -129.79, "LHV": None},
             "CO":{"hf": -110.5, "LHV": None},
         }
@@ -108,12 +108,24 @@ class CombustionGases:
         Parameters
         ----------
         fluid : str
-            name of the fluid. Must be a valid fluid within the fluid property
-            backend.
-        hf: float
-            specific enthalpy of formation at standard conditions in kJ/mol
-        LHV: float
-            lower heating value of the fuel in J/kg
+            Name of the fluid. Must be a valid fluid within the fluid property
+            back end and must only contain carbon, hydrogen and oxygen.
+
+        hf : float
+            Molar enthalpy of formation in kJ/mol of the pure fluid at 25 °C
+            and 1 bar.
+
+        LHV : float
+            Lower heating value in J/kg of the pure fluid at 25 °C and 1 bar.
+            If given, it is used instead of the value calculated from
+            :code:`hf`.
+
+        Note
+        ----
+        Both values refer to the phase the pure fluid has at 25 °C and
+        1 bar, e.g. the liquid for ethanol or n-dodecane, also if the fuel is
+        fed as vapor. The combustion components account for the actual state
+        of the fuel at their inlets.
         """
         self.fluids[fluid] = {"hf": hf, "LHV": LHV}
 

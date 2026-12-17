@@ -81,6 +81,12 @@ API Changes
 - :code:`del_subsystems` also removes the connections attached to the
   subsystem from outside, which otherwise leave a network that fails the
   topology check. Pass :code:`with_boundary=False` to keep them.
+- The formation enthalpy :code:`hf` and the lower heating value :code:`LHV`
+  of a fuel in :code:`COMBUSTION_FLUIDS` refer to the pure fuel at 25 °C and
+  1 bar, i.e. to the liquid for fuels like ethanol. Check the values of the
+  fuels you added. :code:`nDodecane` uses the value of the liquid now, and
+  results of gaseous fuel mixtures change slightly
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
 
 Bug Fixes
 #########
@@ -97,6 +103,21 @@ Bug Fixes
   solve of the network was read in SI units instead of the network's default
   units, if the characteristic does not specify its own units
   (`PR #1151 <https://github.com/oemof/tespy/pull/1151>`__).
+- Nitric oxide formation with :code:`f_nox` in the combustion components
+  conserves mass now, and the mass of NO is the specified share of the inlet
+  mass flow instead of half of it. If the excess oxygen does not suffice for
+  it, a warning is issued and the network status is 1. The formation
+  enthalpy is also part of the energy
+  balance of :code:`DiabaticCombustionChamber` and :code:`CombustionEngine`
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- For fuels that are liquid at 25 °C and 1 bar the heat release in the
+  combustion components was about 0.8 % too high and changed with the
+  dilution of the fuel, see the API change on the reference state of fuels
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- Fuels with other elements than carbon, hydrogen and oxygen, e.g.
+  :code:`Dichloroethane`, are rejected by the combustion components, because
+  these elements were missing in the flue gas
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
 
 Other Changes
 #############

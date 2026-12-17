@@ -179,7 +179,7 @@ class TestCombustion:
             self, register_fuel, registered, used
         ):
         """A registered fuel burns under any of its names."""
-        register_fuel(registered, hf=-167.1)
+        register_fuel(registered, hf=-198.7)
         instance = CombustionChamber("combustion chamber")
         self.setup_CombustionChamber_network(instance)
 
@@ -193,8 +193,8 @@ class TestCombustion:
 
         assert instance.fuel_list == {"CH4", used}
         assert self.c3.fluid.val[used] == approx(0, abs=1e-9)
-        # n-hexane at 25 degC, gaseous fuel and gaseous water
-        assert instance.fuels[used]["LHV"] == approx(45.1e6, rel=5e-3)
+        # n-hexane at 25 degC, liquid fuel and gaseous water
+        assert instance.fuels[used]["LHV"] == approx(44.7e6, rel=5e-3)
 
     @mark.parametrize("registered,used", [
         ("n-Hexane", "n-Hexane"),
@@ -282,10 +282,9 @@ class TestCombustion:
         instance.set_attr(f_nox=f_nox)
         self.nw.solve('design')
         self.nw.assert_convergence()
-        # here we need to actually check what is the expected result
         mass_NO = self.c3.fluid.val["NO"] * self.c3.m.val_SI
         mass_inlet = self.c1.m.val_SI + self.c2.m.val_SI
-        assert approx(mass_NO) == mass_inlet * f_nox / 2
+        assert approx(mass_NO) == mass_inlet * f_nox
 
         M_NO = self.c3.fluid_data["NO"]["wrapper"]._molar_mass
         M_N2 = self.c1.fluid_data["N2"]["wrapper"]._molar_mass

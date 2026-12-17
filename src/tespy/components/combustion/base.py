@@ -337,7 +337,7 @@ class CombustionChamber(Component):
             else:
                 setattr(self, fluid.lower(), next(iter(found)))
 
-        self._fuel_reference_enthalpy = {}
+        self._fuel_reference = {}
         self.fuels = {}
         for f in self.fuel_list:
             self.fuels[f] = {}
@@ -633,19 +633,26 @@ class CombustionChamber(Component):
             ]
         }
 
-    def _reference_enthalpy(self, c):
+    def _reference_property(self, c, mixture_property, fluid_property):
         r"""
-        Calculate the specific enthalpy of a connection's fluid at reference.
+        Calculate a specific property of a connection's fluid at reference.
 
         Parameters
         ----------
         c : tespy.connections.connection.Connection
-            Connection to calculate the reference enthalpy for.
+            Connection to calculate the reference property for.
+
+        mixture_property : callable
+            Property function of the mixture, e.g. :code:`h_mix_pT`.
+
+        fluid_property : str
+            Name of the same function of the fluid property wrapper, e.g.
+            :code:`"h_pT"`.
 
         Returns
         -------
-        h : float
-            Specific enthalpy at reference state.
+        value : float
+            Specific property at reference state.
 
         Note
         ----
@@ -661,7 +668,9 @@ class CombustionChamber(Component):
         """
         T_ref = 298.15
         p_ref = 1e5
-        h = h_mix_pT(p_ref, T_ref, c.fluid_data, mixing_rule="forced-gas")
+        value = mixture_property(
+            p_ref, T_ref, c.fluid_data, mixing_rule="forced-gas"
+        )
         fuels = [
             f for f in self.fuel_list
             if _is_larger_than_precision(c.fluid.val.get(f, 0))
@@ -670,15 +679,35 @@ class CombustionChamber(Component):
             molar_fractions = get_molar_fractions(c.fluid_data)
             for f in fuels:
                 wrapper = c.fluid_data[f]["wrapper"]
-                if wrapper not in self._fuel_reference_enthalpy:
-                    self._fuel_reference_enthalpy[wrapper] = wrapper.h_pT(
-                        p_ref, T_ref
-                    )
-                h += c.fluid.val[f] * (
-                    self._fuel_reference_enthalpy[wrapper]
-                    - wrapper.h_pT(p_ref * molar_fractions[f], T_ref)
+                pure_fuel = getattr(wrapper, fluid_property)
+                key = (wrapper, fluid_property)
+                if key not in self._fuel_reference:
+                    self._fuel_reference[key] = pure_fuel(p_ref, T_ref)
+                value += c.fluid.val[f] * (
+                    self._fuel_reference[key]
+                    - pure_fuel(p_ref * molar_fractions[f], T_ref)
                 )
-        return h
+        return value
+
+    def _reference_enthalpy(self, c):
+        r"""
+        Calculate the specific enthalpy of a connection's fluid at reference.
+
+        See :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`
+        for the reference state.
+        """
+        return self._reference_property(c, h_mix_pT, "h_pT")
+
+    def _reference_entropy(self, c):
+        r"""
+        Calculate the specific entropy of a connection's fluid at reference.
+
+        See :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`
+        for the reference state.
+        """
+        return self._reference_property(c, s_mix_pT, "s_pT")
 
     def _enthalpy_flow_balance(self):
         r"""
@@ -748,8 +777,8 @@ class CombustionChamber(Component):
 
         Note
         ----
-        For the reference state see :py:meth:`_reference_enthalpy
-        <tespy.components.combustion.base.CombustionChamber._reference_enthalpy>`,
+        For the reference state see :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`,
         for the heat of the formation of nitric oxide
         :py:meth:`_calc_no_formation_heat
         <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.
@@ -1153,14 +1182,8 @@ class CombustionChamber(Component):
         The methodology for entropy analysis of combustion processes is derived
         from :cite:`Tuschy2001`. Similar to the energy balance of a combustion
         reaction, we need to define the same reference state for the entropy
-        balance of the combustion. The temperature for the reference state is
-        set to 25 °C and reference pressure is 1 bar. As the water in the flue
-        gas may be liquid but the thermodynamic temperature of heat of
-        combustion refers to the lower heating value, the water is forced to
-        gas at the reference point by considering evaporation.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        balance of the combustion, see :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`.
 
         .. math::
 
@@ -1172,16 +1195,13 @@ class CombustionChamber(Component):
             \left( s_{\text{in,}i} - s_{\text{in,ref,}i} \right)\\
             \dot{S}_\text{irr}= 0\\
         """
-        T_ref = 298.15
-        p_ref = 1e5
-        o = self.outl[0]
-        self.S_comb = o.m.val_SI * (
-            o.s.val_SI - s_mix_pT(p_ref, T_ref, o.fluid_data, "forced-gas")
-        )
+        inl, outl = self._get_combustion_connections()
+        o = outl[0]
+        self.S_comb = o.m.val_SI * (o.s.val_SI - self._reference_entropy(o))
 
-        for i in self.inl:
-            self.S_Qcomb -= i.m.val_SI * (
-                i.s.val_SI - s_mix_pT(p_ref, T_ref, i.fluid_data, "forced-gas")
+        for i in inl:
+            self.S_comb -= i.m.val_SI * (
+                i.s.val_SI - self._reference_entropy(i)
             )
 
         self.S_irr = 0

@@ -117,6 +117,10 @@ Bug Fixes
   :code:`Dichloroethane`, are rejected by the combustion components, because
   these elements were missing in the flue gas
   (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
+- :code:`entropy_balance` of the combustion components works again. It
+  failed, because the mixing rule :code:`"forced-gas"` had no entropy
+  function, and it uses the same reference state as the energy balance now
+  (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
 
 Other Changes
 #############

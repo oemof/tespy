@@ -286,8 +286,8 @@ class DiabaticCombustionChamber(CombustionChamber):
 
         Note
         ----
-        For the reference state see :py:meth:`_reference_enthalpy
-        <tespy.components.combustion.base.CombustionChamber._reference_enthalpy>`,
+        For the reference state see :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`,
         for the heat of the formation of nitric oxide
         :py:meth:`_calc_no_formation_heat
         <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.

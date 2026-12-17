@@ -106,13 +106,13 @@ Bug Fixes
   cross the temperatures of a heat exchanger after a specification has
   changed, are repaired before solving. Before, such calculations stalled or
   ended at zero mass flow
-  (`Issue #1157 <https://github.com/oemof/tespy/issues/1157>`__).
+  (`PR #1161 <https://github.com/oemof/tespy/pull/1161>`__).
 - :code:`init_previous=False` discards the previous solution. Before, it had
   no effect on mass flow, pressure and enthalpy. A starting value specified
   by the user takes precedence over the :code:`init_path` and belongs to one
   solve: also a failed solve consumes it, including :code:`T0` and
   :code:`x0`
-  (`Issue #1157 <https://github.com/oemof/tespy/issues/1157>`__).
+  (`PR #1161 <https://github.com/oemof/tespy/pull/1161>`__).
 - The starting enthalpy of a :code:`Merge` inlet does not take the value of
   the other inlets anymore, e.g. liquid and vapor at an open intercooler.
 - A characteristic passed as a dictionary with :code:`char_func` after a first

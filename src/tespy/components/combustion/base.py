@@ -567,14 +567,14 @@ class CombustionChamber(Component):
             for i in inl
         )
         # N2 + O2 -> 2 NO
-        M_no = (
+        M_NO = (
             inl[0].fluid.wrapper[self.n2]._molar_mass
             + inl[0].fluid.wrapper[self.o2]._molar_mass
         ) / 2
-        n_no = 0
+        n_NO = 0
         if self.f_nox.is_set and self.lamb.val_SI >= 1:
-            n_no = min(
-                (inl[0].m.val_SI + inl[1].m.val_SI) * self.f_nox.val_SI / M_no,
+            n_NO = min(
+                (inl[0].m.val_SI + inl[1].m.val_SI) * self.f_nox.val_SI / M_NO,
                 2 * n_nitrogen,
                 2 * n_oxygen * (1 - 1 / self.lamb.val_SI)
             )
@@ -589,7 +589,7 @@ class CombustionChamber(Component):
                 if self.lamb.val_SI < 1:
                     dn = -n_oxygen
                 else:
-                    dn = -(n_oxygen / self.lamb.val_SI + n_no / 2)
+                    dn = -(n_oxygen / self.lamb.val_SI + n_NO / 2)
                 dm = dn * inl[0].fluid.wrapper[self.o2]._molar_mass
             elif fluid in self.fuel_list:
                 if self.lamb.val_SI < 1:
@@ -605,9 +605,9 @@ class CombustionChamber(Component):
                 dm = -(n_fuel[fluid] - n_fuel_exc) * inl[0].fluid.wrapper[fluid]._molar_mass
             elif fluid == self.n2:
                 # TODO: take into account existing NO in inlets
-                dm = -n_no / 2 * inl[0].fluid.wrapper[self.n2]._molar_mass
+                dm = -n_NO / 2 * inl[0].fluid.wrapper[self.n2]._molar_mass
             elif fluid == self.no:
-                dm = n_no * M_no
+                dm = n_NO * M_NO
             else:
                 dm = 0
 
@@ -734,7 +734,7 @@ class CombustionChamber(Component):
             for o in outl
         )
 
-    def _calc_no_formation_heat(self):
+    def _calc_NO_formation_heat(self):
         r"""
         Calculate the heat consumed by the formation of nitric oxide.
 
@@ -748,10 +748,10 @@ class CombustionChamber(Component):
 
         inl, outl = self._get_combustion_connections()
         o = outl[0]
-        m_no = o.fluid.val.get(self.no, 0) * o.m.val_SI - sum(
+        m_NO = o.fluid.val.get(self.no, 0) * o.m.val_SI - sum(
             i.fluid.val.get(self.no, 0) * i.m.val_SI for i in inl
         )
-        return 90.3e3 * m_no / o.fluid.wrapper[self.no]._molar_mass
+        return 90.3e3 * m_NO / o.fluid.wrapper[self.no]._molar_mass
 
     def energy_balance_func(self):
         r"""
@@ -780,12 +780,12 @@ class CombustionChamber(Component):
         For the reference state see :py:meth:`_reference_property
         <tespy.components.combustion.base.CombustionChamber._reference_property>`,
         for the heat of the formation of nitric oxide
-        :py:meth:`_calc_no_formation_heat
-        <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.
+        :py:meth:`_calc_NO_formation_heat
+        <tespy.components.combustion.base.CombustionChamber._calc_NO_formation_heat>`.
         """
         return (
             self._enthalpy_flow_balance() + self._calc_ti()
-            - self._calc_no_formation_heat()
+            - self._calc_NO_formation_heat()
         )
 
     def energy_balance_dependents(self):

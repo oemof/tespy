@@ -289,17 +289,17 @@ class DiabaticCombustionChamber(CombustionChamber):
         For the reference state see :py:meth:`_reference_property
         <tespy.components.combustion.base.CombustionChamber._reference_property>`,
         for the heat of the formation of nitric oxide
-        :py:meth:`_calc_no_formation_heat
-        <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.
+        :py:meth:`_calc_NO_formation_heat
+        <tespy.components.combustion.base.CombustionChamber._calc_NO_formation_heat>`.
         """
         return (
             self._enthalpy_flow_balance() + self._calc_ti() * self.eta.val_SI
-            - self._calc_no_formation_heat()
+            - self._calc_NO_formation_heat()
         )
 
     def _calc_eta(self):
         return (
-            self._calc_no_formation_heat() - self._enthalpy_flow_balance()
+            self._calc_NO_formation_heat() - self._enthalpy_flow_balance()
         ) / self.ti.val_SI
 
     def _calc_Qloss(self):

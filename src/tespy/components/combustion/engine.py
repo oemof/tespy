@@ -539,19 +539,16 @@ class CombustionEngine(CombustionChamber):
                 & + LHV_{fuel} \cdot
                 \left(\sum_j \left(\dot{m}_{in,j} \cdot x_{fuel,j} \right)-
                 \dot{m}_{out,3} \cdot x_{fuel,3} \right)\\
-                & - \dot{Q}_1 - \dot{Q}_2 - P - \dot{Q}_{loss}\\
+                & - \dot{Q}_{NO} + \dot{Q}_1 + \dot{Q}_2 + P + \dot{Q}_{loss}\\
                 \end{split}\\
                 \forall i \in [1,2] j \in [3,4]
 
         Note
         ----
-        The temperature for the reference state is set to 25 °C, thus
-        the water may be liquid. In order to make sure, the state is
-        referring to the lower heating value, the necessary enthalpy
-        difference for evaporation is added.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        :math:`\dot{Q}_1`, :math:`\dot{Q}_2`, :math:`P` and
+        :math:`\dot{Q}_{loss}` are negative, as they leave the component. For
+        the reference state see :py:meth:`_reference_enthalpy
+        <tespy.components.combustion.base.CombustionChamber._reference_enthalpy>`.
         """
         res = super().energy_balance_func()
 

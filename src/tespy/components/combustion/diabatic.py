@@ -17,7 +17,6 @@ from tespy.components import CombustionChamber
 from tespy.components.component import component_registry
 from tespy.tools import logger
 from tespy.tools.data_containers import ComponentParameter
-from tespy.tools.fluid_properties import h_mix_pT
 
 
 @component_registry
@@ -272,54 +271,31 @@ class DiabaticCombustionChamber(CombustionChamber):
                 \begin{split}
                 0 = & \sum_i \dot{m}_{in,i} \cdot
                 \left( h_{in,i} - h_{in,i,ref} \right)\\
-                & -\dot{m}_{out,2}\cdot\left( h_{out,1}-h_{out,1,ref} \right)\\
+                & -\dot{m}_{out,1}\cdot\left( h_{out,1}-h_{out,1,ref} \right)\\
                 & + LHV_{fuel} \cdot\left(\sum_i\dot{m}_{in,i}\cdot
                 x_{fuel,in,i}- \dot{m}_{out,1} \cdot x_{fuel} \right)
-                \cdot \eta
+                \cdot \eta - \dot{Q}_{NO}
                 \end{split}\\
 
                 \forall i \in \text{inlets}
 
         Note
         ----
-        The temperature for the reference state is set to 25 °C, thus
-        the water may be liquid. In order to make sure, the state is
-        referring to the lower heating value, the state of the water in the
-        flue gas is forced to gaseous.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        For the reference state see :py:meth:`_reference_enthalpy
+        <tespy.components.combustion.base.CombustionChamber._reference_enthalpy>`,
+        for the heat of the formation of nitric oxide
+        :py:meth:`_calc_no_formation_heat
+        <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.
         """
-        T_ref = 298.15
-        p_ref = 1e5
-
-        res = 0
-        for i in self.inl:
-            res += i.m.val_SI * (
-                i.h.val_SI
-                - h_mix_pT(p_ref, T_ref, i.fluid_data, mixing_rule="forced-gas")
-            )
-
-        for o in self.outl:
-            res -= o.m.val_SI * (
-                o.h.val_SI
-                - h_mix_pT(p_ref, T_ref, o.fluid_data, mixing_rule="forced-gas")
-            )
-
-        res += self._calc_ti() * self.eta.val_SI
-        return res
+        return (
+            self._enthalpy_flow_balance() + self._calc_ti() * self.eta.val_SI
+            - self._calc_no_formation_heat()
+        )
 
     def _calc_eta(self):
-        T_ref, p_ref = 298.15, 1e5
-        res = sum(
-            i.m.val_SI * (i.h.val_SI - h_mix_pT(p_ref, T_ref, i.fluid_data, mixing_rule="forced-gas"))
-            for i in self.inl
-        )
-        res -= sum(
-            o.m.val_SI * (o.h.val_SI - h_mix_pT(p_ref, T_ref, o.fluid_data, mixing_rule="forced-gas"))
-            for o in self.outl
-        )
-        return -res / self.ti.val_SI
+        return (
+            self._calc_no_formation_heat() - self._enthalpy_flow_balance()
+        ) / self.ti.val_SI
 
     def _calc_Qloss(self):
         return -(1 - self.eta.val_SI) * self.ti.val_SI

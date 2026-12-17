@@ -17,7 +17,9 @@ from tespy.tools.data_containers import ComponentParameter
 from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import s_mix_pT
+from tespy.tools.fluid_properties.helpers import _is_larger_than_precision
 from tespy.tools.fluid_properties.helpers import fluid_structure
+from tespy.tools.fluid_properties.helpers import get_molar_fractions
 from tespy.tools.fluid_properties.wrappers import CoolPropWrapper
 from tespy.tools.global_vars import COMBUSTION_FLUIDS
 from tespy.tools.global_vars import FLUID_ALIASES
@@ -165,11 +167,13 @@ class CombustionChamber(Component):
     You can add a custom combustion fluid if you need. The combustion gas must
     be available in fluid property back-end and you need to provide the name of
     the fluid as well as its formation enthalpy :code:`hf` **in kJ/mol** or the
-    lower heating value :code:`LHV` in **J/kg**. For example, let's use
-    :code:`ethanol` and :code:`acetone` as examples:
+    lower heating value :code:`LHV` in **J/kg**. Both refer to the pure fuel
+    at 25 °C and 1 bar, which is the liquid for :code:`ethanol` and
+    :code:`acetone`. Only fuels made of carbon, hydrogen and oxygen can be
+    added:
 
     >>> from tespy.tools import COMBUSTION_FLUIDS
-    >>> COMBUSTION_FLUIDS.add_fluid("ethanol", hf=-234.95)
+    >>> COMBUSTION_FLUIDS.add_fluid("ethanol", hf=-277.6)
     >>> COMBUSTION_FLUIDS.add_fluid("acetone", LHV=28.603e6)
 
     >>> sf_comb.set_attr(fluid={"acetone": 1})
@@ -179,7 +183,7 @@ class CombustionChamber(Component):
     >>> sf_comb.set_attr(fluid={"ethanol": 1})
     >>> nw.solve("design")
     >>> round(comb_fg.T.val, 1)
-    1241.7
+    1204.7
     """
 
     def get_parameters(self):
@@ -332,6 +336,15 @@ class CombustionChamber(Component):
         for f in self.fuel_list:
             self.fuels[f] = {}
             structure = fluid_structure(f)
+            other_elements = sorted(set(structure) - {"C", "H", "O"})
+            if other_elements:
+                msg = (
+                    f"The fuel {f} at component {self.label} contains "
+                    f"{', '.join(other_elements)}. Only fuels made of C, H "
+                    "and O can be burned, use a different fuel."
+                )
+                logger.error(msg)
+                raise TESPyComponentError(msg)
             for el in ["C", "H", "O"]:
                 if el in structure:
                     self.fuels[f][el] = structure[el]
@@ -352,6 +365,9 @@ class CombustionChamber(Component):
 
         - Source for fluids O2, H2O and CO2: :cite:`CODATA1989`
         - Source for all other fluids: :cite:`CRCHandbook2021`
+
+        The formation enthalpy of the fuel refers to the pure fuel at 25 °C
+        and 1 bar, the water in the products is gaseous.
 
         Parameters
         ----------
@@ -539,19 +555,23 @@ class CombustionChamber(Component):
             n_h_exc = 0
             n_c_exc = 0
 
-        M_no = (
-            inl[0].fluid.wrapper[self.n2]._molar_mass
-            + inl[0].fluid.wrapper[self.o2]._molar_mass
-        )
-        if self.f_nox.is_set:
-            n_nox_param = (inl[0].m.val_SI + inl[1].m.val_SI) * self.f_nox.val_SI / M_no
-        else:
-            n_nox_param = 0
         n_nitrogen = sum(
             i.m.val_SI * i.fluid.val.get(self.n2, 0)
             / inl[0].fluid.wrapper[self.n2]._molar_mass
             for i in inl
         )
+        # N2 + O2 -> 2 NO
+        M_no = (
+            inl[0].fluid.wrapper[self.n2]._molar_mass
+            + inl[0].fluid.wrapper[self.o2]._molar_mass
+        ) / 2
+        n_no = 0
+        if self.f_nox.is_set and self.lamb.val_SI >= 1:
+            n_no = min(
+                (inl[0].m.val_SI + inl[1].m.val_SI) * self.f_nox.val_SI / M_no,
+                2 * n_nitrogen,
+                2 * n_oxygen * (1 - 1 / self.lamb.val_SI)
+            )
 
         residual = []
         for fluid in self.fluid_eqs_list:
@@ -562,10 +582,8 @@ class CombustionChamber(Component):
             elif fluid == self.o2:
                 if self.lamb.val_SI < 1:
                     dn = -n_oxygen
-                elif n_nitrogen >= n_nox_param * 0.5:
-                    dn = -(n_oxygen / self.lamb.val_SI - n_nox_param * 0.5)
                 else:
-                    dn = -(n_oxygen / self.lamb.val_SI - n_nitrogen)
+                    dn = -(n_oxygen / self.lamb.val_SI + n_no / 2)
                 dm = dn * inl[0].fluid.wrapper[self.o2]._molar_mass
             elif fluid in self.fuel_list:
                 if self.lamb.val_SI < 1:
@@ -581,21 +599,9 @@ class CombustionChamber(Component):
                 dm = -(n_fuel[fluid] - n_fuel_exc) * inl[0].fluid.wrapper[fluid]._molar_mass
             elif fluid == self.n2:
                 # TODO: take into account existing NO in inlets
-                if self.lamb.val_SI < 1:
-                    dn = 0
-                elif n_nitrogen >= n_nox_param * 0.5:
-                    dn = -(n_nox_param * 0.5)
-                else:
-                    dn = -n_nitrogen
-                dm = dn * inl[0].fluid.wrapper[self.n2]._molar_mass
+                dm = -n_no / 2 * inl[0].fluid.wrapper[self.n2]._molar_mass
             elif fluid == self.no:
-                if self.lamb.val_SI < 1:
-                    dn = 0
-                elif n_nitrogen >= n_nox_param * 0.5:
-                    dn = n_nox_param
-                else:
-                    dn = n_nitrogen * 2
-                dm = dn * M_no / 2
+                dm = n_no * M_no
             else:
                 dm = 0
 
@@ -621,6 +627,93 @@ class CombustionChamber(Component):
             ]
         }
 
+    def _reference_enthalpy(self, c):
+        r"""
+        Calculate the specific enthalpy of a connection's fluid at reference.
+
+        Parameters
+        ----------
+        c : tespy.connections.connection.Connection
+            Connection to calculate the reference enthalpy for.
+
+        Returns
+        -------
+        h : float
+            Specific enthalpy at reference state.
+
+        Note
+        ----
+        The reference state has to match the state the lower heating value
+        refers to:
+
+        - Reference temperature: 298.15 K.
+        - Reference pressure: 1 bar.
+        - The water is gaseous, also if it would condense at 25 °C.
+        - A fuel is in the state of the pure fuel at 25 °C and 1 bar, i.e.
+          n-dodecane is liquid. Fuel vapour in a gas mixture brings its
+          evaporation enthalpy into the balance.
+        """
+        T_ref = 298.15
+        p_ref = 1e5
+        h = h_mix_pT(p_ref, T_ref, c.fluid_data, mixing_rule="forced-gas")
+        fuels = [
+            f for f in self.fuel_list
+            if _is_larger_than_precision(c.fluid.val.get(f, 0))
+        ]
+        if fuels:
+            molar_fractions = get_molar_fractions(c.fluid_data)
+            for f in fuels:
+                wrapper = c.fluid_data[f]["wrapper"]
+                h += c.fluid.val[f] * (
+                    wrapper.h_pT(p_ref, T_ref)
+                    - wrapper.h_pT(p_ref * molar_fractions[f], T_ref)
+                )
+        return h
+
+    def _enthalpy_flow_balance(self):
+        r"""
+        Calculate the enthalpy flow of the reactants minus the flue gas.
+
+        Returns
+        -------
+        H : float
+            Enthalpy flow balance relative to the reference state.
+
+            .. math::
+
+                \dot{H} = \sum_i \dot{m}_{in,i} \cdot
+                \left( h_{in,i} - h_{in,i,ref} \right)
+                - \dot{m}_{out,1} \cdot
+                \left( h_{out,1} - h_{out,1,ref} \right)
+        """
+        inl, outl = self._get_combustion_connections()
+        return sum(
+            i.m.val_SI * (i.h.val_SI - self._reference_enthalpy(i))
+            for i in inl
+        ) - sum(
+            o.m.val_SI * (o.h.val_SI - self._reference_enthalpy(o))
+            for o in outl
+        )
+
+    def _calc_no_formation_heat(self):
+        r"""
+        Calculate the heat consumed by the formation of nitric oxide.
+
+        Returns
+        -------
+        Q : float
+            Heat of the endothermal formation of NO (90.3 kJ/mol).
+        """
+        if not self.f_nox.is_set:
+            return 0
+
+        inl, outl = self._get_combustion_connections()
+        o = outl[0]
+        m_no = o.fluid.val.get(self.no, 0) * o.m.val_SI - sum(
+            i.fluid.val.get(self.no, 0) * i.m.val_SI for i in inl
+        )
+        return 90.3e3 * m_no / o.fluid.wrapper[self.no]._molar_mass
+
     def energy_balance_func(self):
         r"""
         Calculate the energy balance of the adiabatic combustion chamber.
@@ -635,52 +728,26 @@ class CombustionChamber(Component):
                 \begin{split}
                 0 = & \sum_i \dot{m}_{in,i} \cdot
                 \left( h_{in,i} - h_{in,i,ref} \right)\\
-                & -\dot{m}_{out,2}\cdot\left( h_{out,1}-h_{out,1,ref} \right)\\
+                & -\dot{m}_{out,1}\cdot\left( h_{out,1}-h_{out,1,ref} \right)\\
                 & + LHV_{fuel} \cdot\left(\sum_i\dot{m}_{in,i}\cdot
                 x_{fuel,in,i}- \dot{m}_{out,1} \cdot x_{fuel} \right)
+                - \dot{Q}_{NO}
                 \end{split}\\
 
                 \forall i \in \text{inlets}
 
         Note
         ----
-        The temperature for the reference state is set to 25 °C, thus
-        the water may be liquid. In order to make sure, the state is
-        referring to the lower heating value, the state of the water in the
-        flue gas is forced to gaseous.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        For the reference state see :py:meth:`_reference_enthalpy
+        <tespy.components.combustion.base.CombustionChamber._reference_enthalpy>`,
+        for the heat of the formation of nitric oxide
+        :py:meth:`_calc_no_formation_heat
+        <tespy.components.combustion.base.CombustionChamber._calc_no_formation_heat>`.
         """
-        
-        inl, outl = self._get_combustion_connections()
-        T_ref = 298.15
-        p_ref = 1e5
-
-        res = 0
-        for i in inl:
-            res += i.m.val_SI * (
-                i.h.val_SI
-                - h_mix_pT(p_ref, T_ref, i.fluid_data, mixing_rule="forced-gas")
-            )
-
-        for o in outl:
-            res -= o.m.val_SI * (
-                o.h.val_SI
-                - h_mix_pT(p_ref, T_ref, o.fluid_data, mixing_rule="forced-gas")
-            )
-
-        res += self._calc_ti()
-        if self.f_nox.is_set:
-            # NO is endothermal reaction 90.3 kJ/mol
-            NO_in = sum(i.fluid.val.get(self.no, 0) * i.m.val_SI for i in inl)
-            o = self.outl[0]
-            NO_out = o.fluid.val.get(self.no, 0) * o.m.val_SI  # kg / s
-            res -= (
-                90.30 * 1e3 * (NO_out - NO_in)  # J/mol * kg/s
-                / o.fluid.wrapper[self.no]._molar_mass # kg / mol
-            )
-        return res
+        return (
+            self._enthalpy_flow_balance() + self._calc_ti()
+            - self._calc_no_formation_heat()
+        )
 
     def energy_balance_dependents(self):
         inl, outl = self._get_combustion_connections()
@@ -702,8 +769,9 @@ class CombustionChamber(Component):
 
             .. math::
 
-                0 = \frac{\dot{m}_{f,m}}{\dot{m}_{O_2,m} \cdot
-                \left(n_{C,fuel} + 0.25 \cdot n_{H,fuel}\right)} - \lambda
+                0 = \frac{\dot{m}_{O_2,m}}{\dot{m}_{f,m} \cdot
+                \left(n_{C,fuel} + 0.25 \cdot n_{H,fuel}
+                - 0.5 \cdot n_{O,fuel}\right)} - \lambda
 
                 \dot{m}_{fluid,m} = \sum_i \frac{x_{fluid,i} \cdot \dot{m}_{i}}
                 {M_{fluid}}\\ \forall i \in inlets
@@ -731,8 +799,9 @@ class CombustionChamber(Component):
 
             .. math::
 
-                \lambda = \frac{\dot{m}_{f,m}}{\dot{m}_{O_2,m} \cdot
-                \left(n_{C,fuel} + 0.25 \cdot n_{H,fuel}\right)}
+                \lambda = \frac{\dot{m}_{O_2,m}}{\dot{m}_{f,m} \cdot
+                \left(n_{C,fuel} + 0.25 \cdot n_{H,fuel}
+                - 0.5 \cdot n_{O,fuel}\right)}
 
                 \dot{m}_{fluid,m} = \sum_i \frac{x_{fluid,i} \cdot \dot{m}_{i}}
                 {M_{fluid}}\\ \forall i \in inlets

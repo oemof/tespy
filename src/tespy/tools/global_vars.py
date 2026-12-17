@@ -97,8 +97,7 @@ class CombustionGases:
             "ethane": {"hf": -84.0, "LHV": None},
             "propane":{"hf": -103.8, "LHV": None},
             "butane":{"hf": -125.7, "LHV": None},
-            "nDodecane":{"hf": -289.4, "LHV": None},
-            "Dichloroethane":{"hf": -129.79, "LHV": None},
+            "nDodecane": {"hf": -350.9, "LHV": None},
             "CO":{"hf": -110.5, "LHV": None},
         }
 

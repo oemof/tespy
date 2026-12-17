@@ -211,7 +211,7 @@ def test_nitric_oxide_limited_by_excess_oxygen(caplog):
     c2.set_attr(m=1)
     with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
         nw.solve("design")
-    nw.assert_convergence()
+    assert nw.status == 1
 
     m_in = c1.m.val_SI + c2.m.val_SI
     assert c3.m.val_SI * c3.fluid.val["NO"] < 0.5 * m_in * 0.05
@@ -228,7 +228,7 @@ def test_nitric_oxide_as_specified_does_not_warn(caplog):
     c2.set_attr(m=1)
     with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
         nw.solve("design")
-    nw.assert_convergence()
+    assert nw.status == 0
     assert _f_nox_warnings(caplog) == []
 
 

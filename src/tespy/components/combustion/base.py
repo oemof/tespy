@@ -923,15 +923,22 @@ class CombustionChamber(Component):
 
         return ti
 
-    def calc_parameters(self):
-        r"""Postprocessing parameter calculation."""
-        super().calc_parameters()
-        self._check_f_nox()
+    def check_parameter_bounds(self):
+        r"""Check parameter value limits and the nitric oxide generation."""
+        _no_limit_violated = super().check_parameter_bounds()
+        return self._check_f_nox() and _no_limit_violated
 
     def _check_f_nox(self):
-        r"""Warn if less nitric oxide than specified was formed."""
+        r"""
+        Check if the specified amount of nitric oxide was formed.
+
+        Returns
+        -------
+        bool
+            :code:`False` if less nitric oxide than specified was formed.
+        """
         if not self.f_nox.is_set:
-            return
+            return True
 
         inl, outl = self._get_combustion_connections()
         o = outl[0]
@@ -949,6 +956,9 @@ class CombustionChamber(Component):
                 "reduce f_nox."
             )
             logger.warning(msg)
+            return False
+
+        return True
 
     def convergence_check(self):
         r"""

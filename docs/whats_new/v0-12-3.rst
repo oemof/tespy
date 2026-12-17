@@ -105,8 +105,9 @@ Bug Fixes
   (`PR #1151 <https://github.com/oemof/tespy/pull/1151>`__).
 - Nitric oxide formation with :code:`f_nox` in the combustion components
   conserves mass now, and the mass of NO is the specified share of the inlet
-  mass flow instead of half of it. A warning is issued if the excess oxygen
-  does not suffice for it. The formation enthalpy is also part of the energy
+  mass flow instead of half of it. If the excess oxygen does not suffice for
+  it, a warning is issued and the network status is 1. The formation
+  enthalpy is also part of the energy
   balance of :code:`DiabaticCombustionChamber` and :code:`CombustionEngine`
   (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
 - For fuels that are liquid at 25 °C and 1 bar the heat release in the

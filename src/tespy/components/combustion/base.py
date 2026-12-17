@@ -741,7 +741,12 @@ class CombustionChamber(Component):
         Returns
         -------
         Q : float
-            Heat of the endothermal formation of NO (90.3 kJ/mol).
+            Heat of the endothermal formation of NO.
+
+        Note
+        ----
+        The molar formation enthalpy of NO at 25 °C is 90.3 kJ/mol
+        :cite:`Chase1998`.
         """
         if not self.f_nox.is_set:
             return 0

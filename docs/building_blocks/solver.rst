@@ -291,6 +291,19 @@ the verification of the full residual vector fails.
     specified issues a :code:`FutureWarning`. Pass
     :code:`skip_fallbacks=False` to keep the fallbacks.
 
+.. note::
+
+    Models with wrongly declared dependents may not converge in the block
+    solve, e.g. a custom component or a user defined equation that reads a
+    variable it does not declare as dependent. The blocks are then solved in
+    a wrong order and the verification of the full residual vector fails.
+    The simultaneous solution as fallback might still solve such a model,
+    without the fallbacks the calculation ends with :code:`status` 2. In this
+    case, check the declared dependents with
+    :code:`nw.print_dependents_check()` (see the section on
+    :ref:`variable fluid composition <solver_variable_composition_label>`)
+    and add the missing ones, or pass :code:`skip_fallbacks=False`.
+
 The simultaneous solution can be enforced with
 :code:`nw.solve(mode, block_solve=False)`.
 
@@ -314,7 +327,8 @@ subsequent block treats it as a constant, e.g. the water steam cycle of a heat
 recovery steam generator only depends on the flue gas composition through the
 heat exchangers. Should the inference miss a dependence, e.g. of a custom
 equation, the verification of the full residual vector after the block phase
-detects it and the simultaneous solution takes over.
+detects it. The simultaneous solution, which might recover from this, is only
+applied if the fallbacks are not skipped.
 
 To solve the composition simultaneously with the full system instead, pass
 

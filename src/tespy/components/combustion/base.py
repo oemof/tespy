@@ -926,23 +926,29 @@ class CombustionChamber(Component):
     def calc_parameters(self):
         r"""Postprocessing parameter calculation."""
         super().calc_parameters()
-        if self.f_nox.is_set:
-            inl, outl = self._get_combustion_connections()
-            o = outl[0]
-            m_in = sum(i.m.val_SI for i in inl)
-            f_nox = (
-                o.m.val_SI * o.fluid.val.get(self.no, 0)
-                - sum(i.m.val_SI * i.fluid.val.get(self.no, 0) for i in inl)
-            ) / m_in
-            if f_nox < self.f_nox.val_SI * (1 - 1e-6):
-                msg = (
-                    f"The nitric oxide generation rate at component "
-                    f"{self.label} is {f_nox:.3e} instead of the specified "
-                    f"f_nox of {self.f_nox.val_SI:.3e}, because the excess "
-                    "oxygen or the nitrogen is used up. Increase lamb or "
-                    "reduce f_nox."
-                )
-                logger.warning(msg)
+        self._check_f_nox()
+
+    def _check_f_nox(self):
+        r"""Warn if less nitric oxide than specified was formed."""
+        if not self.f_nox.is_set:
+            return
+
+        inl, outl = self._get_combustion_connections()
+        o = outl[0]
+        m_in = sum(i.m.val_SI for i in inl)
+        f_nox = (
+            o.m.val_SI * o.fluid.val.get(self.no, 0)
+            - sum(i.m.val_SI * i.fluid.val.get(self.no, 0) for i in inl)
+        ) / m_in
+        if f_nox < self.f_nox.val_SI * (1 - 1e-6):
+            msg = (
+                f"The nitric oxide generation rate at component "
+                f"{self.label} is {f_nox:.3e} instead of the specified "
+                f"f_nox of {self.f_nox.val_SI:.3e}, because the excess "
+                "oxygen or the nitrogen is used up. Increase lamb or "
+                "reduce f_nox."
+            )
+            logger.warning(msg)
 
     def convergence_check(self):
         r"""

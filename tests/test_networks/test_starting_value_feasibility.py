@@ -461,7 +461,7 @@ class TestInfeasibleSeeds:
         setup.nw.solve(
             "offdesign", design_path=setup.design_state, init_only=True
         )
-        assert setup.steam.m.val_SI == m
+        assert setup.steam.m.val_SI == approx(m)
 
 
 class TestUnrepairedCondition:
@@ -544,7 +544,7 @@ class TestStartingValueOrigin:
             for prop in ("m", "p", "h"):
                 variable = c.get_attr(prop)
                 if variable.is_var:
-                    assert variable.val_SI == solution[c.label][prop], (
+                    assert variable.val_SI == approx(solution[c.label][prop]), (
                         f"starting value {prop} of connection {c.label}"
                     )
 

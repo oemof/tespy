@@ -1926,6 +1926,8 @@ class Network:
         for c in self.conns["object"]:
             seeded += c._seed_starting_values(self.units)
 
+        num_repaired = self._problem.repair_infeasible_seeds(seeded)
+
         covered = self._problem.propagate_starting_values(seeded, ("m", "p"))
         num_propagated = len(covered)
         covered |= set(seeded)
@@ -1992,7 +1994,8 @@ class Network:
         msg = (
             f"Starting values: {num_init_path} connections from init_path, "
             f"{num_previous} from a previous solution, {num_generic} generic, "
-            f"{num_propagated} variables assigned by propagation."
+            f"{num_propagated} variables assigned by propagation, "
+            f"temperature conditions repaired: {num_repaired}."
         )
         logger.debug(msg)
 
@@ -3144,6 +3147,7 @@ class Network:
             logger.exception(msg)
             self._problem._release_pause()
             self._problem.unload_variables()
+            self._consume_starting_values()
             return
 
         self.status = self._problem.status
@@ -3153,6 +3157,7 @@ class Network:
             return
 
         self._problem.unload_variables()
+        self._consume_starting_values()
 
         if self.status == 3:
             logger.error(self._problem.singularity_msg)
@@ -3167,6 +3172,10 @@ class Network:
         msg = 'Calculation complete.'
         logger.info(msg)
         return
+
+    def _consume_starting_values(self):
+        for c in self.conns["object"]:
+            c._consume_starting_values()
 
     def _postprocess(self):
         r"""Calculate connection and component parameters."""

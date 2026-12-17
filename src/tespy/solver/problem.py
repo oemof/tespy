@@ -39,6 +39,11 @@ from tespy.tools.global_vars import SCALED_RESIDUAL_TOLERANCE
 # squares: low enough that any information transported by the guess edges
 # dominates, only holding the absolute level where nothing else reaches
 PRIOR_WEIGHT = 0.1
+# numerical noise of a converged solution with coinciding temperatures, in K
+TEMPERATURE_CONDITION_TOLERANCE = 1e-3
+# distance of a repaired starting temperature to its counterpart, in K
+TEMPERATURE_CONDITION_MARGIN = 1.0
+_PROPERTY_ERRORS = (ValueError, KeyError, IndexError, NotImplementedError)
 # rescue measures of the simultaneous solve on a singular jacobian
 SINGULAR_RESCUE_ITERATIONS = 20
 SINGULAR_RESCUE_DAMPING = 1e-3
@@ -1149,6 +1154,99 @@ class Problem:
                 variable_dict = self._variable_lookup[variable_num]
                 variable = variable_dict["object"].get_attr(variable_dict["property"])
                 variable.detach()
+
+    def repair_infeasible_seeds(self, seeded):
+        """Repair seeded starting values that contradict the specifications.
+
+        The values of a previous solution or an init file can violate the
+        temperature conditions of a component after a specification has
+        changed. At a violated condition the seeded value that determines
+        the temperature of the colder or of the hotter connection moves next
+        to the temperature of its counterpart, all other seeds are kept.
+        User provided starting values do not move. A violated condition
+        without a value to move is logged on debug level.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the seeded variables.
+
+        Returns
+        -------
+        int
+            Number of repaired conditions.
+        """
+        seeded = set(seeded)
+        user = set()
+        for c in self.network.conns["object"]:
+            for variable in c.get_variables().values():
+                if variable.is_var and variable._val0_user:
+                    user.add(variable._reference_container)
+        movable = seeded - user
+
+        conditions = [
+            (cp, condition)
+            for cp in self.network.comps["object"]
+            for condition in cp._temperature_conditions()
+        ]
+        num_repaired = 0
+        unresolved = {}
+        # a repaired value can be part of the condition of a neighbor
+        for _ in conditions:
+            unresolved = {}
+            moved = False
+            for cp, condition in conditions:
+                cold_side, hot_side = condition
+                colder, T_colder, move_colder, name_colder = cold_side
+                hotter, T_hotter, move_hotter, name_hotter = hot_side
+                references = {
+                    variable._reference_container
+                    for variable in (colder.p, colder.h, hotter.p, hotter.h)
+                    if variable.is_var
+                }
+                # an open value is still to be generated: nothing to check
+                if not references <= seeded:
+                    continue
+                try:
+                    T_cold = T_colder()
+                    T_hot = T_hotter()
+                except _PROPERTY_ERRORS:
+                    continue
+                if not T_hot - T_cold < -TEMPERATURE_CONDITION_TOLERANCE:
+                    continue
+
+                repaired = False
+                for move, T in (
+                        (move_colder, T_hot - TEMPERATURE_CONDITION_MARGIN),
+                        (move_hotter, T_cold + TEMPERATURE_CONDITION_MARGIN)
+                    ):
+                    try:
+                        repaired = move(T, movable)
+                    except _PROPERTY_ERRORS:
+                        continue
+                    if repaired:
+                        break
+                if repaired:
+                    moved = True
+                    num_repaired += 1
+                else:
+                    unresolved[(name_colder, name_hotter)] = (cp, T_cold, T_hot)
+            if not moved:
+                break
+
+        units = self.network.units
+        unit = units.default["temperature"]
+        for (name_colder, name_hotter), (cp, T_cold, T_hot) in unresolved.items():
+            T_cold = units.value_from_SI(T_cold, "K", unit)
+            T_hot = units.value_from_SI(T_hot, "K", unit)
+            msg = (
+                f"{cp.__class__.__name__} {cp.label}: the {name_hotter} "
+                f"({T_hot:.1f} {unit}) is below the {name_colder} "
+                f"({T_cold:.1f} {unit}) and no starting value of a previous "
+                "solution can be moved."
+            )
+            logger.debug(msg)
+        return num_repaired
 
     def starting_temperature_field(self):
         """Reconcile a temperature per connection for the starting values.

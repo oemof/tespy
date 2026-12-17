@@ -10,6 +10,7 @@ tests/test_components/test_combustion_balances.py
 SPDX-License-Identifier: MIT
 """
 import logging
+from types import SimpleNamespace
 
 import CoolProp.CoolProp as CP
 from pytest import approx
@@ -43,7 +44,7 @@ def register_fuel():
     COMBUSTION_FLUIDS.fluids = registered
 
 
-def _chamber_network(cls, fuel, air=AIR, **specs):
+def _chamber_network(cls, fuel, air=AIR, **specs) -> SimpleNamespace:
     nw = Network(iterinfo=False)
     nw.units.set_defaults(temperature="degC", pressure="bar")
     chamber = cls("chamber")
@@ -57,7 +58,33 @@ def _chamber_network(cls, fuel, air=AIR, **specs):
         c2.set_attr(p=1)
         chamber.set_attr(pr=1, eta=1)
     chamber.set_attr(**specs)
-    return nw, chamber, c1, c2, c3
+    return SimpleNamespace(
+        nw=nw, chamber=chamber, air=c1, fuel=c2, fluegas=c3
+    )
+
+
+def _engine_network(fuel, T, **specs) -> SimpleNamespace:
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="degC", pressure="bar")
+    engine = CombustionEngine("engine")
+    c1 = Connection(Source("air"), "out1", engine, "in3", label="air")
+    c2 = Connection(Source("fuel"), "out1", engine, "in4", label="fuel")
+    c3 = Connection(engine, "out3", Sink("flue gas"), "in1", label="fluegas")
+    c4 = Connection(Source("water 1"), "out1", engine, "in1", label="w1")
+    c5 = Connection(Source("water 2"), "out1", engine, "in2", label="w2")
+    c6 = Connection(engine, "out1", Sink("water sink 1"), "in1", label="w3")
+    c7 = Connection(engine, "out2", Sink("water sink 2"), "in1", label="w4")
+    e1 = PowerConnection(engine, "power", PowerSink("grid"), "power")
+    nw.add_conns(c1, c2, c3, c4, c5, c6, c7, e1)
+
+    engine.set_attr(pr1=0.99, pr2=0.99, lamb=2, ti=1e6, **specs)
+    c1.set_attr(p=5, T=T, fluid=AIR)
+    c2.set_attr(T=T, fluid=fuel)
+    c4.set_attr(p=3, T=60, m=50, fluid={"H2O": 1})
+    c5.set_attr(p=3, T=80, m=50, fluid={"H2O": 1})
+    return SimpleNamespace(
+        nw=nw, engine=engine, air=c1, fuel=c2, fluegas=c3
+    )
 
 
 def _atoms(connections):
@@ -103,35 +130,36 @@ def _no_formation_heat(inlets, outlet):
 def test_fuel_with_other_elements_is_rejected(register_fuel):
     """Only C, H and O have reaction products in the combustion model."""
     register_fuel("Ammonia", hf=-45.9)
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         CombustionChamber, {"Ammonia": 1}, lamb=2
     )
-    c2.set_attr(m=1)
+    setup.fuel.set_attr(m=1)
     with raises(TESPyComponentError, match="Ammonia"):
-        nw.solve("design")
+        setup.nw.solve("design")
 
 
 @mark.parametrize("fuel", [
     {"Dichloroethane": 1}, {"Dichloroethane": 0.5, "CH4": 0.5}
 ])
 def test_dichloroethane_is_rejected(fuel):
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         CombustionChamber, fuel, lamb=2
     )
-    c2.set_attr(m=1)
+    setup.fuel.set_attr(m=1)
     with raises(TESPyComponentError, match="Dichloroethane.*Cl"):
-        nw.solve("design")
+        setup.nw.solve("design")
 
 
 def test_dodecane_lower_heating_value_of_liquid_fuel():
     """n-dodecane is a liquid at 25 °C and 1 bar."""
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         CombustionChamber, {"nDodecane": 1}, lamb=3
     )
-    c2.set_attr(m=1)
-    nw.solve("design")
-    nw.assert_convergence()
-    assert chamber.fuels["nDodecane"]["LHV"] == approx(44.12e6, rel=1e-3)
+    setup.fuel.set_attr(m=1)
+    setup.nw.solve("design")
+    setup.nw.assert_convergence()
+    LHV = setup.chamber.fuels["nDodecane"]["LHV"]
+    assert LHV == approx(44.12e6, rel=1e-3)
 
 
 def test_fuel_vapour_carries_evaporation_enthalpy(register_fuel):
@@ -156,14 +184,17 @@ def test_fuel_vapour_carries_evaporation_enthalpy(register_fuel):
                 m_air + 0.8
             ),
         ]:
-        nw, chamber, c1, c2, c3 = _chamber_network(
+        setup: SimpleNamespace = _chamber_network(
             CombustionChamber, fuel, air=air
         )
-        c1.set_attr(m=m_oxidizer)
-        c2.set_attr(m=m_fuel)
-        nw.solve("design")
-        nw.assert_convergence()
-        results.append((c3.m.val_SI, c3.h.val_SI, dict(c3.fluid.val)))
+        setup.air.set_attr(m=m_oxidizer)
+        setup.fuel.set_attr(m=m_fuel)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        fluegas = setup.fluegas
+        results.append(
+            (fluegas.m.val_SI, fluegas.h.val_SI, dict(fluegas.fluid.val))
+        )
 
     (m_vapour, h_vapour, x_vapour), (m_liquid, h_liquid, x_liquid) = results
     assert m_vapour == approx(m_liquid)
@@ -179,19 +210,20 @@ def test_fuel_vapour_carries_evaporation_enthalpy(register_fuel):
 @mark.parametrize("cls", [CombustionChamber, DiabaticCombustionChamber])
 def test_nitric_oxide_mass_and_element_balance(cls):
     f_nox = 0.01
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         cls, {"CH4": 1}, lamb=2, f_nox=f_nox
     )
-    c2.set_attr(m=1)
-    nw.solve("design")
-    nw.assert_convergence()
+    setup.fuel.set_attr(m=1)
+    setup.nw.solve("design")
+    setup.nw.assert_convergence()
 
-    assert sum(c3.fluid.val.values()) == approx(1, abs=1e-9)
-    m_in = c1.m.val_SI + c2.m.val_SI
-    assert c3.m.val_SI * c3.fluid.val["NO"] == approx(m_in * f_nox)
+    fluegas = setup.fluegas
+    assert sum(fluegas.fluid.val.values()) == approx(1, abs=1e-9)
+    m_in = setup.air.m.val_SI + setup.fuel.m.val_SI
+    assert fluegas.m.val_SI * fluegas.fluid.val["NO"] == approx(m_in * f_nox)
 
-    atoms_in = _atoms([c1, c2])
-    atoms_out = _atoms([c3])
+    atoms_in = _atoms([setup.air, setup.fuel])
+    atoms_out = _atoms([setup.fluegas])
     # the molar mass of NO comes from a different back end
     assert atoms_out == approx(atoms_in, rel=1e-6)
 
@@ -205,79 +237,69 @@ def _f_nox_warnings(caplog):
 
 def test_nitric_oxide_limited_by_excess_oxygen(caplog):
     """With too little excess oxygen less NO than specified is formed."""
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         CombustionChamber, {"CH4": 1}, lamb=1.02, f_nox=0.05
     )
-    c2.set_attr(m=1)
+    setup.fuel.set_attr(m=1)
     with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
-        nw.solve("design")
-    assert nw.status == 1
+        setup.nw.solve("design")
+    assert setup.nw.status == 1
 
-    m_in = c1.m.val_SI + c2.m.val_SI
-    assert c3.m.val_SI * c3.fluid.val["NO"] < 0.5 * m_in * 0.05
-    assert c3.fluid.val["O2"] == approx(0, abs=1e-9)
-    assert sum(c3.fluid.val.values()) == approx(1, abs=1e-9)
+    fluegas = setup.fluegas
+    m_in = setup.air.m.val_SI + setup.fuel.m.val_SI
+    assert fluegas.m.val_SI * fluegas.fluid.val["NO"] < 0.5 * m_in * 0.05
+    assert fluegas.fluid.val["O2"] == approx(0, abs=1e-9)
+    assert sum(fluegas.fluid.val.values()) == approx(1, abs=1e-9)
     assert len(_f_nox_warnings(caplog)) == 1
-    assert chamber.label in _f_nox_warnings(caplog)[0]
+    assert setup.chamber.label in _f_nox_warnings(caplog)[0]
 
 
 def test_nitric_oxide_as_specified_does_not_warn(caplog):
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         CombustionChamber, {"CH4": 1}, lamb=2, f_nox=0.01
     )
-    c2.set_attr(m=1)
+    setup.fuel.set_attr(m=1)
     with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
-        nw.solve("design")
-    assert nw.status == 0
+        setup.nw.solve("design")
+    assert setup.nw.status == 0
     assert _f_nox_warnings(caplog) == []
 
 
 @mark.parametrize("cls", [CombustionChamber, DiabaticCombustionChamber])
 def test_nitric_oxide_formation_enthalpy_in_energy_balance(cls):
-    nw, chamber, c1, c2, c3 = _chamber_network(
+    setup: SimpleNamespace = _chamber_network(
         cls, {"CH4": 1}, lamb=2, f_nox=0.01
     )
-    c2.set_attr(m=1)
-    nw.solve("design")
-    nw.assert_convergence()
+    setup.fuel.set_attr(m=1)
+    setup.nw.solve("design")
+    setup.nw.assert_convergence()
 
+    inlets = [setup.air, setup.fuel]
     balance = (
-        _enthalpy_flow([c1, c2]) - _enthalpy_flow([c3])
-        + chamber.ti.val_SI - _no_formation_heat([c1, c2], c3)
+        _enthalpy_flow(inlets) - _enthalpy_flow([setup.fluegas])
+        + setup.chamber.ti.val_SI - _no_formation_heat(inlets, setup.fluegas)
     )
-    assert balance == approx(0, abs=1e-6 * chamber.ti.val_SI)
+    assert balance == approx(0, abs=1e-6 * setup.chamber.ti.val_SI)
     if cls is DiabaticCombustionChamber:
-        assert chamber.eta.val_SI == approx(1)
+        assert setup.chamber.eta.val_SI == approx(1)
 
 
 def test_nitric_oxide_formation_enthalpy_in_engine():
-    nw = Network(iterinfo=False)
-    nw.units.set_defaults(temperature="degC", pressure="bar")
-    engine = CombustionEngine("engine")
-    c1 = Connection(Source("air"), "out1", engine, "in3", label="air")
-    c2 = Connection(Source("fuel"), "out1", engine, "in4", label="fuel")
-    c3 = Connection(engine, "out3", Sink("flue gas"), "in1", label="fluegas")
-    c4 = Connection(Source("water 1"), "out1", engine, "in1", label="w1")
-    c5 = Connection(Source("water 2"), "out1", engine, "in2", label="w2")
-    c6 = Connection(engine, "out1", Sink("water sink 1"), "in1", label="w3")
-    c7 = Connection(engine, "out2", Sink("water sink 2"), "in1", label="w4")
-    e1 = PowerConnection(engine, "power", PowerSink("grid"), "power")
-    nw.add_conns(c1, c2, c3, c4, c5, c6, c7, e1)
+    setup: SimpleNamespace = _engine_network(
+        {"CO2": 0.04, "CH4": 0.96}, 30, f_nox=0.01
+    )
+    setup.nw.solve("design")
+    setup.nw.assert_convergence()
 
-    engine.set_attr(pr1=0.99, pr2=0.99, lamb=2, ti=1e6, f_nox=0.01)
-    c1.set_attr(p=5, T=30, fluid=AIR)
-    c2.set_attr(T=30, fluid={"CO2": 0.04, "CH4": 0.96})
-    c4.set_attr(p=3, T=60, m=50, fluid={"H2O": 1})
-    c5.set_attr(p=3, T=80, m=50, fluid={"H2O": 1})
-    nw.solve("design")
-    nw.assert_convergence()
-
-    assert c3.fluid.val["NO"] * c3.m.val_SI == approx(
-        (c1.m.val_SI + c2.m.val_SI) * 0.01
+    engine = setup.engine
+    fluegas = setup.fluegas
+    inlets = [setup.air, setup.fuel]
+    assert fluegas.fluid.val["NO"] * fluegas.m.val_SI == approx(
+        (setup.air.m.val_SI + setup.fuel.m.val_SI) * 0.01
     )
     balance = (
-        _enthalpy_flow([c1, c2]) - _enthalpy_flow([c3])
-        + engine.ti.val_SI - _no_formation_heat([c1, c2], c3)
+        _enthalpy_flow(inlets) - _enthalpy_flow([fluegas])
+        + engine.ti.val_SI - _no_formation_heat(inlets, fluegas)
         + engine.Q1.val_SI + engine.Q2.val_SI
         + engine.P.val_SI + engine.Qloss.val_SI
     )

@@ -41,7 +41,7 @@ New Features
   :code:`hf` and the lower heating value :code:`LHV` as quantities with a
   unit, e.g. :code:`Q(28.603, "MJ/kg")`. Plain numbers are in kJ/mol and J/kg
   as before
-  (`Issue #903 <https://github.com/oemof/tespy/issues/903>`__).
+  (`PR #1160 <https://github.com/oemof/tespy/pull/1160>`__).
 
 Deprecations
 ############

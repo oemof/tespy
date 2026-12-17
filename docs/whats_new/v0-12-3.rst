@@ -37,6 +37,11 @@ New Features
   (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
 - :code:`ModelTemplate.optimize` takes a :code:`seed` for a reproducible
   optimization.
+- :code:`COMBUSTION_FLUIDS.add_fluid` accepts the formation enthalpy
+  :code:`hf` and the lower heating value :code:`LHV` as quantities with a
+  unit, e.g. :code:`Q(28.603, "MJ/kg")`. Plain numbers are in kJ/mol and J/kg
+  as before
+  (`PR #1160 <https://github.com/oemof/tespy/pull/1160>`__).
 
 Deprecations
 ############

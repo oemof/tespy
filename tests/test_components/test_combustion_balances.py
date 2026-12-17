@@ -1,0 +1,235 @@
+# -*- coding: utf-8
+
+"""Module for testing mass and energy balances of combustion components.
+
+This file is part of project TESPy (github.com/oemof/tespy). It's copyrighted
+by the contributors recorded in the version control history of the file,
+available from its original location
+tests/test_components/test_combustion_balances.py
+
+SPDX-License-Identifier: MIT
+"""
+import CoolProp.CoolProp as CP
+from pytest import approx
+from pytest import fixture
+from pytest import mark
+from pytest import raises
+
+from tespy.components import CombustionChamber
+from tespy.components import CombustionEngine
+from tespy.components import DiabaticCombustionChamber
+from tespy.components import PowerSink
+from tespy.components import Sink
+from tespy.components import Source
+from tespy.connections import Connection
+from tespy.connections import PowerConnection
+from tespy.networks import Network
+from tespy.tools.fluid_properties import h_mix_pT
+from tespy.tools.global_vars import COMBUSTION_FLUIDS
+from tespy.tools.helpers import TESPyComponentError
+
+AIR = {"N2": 0.7556, "O2": 0.2315, "Ar": 0.0129}
+# formation enthalpy of nitric oxide in J/mol
+HF_NO = 90.3e3
+
+
+@fixture
+def register_fuel():
+    """Register fuels for one test and restore the global registry after."""
+    registered = dict(COMBUSTION_FLUIDS.fluids)
+    yield COMBUSTION_FLUIDS.add_fluid
+    COMBUSTION_FLUIDS.fluids = registered
+
+
+def _chamber_network(cls, fuel, air=AIR, **specs):
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="degC", pressure="bar")
+    chamber = cls("chamber")
+    c1 = Connection(Source("air"), "out1", chamber, "in1", label="air")
+    c2 = Connection(Source("fuel"), "out1", chamber, "in2", label="fuel")
+    c3 = Connection(chamber, "out1", Sink("flue gas"), "in1", label="fluegas")
+    nw.add_conns(c1, c2, c3)
+    c1.set_attr(p=1, T=25, fluid=air)
+    c2.set_attr(T=25, fluid=fuel)
+    if cls is DiabaticCombustionChamber:
+        c2.set_attr(p=1)
+        chamber.set_attr(pr=1, eta=1)
+    chamber.set_attr(**specs)
+    return nw, chamber, c1, c2, c3
+
+
+def _atoms(connections):
+    """Molar flow of every chemical element over the connections."""
+    atoms = {}
+    for c in connections:
+        for fluid, data in c.fluid_data.items():
+            molar_flow = (
+                c.m.val_SI * data["mass_fraction"]
+                / data["wrapper"]._molar_mass
+            )
+            formula = CP.get_fluid_param_string(fluid, "formula")
+            for part in formula.split("}"):
+                if part:
+                    element, number = part.split("_{")
+                    atoms[element] = (
+                        atoms.get(element, 0) + molar_flow * int(number)
+                    )
+    return atoms
+
+
+def _enthalpy_flow(connections):
+    """Enthalpy flow relative to 25 °C with gaseous water."""
+    return sum(
+        c.m.val_SI * (
+            c.h.val_SI
+            - h_mix_pT(1e5, 298.15, c.fluid_data, mixing_rule="forced-gas")
+        ) for c in connections
+    )
+
+
+def _no_formation_heat(inlets, outlet):
+    M = outlet.fluid_data["NO"]["wrapper"]._molar_mass
+    m_NO = outlet.m.val_SI * outlet.fluid.val["NO"] - sum(
+        c.m.val_SI * c.fluid.val.get("NO", 0) for c in inlets
+    )
+    return m_NO / M * HF_NO
+
+
+def test_dichloroethane_is_not_a_builtin_fuel():
+    assert "Dichloroethane" not in COMBUSTION_FLUIDS.fluids
+
+
+@mark.parametrize("fuel,hf", [("Ammonia", -45.9), ("Dichloroethane", -126.4)])
+def test_fuel_with_other_elements_is_rejected(register_fuel, fuel, hf):
+    """Only C, H and O have reaction products in the combustion model."""
+    register_fuel(fuel, hf=hf)
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        CombustionChamber, {fuel: 1}, lamb=2
+    )
+    c2.set_attr(m=1)
+    with raises(TESPyComponentError, match=fuel):
+        nw.solve("design")
+
+
+def test_dodecane_lower_heating_value_of_liquid_fuel():
+    """n-dodecane is a liquid at 25 °C and 1 bar."""
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        CombustionChamber, {"nDodecane": 1}, lamb=3
+    )
+    c2.set_attr(m=1)
+    nw.solve("design")
+    nw.assert_convergence()
+    assert chamber.fuels["nDodecane"]["LHV"] == approx(44.12e6, rel=1e-3)
+
+
+def test_fuel_vapour_carries_evaporation_enthalpy(register_fuel):
+    """The same reactants release the same heat however they are fed.
+
+    1 kg/s of a nitrogen stream with 20 % n-hexane vapour compared to
+    0.2 kg/s of liquid n-hexane with the nitrogen in the air stream: the
+    flue gas differs by the evaporation enthalpy of the fuel only.
+    """
+    register_fuel("n-Hexane", hf=-198.7)
+    m_air = 20
+    results = []
+    for fuel, m_fuel, air, m_oxidizer in [
+            ({"n-Hexane": 0.2, "N2": 0.8}, 1, AIR, m_air),
+            (
+                {"n-Hexane": 1}, 0.2,
+                {
+                    "N2": (AIR["N2"] * m_air + 0.8) / (m_air + 0.8),
+                    "O2": AIR["O2"] * m_air / (m_air + 0.8),
+                    "Ar": AIR["Ar"] * m_air / (m_air + 0.8),
+                },
+                m_air + 0.8
+            ),
+        ]:
+        nw, chamber, c1, c2, c3 = _chamber_network(
+            CombustionChamber, fuel, air=air
+        )
+        c1.set_attr(m=m_oxidizer)
+        c2.set_attr(m=m_fuel)
+        nw.solve("design")
+        nw.assert_convergence()
+        results.append((c3.m.val_SI, c3.h.val_SI, dict(c3.fluid.val)))
+
+    (m_vapour, h_vapour, x_vapour), (m_liquid, h_liquid, x_liquid) = results
+    assert m_vapour == approx(m_liquid)
+    assert x_vapour == approx(x_liquid, rel=1e-6)
+
+    dh_vap = (
+        CP.PropsSI("H", "T", 298.15, "Q", 1, "n-Hexane")
+        - CP.PropsSI("H", "T", 298.15, "Q", 0, "n-Hexane")
+    )
+    assert (h_vapour - h_liquid) * m_vapour == approx(0.2 * dh_vap, rel=1e-2)
+
+
+@mark.parametrize("cls", [CombustionChamber, DiabaticCombustionChamber])
+def test_nitric_oxide_mass_and_element_balance(cls):
+    f_nox = 0.01
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        cls, {"CH4": 1}, lamb=2, f_nox=f_nox
+    )
+    c2.set_attr(m=1)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    assert sum(c3.fluid.val.values()) == approx(1, abs=1e-9)
+    m_in = c1.m.val_SI + c2.m.val_SI
+    assert c3.m.val_SI * c3.fluid.val["NO"] == approx(m_in * f_nox)
+
+    atoms_in = _atoms([c1, c2])
+    atoms_out = _atoms([c3])
+    assert atoms_out == approx(atoms_in, rel=1e-8)
+
+
+@mark.parametrize("cls", [CombustionChamber, DiabaticCombustionChamber])
+def test_nitric_oxide_formation_enthalpy_in_energy_balance(cls):
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        cls, {"CH4": 1}, lamb=2, f_nox=0.01
+    )
+    c2.set_attr(m=1)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    balance = (
+        _enthalpy_flow([c1, c2]) - _enthalpy_flow([c3])
+        + chamber.ti.val_SI - _no_formation_heat([c1, c2], c3)
+    )
+    assert balance == approx(0, abs=1e-6 * chamber.ti.val_SI)
+    if cls is DiabaticCombustionChamber:
+        assert chamber.eta.val_SI == approx(1)
+
+
+def test_nitric_oxide_formation_enthalpy_in_engine():
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="degC", pressure="bar")
+    engine = CombustionEngine("engine")
+    c1 = Connection(Source("air"), "out1", engine, "in3", label="air")
+    c2 = Connection(Source("fuel"), "out1", engine, "in4", label="fuel")
+    c3 = Connection(engine, "out3", Sink("flue gas"), "in1", label="fluegas")
+    c4 = Connection(Source("water 1"), "out1", engine, "in1", label="w1")
+    c5 = Connection(Source("water 2"), "out1", engine, "in2", label="w2")
+    c6 = Connection(engine, "out1", Sink("water sink 1"), "in1", label="w3")
+    c7 = Connection(engine, "out2", Sink("water sink 2"), "in1", label="w4")
+    e1 = PowerConnection(engine, "power", PowerSink("grid"), "power")
+    nw.add_conns(c1, c2, c3, c4, c5, c6, c7, e1)
+
+    engine.set_attr(pr1=0.99, pr2=0.99, lamb=2, ti=1e6, f_nox=0.01)
+    c1.set_attr(p=5, T=30, fluid=AIR)
+    c2.set_attr(T=30, fluid={"CO2": 0.04, "CH4": 0.96})
+    c4.set_attr(p=3, T=60, m=50, fluid={"H2O": 1})
+    c5.set_attr(p=3, T=80, m=50, fluid={"H2O": 1})
+    nw.solve("design")
+    nw.assert_convergence()
+
+    assert c3.fluid.val["NO"] * c3.m.val_SI == approx(
+        (c1.m.val_SI + c2.m.val_SI) * 0.01
+    )
+    balance = (
+        _enthalpy_flow([c1, c2]) - _enthalpy_flow([c3])
+        + engine.ti.val_SI - _no_formation_heat([c1, c2], c3)
+        + engine.Q1.val_SI + engine.Q2.val_SI
+        + engine.P.val_SI + engine.Qloss.val_SI
+    )
+    assert balance == approx(0, abs=1e-6 * engine.ti.val_SI)

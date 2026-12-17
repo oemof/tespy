@@ -9,6 +9,8 @@ tests/test_tools/test_combustion_fluids.py
 
 SPDX-License-Identifier: MIT
 """
+from types import SimpleNamespace
+
 import pint
 from pytest import approx
 from pytest import fixture
@@ -31,7 +33,7 @@ def register_fuel():
     COMBUSTION_FLUIDS.fluids = registered
 
 
-def _lower_heating_value(fuel):
+def _solved_chamber(fuel) -> SimpleNamespace:
     nw = Network(iterinfo=False)
     nw.units.set_defaults(temperature="degC", pressure="bar")
     chamber = CombustionChamber("chamber")
@@ -44,7 +46,7 @@ def _lower_heating_value(fuel):
     chamber.set_attr(lamb=3)
     nw.solve("design")
     nw.assert_convergence()
-    return chamber.fuels[fuel]["LHV"]
+    return SimpleNamespace(nw=nw, chamber=chamber, air=c1, fuel=c2, fluegas=c3)
 
 
 @mark.parametrize("value,unit", [
@@ -52,11 +54,15 @@ def _lower_heating_value(fuel):
 ])
 def test_formation_enthalpy_as_quantity(register_fuel, value, unit):
     register_fuel("ethanol", hf=-277.6)
-    expected = _lower_heating_value("ethanol")
+    setup: SimpleNamespace = _solved_chamber("ethanol")
+    expected = setup.chamber.fuels["ethanol"]["LHV"]
 
     register_fuel("ethanol", hf=pint.UnitRegistry().Quantity(value, unit))
-    assert COMBUSTION_FLUIDS.fluids["ethanol"]["hf"] == approx(-277.6, rel=1e-4)
-    assert _lower_heating_value("ethanol") == approx(expected, rel=1e-4)
+    hf = COMBUSTION_FLUIDS.fluids["ethanol"]["hf"]
+    assert hf == approx(-277.6, rel=1e-4)
+    setup: SimpleNamespace = _solved_chamber("ethanol")
+    LHV = setup.chamber.fuels["ethanol"]["LHV"]
+    assert LHV == approx(expected, rel=1e-4)
 
 
 @mark.parametrize("value,unit", [
@@ -65,7 +71,9 @@ def test_formation_enthalpy_as_quantity(register_fuel, value, unit):
 def test_lower_heating_value_as_quantity(register_fuel, value, unit):
     register_fuel("acetone", LHV=pint.UnitRegistry().Quantity(value, unit))
     assert COMBUSTION_FLUIDS.fluids["acetone"]["LHV"] == approx(28.603e6)
-    assert _lower_heating_value("acetone") == approx(28.603e6)
+    setup: SimpleNamespace = _solved_chamber("acetone")
+    assert setup.chamber.fuels["acetone"]["LHV"] == approx(28.603e6)
+    assert setup.chamber.ti.val_SI == approx(28.603e6)
 
 
 def test_quantity_of_network_registry(register_fuel):

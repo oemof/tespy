@@ -175,7 +175,8 @@ class CombustionChamber(Component):
     lower heating value :code:`LHV` in **J/kg**. Both refer to the pure fuel
     at 25 °C and 1 bar, which is the liquid for :code:`ethanol` and
     :code:`acetone`. Only fuels made of carbon, hydrogen and oxygen can be
-    added:
+    added. Instead of plain numbers you can pass quantities with a unit, e.g.
+    :code:`Q(28.603, "MJ/kg")` with :code:`Q = nw.units.ureg.Quantity`:
 
     >>> from tespy.tools import COMBUSTION_FLUIDS
     >>> COMBUSTION_FLUIDS.add_fluid("ethanol", hf=-277.6)

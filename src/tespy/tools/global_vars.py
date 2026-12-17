@@ -9,6 +9,7 @@ available from its original location tespy/tools/global_vars.py
 SPDX-License-Identifier: MIT
 """
 import CoolProp as CP
+import pint
 
 ERR = 1e-6
 # convergence acceptance thresholds of the solver, the block wise and the
@@ -102,7 +103,7 @@ class CombustionGases:
             "CO":{"hf": -110.5, "LHV": None},
         }
 
-    def add_fluid(self, fluid, hf= None, LHV=None):
+    def add_fluid(self, fluid, hf=None, LHV=None):
         """Add a new fluid to the possible combustion gases.
 
         Parameters
@@ -111,14 +112,14 @@ class CombustionGases:
             Name of the fluid. Must be a valid fluid within the fluid property
             back end and must only contain carbon, hydrogen and oxygen.
 
-        hf : float
-            Molar enthalpy of formation in kJ/mol of the pure fluid at 25 °C
-            and 1 bar.
+        hf : float, pint.Quantity
+            Molar enthalpy of formation of the pure fluid at 25 °C and 1 bar,
+            a plain number is in kJ/mol.
 
-        LHV : float
-            Lower heating value in J/kg of the pure fluid at 25 °C and 1 bar.
-            If given, it is used instead of the value calculated from
-            :code:`hf`.
+        LHV : float, pint.Quantity
+            Lower heating value of the pure fluid at 25 °C and 1 bar, a plain
+            number is in J/kg. If given, it is used instead of the value
+            calculated from :code:`hf`.
 
         Note
         ----
@@ -126,7 +127,34 @@ class CombustionGases:
         1 bar, e.g. the liquid for ethanol or n-dodecane, also if the fuel is
         fed as vapor. The combustion components account for the actual state
         of the fuel at their inlets.
+
+        Example
+        -------
+        Quantities of any pint registry are converted on registration, the
+        values are stored in kJ/mol and J/kg.
+
+        >>> from tespy.tools import COMBUSTION_FLUIDS
+        >>> from tespy.networks import Network
+        >>> Q = Network().units.ureg.Quantity
+        >>> COMBUSTION_FLUIDS.add_fluid("ethanol", hf=Q(-277600, "J/mol"))
+        >>> COMBUSTION_FLUIDS.add_fluid("acetone", LHV=Q(28.603, "MJ/kg"))
+        >>> round(COMBUSTION_FLUIDS.fluids["ethanol"]["hf"], 1)
+        -277.6
+        >>> round(COMBUSTION_FLUIDS.fluids["acetone"]["LHV"])
+        28603000
+        >>> del COMBUSTION_FLUIDS.fluids["ethanol"]
+        >>> del COMBUSTION_FLUIDS.fluids["acetone"]
         """
+        if hf is None and LHV is None:
+            msg = (
+                "Pass the formation enthalpy hf or the lower heating value "
+                f"LHV to add the fluid {fluid}."
+            )
+            raise ValueError(msg)
+        if isinstance(hf, pint.Quantity):
+            hf = hf.m_as("kJ/mol")
+        if isinstance(LHV, pint.Quantity):
+            LHV = LHV.m_as("J/kg")
         self.fluids[fluid] = {"hf": hf, "LHV": LHV}
 
 

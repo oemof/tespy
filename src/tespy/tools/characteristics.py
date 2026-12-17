@@ -689,7 +689,7 @@ class Polynomial:
         return {
             "type": type(self).__name__,
             "coefficients": self.coefficients.tolist(),
-            "exponents": self.exponents.astype(int).tolist()
+            "exponents": self.exponents.tolist()
         }
 
 

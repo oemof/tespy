@@ -385,6 +385,21 @@ class TestPolynomials:
             poly.evaluate(1)
         assert poly.input_bounds(0) is None
 
+    @pytest.mark.parametrize("exponent", [0.5, 1.75, -0.5])
+    def test_serialization_keeps_fractional_exponents(self, exponent):
+        poly = Polynomial([2.0], exponents=[(exponent,)])
+        restored = characteristic_from_dict(poly._serialize())
+        assert restored.exponents.tolist() == [[exponent]]
+        assert restored.evaluate(4.0) == pytest.approx(poly.evaluate(4.0))
+
+    def test_serialization_keeps_fractional_exponents_two_inputs(self):
+        poly = Polynomial([1.0, 2.0], exponents=[(0.5, 1.0), (0.0, 1.5)])
+        restored = characteristic_from_dict(poly._serialize())
+        assert restored.exponents.tolist() == [[0.5, 1.0], [0.0, 1.5]]
+        assert restored.evaluate(4.0, 9.0) == pytest.approx(
+            poly.evaluate(4.0, 9.0)
+        )
+
 
 class TestPumpFlowCharacteristicUnits:
 

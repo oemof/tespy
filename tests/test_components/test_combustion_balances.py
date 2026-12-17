@@ -9,6 +9,8 @@ tests/test_components/test_combustion_balances.py
 
 SPDX-License-Identifier: MIT
 """
+import logging
+
 import CoolProp.CoolProp as CP
 from pytest import approx
 from pytest import fixture
@@ -98,19 +100,26 @@ def _no_formation_heat(inlets, outlet):
     return m_NO / M * HF_NO
 
 
-def test_dichloroethane_is_not_a_builtin_fuel():
-    assert "Dichloroethane" not in COMBUSTION_FLUIDS.fluids
-
-
-@mark.parametrize("fuel,hf", [("Ammonia", -45.9), ("Dichloroethane", -126.4)])
-def test_fuel_with_other_elements_is_rejected(register_fuel, fuel, hf):
+def test_fuel_with_other_elements_is_rejected(register_fuel):
     """Only C, H and O have reaction products in the combustion model."""
-    register_fuel(fuel, hf=hf)
+    register_fuel("Ammonia", hf=-45.9)
     nw, chamber, c1, c2, c3 = _chamber_network(
-        CombustionChamber, {fuel: 1}, lamb=2
+        CombustionChamber, {"Ammonia": 1}, lamb=2
     )
     c2.set_attr(m=1)
-    with raises(TESPyComponentError, match=fuel):
+    with raises(TESPyComponentError, match="Ammonia"):
+        nw.solve("design")
+
+
+@mark.parametrize("fuel", [
+    {"Dichloroethane": 1}, {"Dichloroethane": 0.5, "CH4": 0.5}
+])
+def test_dichloroethane_is_rejected(fuel):
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        CombustionChamber, fuel, lamb=2
+    )
+    c2.set_attr(m=1)
+    with raises(TESPyComponentError, match="Dichloroethane.*Cl"):
         nw.solve("design")
 
 
@@ -185,6 +194,42 @@ def test_nitric_oxide_mass_and_element_balance(cls):
     atoms_out = _atoms([c3])
     # the molar mass of NO comes from a different back end
     assert atoms_out == approx(atoms_in, rel=1e-6)
+
+
+def _f_nox_warnings(caplog):
+    return [
+        record.getMessage() for record in caplog.records
+        if record.levelno == logging.WARNING and "f_nox" in record.getMessage()
+    ]
+
+
+def test_nitric_oxide_limited_by_excess_oxygen(caplog):
+    """With too little excess oxygen less NO than specified is formed."""
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        CombustionChamber, {"CH4": 1}, lamb=1.02, f_nox=0.05
+    )
+    c2.set_attr(m=1)
+    with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
+        nw.solve("design")
+    nw.assert_convergence()
+
+    m_in = c1.m.val_SI + c2.m.val_SI
+    assert c3.m.val_SI * c3.fluid.val["NO"] < 0.5 * m_in * 0.05
+    assert c3.fluid.val["O2"] == approx(0, abs=1e-9)
+    assert sum(c3.fluid.val.values()) == approx(1, abs=1e-9)
+    assert len(_f_nox_warnings(caplog)) == 1
+    assert chamber.label in _f_nox_warnings(caplog)[0]
+
+
+def test_nitric_oxide_as_specified_does_not_warn(caplog):
+    nw, chamber, c1, c2, c3 = _chamber_network(
+        CombustionChamber, {"CH4": 1}, lamb=2, f_nox=0.01
+    )
+    c2.set_attr(m=1)
+    with caplog.at_level(logging.WARNING, logger="TESPyLogger"):
+        nw.solve("design")
+    nw.assert_convergence()
+    assert _f_nox_warnings(caplog) == []
 
 
 @mark.parametrize("cls", [CombustionChamber, DiabaticCombustionChamber])

@@ -81,6 +81,12 @@ API Changes
 - :code:`del_subsystems` also removes the connections attached to the
   subsystem from outside, which otherwise leave a network that fails the
   topology check. Pass :code:`with_boundary=False` to keep them.
+- The formation enthalpy :code:`hf` and the lower heating value :code:`LHV`
+  of a fuel in :code:`COMBUSTION_FLUIDS` refer to the pure fuel at 25 °C and
+  1 bar, i.e. to the liquid for fuels like ethanol. Check the values of the
+  fuels you added. :code:`nDodecane` uses the value of the liquid now, and
+  results of gaseous fuel mixtures change slightly
+  (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
 
 Bug Fixes
 #########
@@ -99,19 +105,17 @@ Bug Fixes
   (`PR #1151 <https://github.com/oemof/tespy/pull/1151>`__).
 - Nitric oxide formation with :code:`f_nox` in the combustion components
   conserves mass now, and the mass of NO is the specified share of the inlet
-  mass flow instead of half of it. Its formation enthalpy is also part of the
-  energy balance of the :code:`DiabaticCombustionChamber` and the
-  :code:`CombustionEngine`
+  mass flow instead of half of it. A warning is issued if the excess oxygen
+  does not suffice for it. The formation enthalpy is also part of the energy
+  balance of :code:`DiabaticCombustionChamber` and :code:`CombustionEngine`
   (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
-- The lower heating value of a fuel refers to the pure fuel at 25 °C and
-  1 bar, and so does its reference state in the energy balance of the
-  combustion components. For fuels that are liquid at this state the heat
-  release was about 0.8 % too high and changed with the dilution of the fuel.
-  The formation enthalpy of :code:`nDodecane` is the value of the liquid now
+- For fuels that are liquid at 25 °C and 1 bar the heat release in the
+  combustion components was about 0.8 % too high and changed with the
+  dilution of the fuel, see the API change on the reference state of fuels
   (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
-- Fuels with other elements than carbon, hydrogen and oxygen are rejected by
-  the combustion components, because these elements were missing in the flue
-  gas. :code:`Dichloroethane` is not a default fuel anymore
+- Fuels with other elements than carbon, hydrogen and oxygen, e.g.
+  :code:`Dichloroethane`, are rejected by the combustion components, because
+  these elements were missing in the flue gas
   (`Issue #1158 <https://github.com/oemof/tespy/issues/1158>`__).
 
 Other Changes

@@ -113,6 +113,11 @@ class CombustionChamber(Component):
             from tespy.tools.global_vars import COMBUSTION_FLUIDS
             COMBUSTION_FLUIDS.fluids.keys()
 
+        The formation enthalpy or the lower heating value of a fuel refers to
+        the pure fuel at 25 °C and 1 bar, i.e. to the liquid if the fuel is
+        liquid at this state. The actual state of the fuel at the inlet is
+        part of the energy balance.
+
     .. note::
 
         The fuel and the air components can be connected to either of the
@@ -332,6 +337,7 @@ class CombustionChamber(Component):
             else:
                 setattr(self, fluid.lower(), next(iter(found)))
 
+        self._fuel_reference_enthalpy = {}
         self.fuels = {}
         for f in self.fuel_list:
             self.fuels[f] = {}
@@ -664,8 +670,12 @@ class CombustionChamber(Component):
             molar_fractions = get_molar_fractions(c.fluid_data)
             for f in fuels:
                 wrapper = c.fluid_data[f]["wrapper"]
+                if wrapper not in self._fuel_reference_enthalpy:
+                    self._fuel_reference_enthalpy[wrapper] = wrapper.h_pT(
+                        p_ref, T_ref
+                    )
                 h += c.fluid.val[f] * (
-                    wrapper.h_pT(p_ref, T_ref)
+                    self._fuel_reference_enthalpy[wrapper]
                     - wrapper.h_pT(p_ref * molar_fractions[f], T_ref)
                 )
         return h
@@ -883,6 +893,27 @@ class CombustionChamber(Component):
             ti += m * self.fuels[f]["LHV"]
 
         return ti
+
+    def calc_parameters(self):
+        r"""Postprocessing parameter calculation."""
+        super().calc_parameters()
+        if self.f_nox.is_set:
+            inl, outl = self._get_combustion_connections()
+            o = outl[0]
+            m_in = sum(i.m.val_SI for i in inl)
+            f_nox = (
+                o.m.val_SI * o.fluid.val.get(self.no, 0)
+                - sum(i.m.val_SI * i.fluid.val.get(self.no, 0) for i in inl)
+            ) / m_in
+            if f_nox < self.f_nox.val_SI * (1 - 1e-6):
+                msg = (
+                    f"The nitric oxide generation rate at component "
+                    f"{self.label} is {f_nox:.3e} instead of the specified "
+                    f"f_nox of {self.f_nox.val_SI:.3e}, because the excess "
+                    "oxygen or the nitrogen is used up. Increase lamb or "
+                    "reduce f_nox."
+                )
+                logger.warning(msg)
 
     def convergence_check(self):
         r"""

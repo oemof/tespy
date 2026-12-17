@@ -122,6 +122,11 @@ class DiabaticCombustionChamber(CombustionChamber):
             from tespy.tools.global_vars import COMBUSTION_FLUIDS
             COMBUSTION_FLUIDS.fluids.keys()
 
+        The formation enthalpy or the lower heating value of a fuel refers to
+        the pure fuel at 25 °C and 1 bar, i.e. to the liquid if the fuel is
+        liquid at this state. The actual state of the fuel at the inlet is
+        part of the energy balance.
+
     .. note::
 
         The fuel and the air components can be connected to either of the

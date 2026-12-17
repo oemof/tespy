@@ -9,8 +9,11 @@ tests/test_networks/test_block_solve.py
 
 SPDX-License-Identifier: MIT
 """
-import pytest
+from types import SimpleNamespace
+
 from pytest import approx
+from pytest import fixture
+from pytest import mark
 from pytest import raises
 from pytest import warns
 
@@ -238,30 +241,40 @@ def test_skip_fallbacks_at_failed_block(monkeypatch):
     assert calls == []
 
 
-def test_skip_fallbacks_default_warns_if_fallback_is_used():
-    nw = _compressor_heater_network()
-    with warns(FutureWarning, match="skip_fallbacks"):
-        nw.solve("design", max_iter=2)
-
-    nw = _compressor_heater_network()
-    nw.presolve("design")
-    with warns(FutureWarning, match="skip_fallbacks"):
-        nw.solve_continue(max_iter=2)
+@fixture
+def compressor_heater() -> SimpleNamespace:
+    nw: Network = _compressor_heater_network()
+    return SimpleNamespace(
+        nw=nw, c1=nw.get_conn("c1"), c2=nw.get_conn("c2"),
+        c3=nw.get_conn("c3")
+    )
 
 
-@pytest.mark.filterwarnings("error::FutureWarning")
-def test_skip_fallbacks_default_is_silent_without_fallback():
-    nw = _compressor_heater_network()
-    nw.solve("design")
-    nw.assert_convergence()
+class TestSkipFallbacksDefault:
 
+    def test_solve_warns_if_fallback_is_used(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        with warns(FutureWarning, match="skip_fallbacks"):
+            setup.nw.solve("design", max_iter=2)
 
-@pytest.mark.filterwarnings("error::FutureWarning")
-@pytest.mark.parametrize("skip_fallbacks", [True, False])
-def test_skip_fallbacks_explicit_is_silent(skip_fallbacks):
-    nw = _compressor_heater_network()
-    nw.solve("design", max_iter=2, skip_fallbacks=skip_fallbacks)
-    assert not nw.converged
+    def test_solve_continue_warns_if_fallback_is_used(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.presolve("design")
+        with warns(FutureWarning, match="skip_fallbacks"):
+            setup.nw.solve_continue(max_iter=2)
+
+    @mark.filterwarnings("error::FutureWarning")
+    def test_silent_without_fallback(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+    @mark.filterwarnings("error::FutureWarning")
+    @mark.parametrize("skip_fallbacks", [True, False])
+    def test_silent_if_specified(self, compressor_heater, skip_fallbacks):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.solve("design", max_iter=2, skip_fallbacks=skip_fallbacks)
+        assert not setup.nw.converged
 
 
 def test_skip_fallbacks_kept_on_continue():

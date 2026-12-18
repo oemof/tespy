@@ -37,6 +37,10 @@ New Features
   (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
 - :code:`ModelTemplate.optimize` takes a :code:`seed` for a reproducible
   optimization.
+- The block-wise solution generates the starting values of a coupled block
+  again, if they contradict the values of the blocks solved before, and solves
+  a failed block once more from the other set of starting values
+  (`PR #1165 <https://github.com/oemof/tespy/pull/1165>`__).
 - :code:`COMBUSTION_FLUIDS.add_fluid` accepts the formation enthalpy
   :code:`hf` and the lower heating value :code:`LHV` as quantities with a
   unit, e.g. :code:`Q(28.603, "MJ/kg")`. Plain numbers are in kJ/mol and J/kg

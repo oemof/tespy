@@ -1029,6 +1029,18 @@ class Component:
         """
         return None
 
+    def _heat_transfer_reversed(self):
+        r"""
+        Check whether the enthalpy changes contradict the heat transfer.
+
+        Returns
+        -------
+        bool
+            Whether heat would be transferred against the direction the
+            component declares, the default has no direction.
+        """
+        return False
+
     def _flow_presolve_ignored_rows(self):
         r"""
         Equations to leave out of the flow presolve of the starting values.

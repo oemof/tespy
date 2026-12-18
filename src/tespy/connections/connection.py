@@ -1723,7 +1723,13 @@ class Connection(ConnectionBase):
                 # the property call below fails and the guess is dropped
                 if (
                         self.p.is_var
-                        and (self.x.is_set or np.isnan(self.p.val0))
+                        and (
+                            self.x.is_set
+                            or not (
+                                self.good_starting_values
+                                or self.p._val0_user
+                            )
+                        )
                         and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit
                     ):
                     self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
@@ -1882,7 +1888,7 @@ class Connection(ConnectionBase):
         """precalculate starting values for specified temperature
         references
         """
-        if self.T.reference.is_set:
+        if self.T.reference.is_set and self.h.is_var:
             ref = self.T.reference.ref
             T_target = ref.obj.calc_T() * ref.factor + ref.delta_SI
             h = h_mix_pT(self.p.val_SI, T_target, self.fluid_data, self.mixing_rule)

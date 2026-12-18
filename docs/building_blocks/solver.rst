@@ -265,8 +265,30 @@ oscillates or changes sign between iterations. Coupled blocks are solved with
 the Newton-Raphson method restricted to the block's equations and variables.
 Once a block is solved, its variables are fixed for all subsequent blocks.
 
-If a failure occurs in the solving process of a block, the following steps are
-taken:
+The starting values are generated once before the solution process, for the
+complete network. The blocks solved first move their part of the network to
+its solution, e.g. the pressure and the outlet state of a condenser, which can
+contradict the starting values of a following block: a heat exchanger then
+starts with a hot side that is heated, or with crossing temperatures. For a
+coupled block that follows solved blocks the solver therefore has a second set
+of starting values at hand, generated again with the solved values as known
+values:
+
+- If the starting values of the block's heat exchangers contradict the solved
+  values, the block starts from the regenerated starting values, otherwise
+  from the current ones.
+- If the block fails, it is solved once more from the respective other set.
+
+The starting values are regenerated for all variables that are not solved yet.
+If a block is solved from regenerated starting values, the following blocks
+start from them as well.
+
+Starting values provided by the user, by :code:`init_path` or by a previous
+solution are not regenerated, and the values of a paused block stay as they
+are when the solution is resumed.
+
+If the solving process of a block fails with both sets of starting values, the
+following steps are taken:
 
 - The failed block first restores its variables' values at start of solving and
   then it is solved with all remaining blocks as one coupled system, keeping
@@ -299,6 +321,18 @@ the verification of the full residual vector fails.
     calculation that uses a fallback without :code:`skip_fallbacks` being
     specified issues a :code:`FutureWarning`. Pass
     :code:`skip_fallbacks=False` to keep the fallbacks.
+
+.. tip::
+
+    The fallbacks are a rescue attempt, not a part of the regular solution
+    process. If a calculation ends with :code:`status` 2 at a failed block,
+    retry it with :code:`nw.solve(mode, skip_fallbacks=False)`: the coupled
+    solution of the remaining blocks or of the full system sometimes
+    converges from starting values a single block cannot be solved from. A
+    calculation that stalls there as well takes a multiple of the time
+    though. If the fallbacks do not help either, inspect the failed block
+    and provide starting values for its variables, see the section on
+    :ref:`interaction with the solver <solver_interaction_label>`.
 
 .. note::
 

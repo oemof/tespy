@@ -1915,19 +1915,61 @@ class Network:
             else:
                 num_generic += 1
 
-        # known values - specifications, presolved values and user provided
-        # starting values - propagate through the approximate affine
-        # relations of the components. Pressures and mass flows propagate
-        # first, so the component anchors and the temperature and quality
-        # based enthalpy precalculation compute from propagated pressures.
-        # Their results then act as additional sources of the enthalpy
-        # propagation, which fills the gaps between them.
         seeded = []
         for c in self.conns["object"]:
             seeded += c._seed_starting_values(self.units)
 
         num_repaired = self._problem.repair_infeasible_seeds(seeded)
+        self._problem._seeded_starting_values = seeded
+        num_propagated = self._generate_starting_values(seeded)
 
+        for cp in self.comps["object"]:
+            for key, variable in cp.get_variables().items():
+                # for components every variable should be an actual variable
+                # if variable.is_var:
+                if np.isnan(variable.val):
+                    variable.val = (variable.min_val + variable.max_val) / 2
+                variable.set_SI_from_val(self.units)
+                variable.set_reference_val_SI(variable._val_SI)
+
+        for udv in self.user_defined_var.values():
+            for key, variable in udv.get_variables().items():
+                # user defined variables are SI only, the local container
+                # always holds a value
+                variable.set_reference_val_SI(variable._val_SI)
+
+        msg = (
+            f"Starting values: {num_init_path} connections from init_path, "
+            f"{num_previous} from a previous solution, {num_generic} generic, "
+            f"{num_propagated} variables assigned by propagation, "
+            f"temperature conditions repaired: {num_repaired}."
+        )
+        logger.debug(msg)
+
+    def _generate_starting_values(self, seeded):
+        """
+        Generate the starting values of all variables, that are not known.
+
+        Known values - specifications, presolved values, the values of
+        variables solved already and the seeded starting values - propagate
+        through the approximate affine relations of the components.
+        Pressures and mass flows propagate first, so the component anchors
+        and the temperature and quality based enthalpy precalculation compute
+        from propagated pressures. Their results then act as additional
+        sources of the enthalpy propagation, which fills the gaps between
+        them.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the starting values provided by the user,
+            an init file or a previous solution.
+
+        Returns
+        -------
+        int
+            Number of variables assigned by propagation.
+        """
         covered = self._problem.propagate_starting_values(seeded, ("m", "p"))
         num_propagated = len(covered)
         covered |= set(seeded)
@@ -1976,29 +2018,7 @@ class Network:
         for c in self.conns["object"]:
             c._precalc_guess_values_for_references()
 
-        for cp in self.comps["object"]:
-            for key, variable in cp.get_variables().items():
-                # for components every variable should be an actual variable
-                # if variable.is_var:
-                if np.isnan(variable.val):
-                    variable.val = (variable.min_val + variable.max_val) / 2
-                variable.set_SI_from_val(self.units)
-                variable.set_reference_val_SI(variable._val_SI)
-
-        for udv in self.user_defined_var.values():
-            for key, variable in udv.get_variables().items():
-                # user defined variables are SI only, the local container
-                # always holds a value
-                variable.set_reference_val_SI(variable._val_SI)
-
-        msg = (
-            f"Starting values: {num_init_path} connections from init_path, "
-            f"{num_previous} from a previous solution, {num_generic} generic, "
-            f"{num_propagated} variables assigned by propagation, "
-            f"temperature conditions repaired: {num_repaired}."
-        )
-        logger.debug(msg)
-
+        return num_propagated
 
     @staticmethod
     def _load_network_state(json_path: str | bytes | bytearray | Path | dict):

@@ -89,6 +89,7 @@ class Problem:
         self._incidence_matrix_dense = None
         self._composition_derivatives = False
         self._frozen_columns = set()
+        self._seeded_starting_values = []
 
         self.status = 99
         self.iter = 0
@@ -1248,6 +1249,62 @@ class Problem:
             logger.debug(msg)
         return num_repaired
 
+    def starting_values_inconsistent(self, block):
+        """Check the starting values of a block against its solved neighbors.
+
+        The starting values are generated once for the complete network. The
+        blocks solved first move their variables to the solution, the
+        starting values of the following blocks stay. A component of the
+        block that declares temperature conditions, i.e. a heat exchanger,
+        can then find one of them violated or its energy balance
+        contradicting the property field.
+
+        Parameters
+        ----------
+        block : tespy.solver.decomposition.Block
+            Block to check before its solution starts.
+
+        Returns
+        -------
+        bool
+            Whether a component of the block contradicts the current values.
+        """
+        owners = self._block_owners(block)
+        for cp in self.network.comps["object"]:
+            if cp not in owners:
+                continue
+            conditions = cp._temperature_conditions()
+            if not conditions:
+                continue
+            if cp._flow_presolve_ignored_rows():
+                return True
+            for cold_side, hot_side in conditions:
+                try:
+                    difference = hot_side[1]() - cold_side[1]()
+                except _PROPERTY_ERRORS:
+                    continue
+                if difference < -TEMPERATURE_CONDITION_TOLERANCE:
+                    return True
+        return False
+
+    def regenerate_starting_values(self):
+        """Generate the starting values of the unsolved variables again.
+
+        The variables solved by the previous blocks of the block-wise
+        solution have no variable status, the starting value generation
+        treats them as known values like specifications. Starting values of
+        the user, of an init file or of a previous solution stay as well.
+        """
+        # the flow presolve evaluates the equations on arrays of its own
+        names = (
+            "residual", "jacobian", "increment", "residual_scales",
+            "variable_weights", "increment_filter"
+        )
+        state = {name: getattr(self, name, None) for name in names}
+        self.network._generate_starting_values(self._seeded_starting_values)
+        for name, value in state.items():
+            setattr(self, name, value)
+
     def starting_temperature_field(self):
         """Reconcile a temperature per connection for the starting values.
 
@@ -1527,9 +1584,12 @@ class Problem:
 
         Returns the number of updated variables.
         """
+        # a flow without variable status is solved already by a previous
+        # block of the block-wise solution
         columns = [
             key for key, data in self.variables_dict.items()
             if data["variable"] in ("m", "E") and data["obj"] not in seeded
+            and data["obj"].is_var
         ]
         if not any(
                 self.variables_dict[col]["variable"] == "m"

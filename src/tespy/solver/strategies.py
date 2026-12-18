@@ -578,9 +578,9 @@ class BlockDriver:
         problem._paused_driver = None
         msg = f"Resuming the block-wise solution at block {block.id}."
         logger.info(msg)
-        self._run(self._position, iterinfo, print_results)
+        self._run(self._position, iterinfo, print_results, resume=True)
 
-    def _run(self, start, iterinfo, print_results):
+    def _run(self, start, iterinfo, print_results, resume=False):
         problem = self.problem
         decomposition = self._decomposition
         snapshot = self._snapshot
@@ -588,7 +588,12 @@ class BlockDriver:
         num_blocks = len(decomposition.blocks)
         for position in range(start, num_blocks):
             block = decomposition.blocks[position]
-            self._solve_block(block, num_blocks, iterinfo, print_results)
+            # the values of a paused block are in the hands of the user
+            resumed = resume and position == start
+            self._solve_block(
+                block, num_blocks, iterinfo, print_results,
+                alternative_start=not resumed
+            )
 
             if block.status != 0:
                 if self.pause_on_block_failure:
@@ -675,14 +680,12 @@ class BlockDriver:
             )
             logger.debug(msg)
 
-    def _solve_block(self, block, num_blocks, iterinfo, print_results):
-        if block.kind == "scalar":
-            strategy = ScalarBracketingStrategy()
+    def _solve_block(self, block, num_blocks, iterinfo, print_results,
+                     alternative_start=True):
+        if alternative_start and self._has_alternative_start(block):
+            self._solve_from_two_starts(block, iterinfo, print_results)
         else:
-            strategy = NewtonStrategy()
-        block.status = strategy.solve(
-            self.problem, block, iterinfo, print_results
-        )
+            self._attempt(block, iterinfo, print_results)
 
         residual = (
             block.residual_history[-1] if block.residual_history else 0.0
@@ -709,6 +712,76 @@ class BlockDriver:
             logger.progress(progress, msg)
             if print_results and not logger.console_logging_enabled():
                 print(msg)
+
+    def _attempt(self, block, iterinfo, print_results):
+        if block.kind == "scalar":
+            strategy = ScalarBracketingStrategy()
+        else:
+            strategy = NewtonStrategy()
+        block.status = strategy.solve(
+            self.problem, block, iterinfo, print_results
+        )
+
+    def _has_alternative_start(self, block):
+        """A block of several equations following solved blocks, with at
+        least one starting value that was generated."""
+        if block.kind != "square":
+            return False
+        problem = self.problem
+        if not self._frozen and not problem._frozen_columns:
+            return False
+        seeded = set(problem._seeded_starting_values)
+        return any(
+            problem.variables_dict[col]["obj"] not in seeded
+            for col in block.variables
+        )
+
+    def _solve_from_two_starts(self, block, iterinfo, print_results):
+        """Solve a block with a second set of starting values at hand.
+
+        The starting values generated before the solution process do not
+        know the values of the blocks solved in the meantime, the starting
+        values generated on those values do. The block starts from the
+        generated ones unless they contradict the solved values, and a
+        failed block is solved again from the respective other set.
+        """
+        problem = self.problem
+        generated = problem._variable_values()
+        regenerated_first = problem.starting_values_inconsistent(block)
+        if regenerated_first:
+            msg = (
+                f"The starting values of block {block.id} contradict the "
+                "solved blocks, generating starting values on the solved "
+                "values."
+            )
+            logger.debug(msg)
+            problem.regenerate_starting_values()
+        first = problem._variable_values()[block.variables]
+
+        self._attempt(block, iterinfo, print_results)
+        if block.status == 0:
+            return
+
+        if regenerated_first:
+            problem._restore_variables(generated)
+        else:
+            problem.regenerate_starting_values()
+        second = problem._variable_values()[block.variables]
+        if (first != second).any():
+            msg = (
+                f"Block {block.id} did not converge, solving it again from "
+                "the starting values generated "
+                f"{'before' if regenerated_first else 'on'} the solution of "
+                "the previous blocks."
+            )
+            logger.info(msg)
+            self._attempt(block, iterinfo, print_results)
+            if block.status == 0:
+                return
+
+        # a failed block leaves the starting point of any subsequent
+        # solution attempt as it was
+        problem._restore_variables(generated)
 
     def _remainder_of(self, decomposition, position):
         remaining = decomposition.blocks[position:]

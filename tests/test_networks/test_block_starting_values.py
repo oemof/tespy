@@ -23,26 +23,39 @@ from pytest import approx
 from pytest import fixture
 from pytest import mark
 
+from tespy.components import Absorber
 from tespy.components import Compressor
 from tespy.components import Condenser
 from tespy.components import CycleCloser
 from tespy.components import HeatExchanger
 from tespy.components import Merge
+from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
 from tespy.components import Source
 from tespy.components import Splitter
 from tespy.components import Valve
 from tespy.connections import Connection
+from tespy.connections import Ref
+from tespy.connections import SolutionConnection
 from tespy.networks import Network
 from tespy.solver.problem import Problem
 from tespy.solver.strategies import BlockDriver
 from tespy.solver.strategies import NewtonStrategy
+from tespy.tools.helpers import get_variable_value
+from tespy.tools.helpers import set_variable_value
 
 
-def _economizer_heat_pump() -> SimpleNamespace:
+def _economizer_heat_pump(preheated: bool = False) -> SimpleNamespace:
     """Two stage heat pump with internal heat exchanger and closed
     economizer. The condenser is solved in the first blocks, the remaining
-    refrigerant cycle is a single block."""
+    refrigerant cycle is a single block.
+
+    With :code:`preheated` the water passes a preheater first, and the
+    water temperature at the condenser inlet refers to the refrigerant
+    temperature at the economizer inlet instead of the specified
+    intermediate pressure. The water inlet of the condenser is then solved
+    in a block of its own, but its temperature specification refers to a
+    connection of the refrigerant block."""
     nw: Network = Network(iterinfo=False)
     nw.units.set_defaults(temperature="degC", pressure="bar")
 
@@ -75,19 +88,30 @@ def _economizer_heat_pump() -> SimpleNamespace:
         "a13": Connection(va1, "out1", eco, "in2", label="a13"),
         "b1": Connection(Source("source in"), "out1", ev, "in1", label="b1"),
         "b2": Connection(ev, "out1", Sink("source out"), "in1", label="b2"),
-        "c1": Connection(Source("water in"), "out1", cd, "in2", label="c1"),
         "c2": Connection(cd, "out2", Sink("water out"), "in1", label="c2"),
     }
+    if preheated:
+        ph = SimpleHeatExchanger("preheater")
+        c["c0"] = Connection(Source("water in"), "out1", ph, "in1", label="c0")
+        c["c1"] = Connection(ph, "out1", cd, "in2", label="c1")
+    else:
+        c["c1"] = Connection(Source("water in"), "out1", cd, "in2", label="c1")
     nw.add_conns(*c.values())
 
     c["a0"].set_attr(fluid={"R1234yf": 1})
     c["a6"].set_attr(x=1)
     c["a7"].set_attr(td_dew=5)
-    c["a11"].set_attr(p=8.36, x=1)
+    c["a11"].set_attr(x=1)
     c["b1"].set_attr(fluid={"water": 1}, p=1.013, T=10)
     c["b2"].set_attr(T=5)
-    c["c1"].set_attr(fluid={"water": 1}, p=10, T=40, m=88.5)
     c["c2"].set_attr(T=67)
+    if preheated:
+        c["c0"].set_attr(fluid={"water": 1}, p=10, T=30, m=88.5)
+        ph.set_attr(pr=1, Q=3.7e6)
+        c["c1"].set_attr(T=Ref(c["a13"], 1, 6.8))
+    else:
+        c["a11"].set_attr(p=8.36)
+        c["c1"].set_attr(fluid={"water": 1}, p=10, T=40, m=88.5)
 
     cd.set_attr(pr1=0.98, pr2=0.98, ttd_u=2)
     ihx.set_attr(pr1=0.98, pr2=0.98)
@@ -107,9 +131,42 @@ USER_STARTING_VALUES = [
 ]
 
 
+def _absorber() -> SimpleNamespace:
+    """Absorber with a variable composition of the rich solution, which is
+    solved in the first of two blocks."""
+    nw: Network = Network(iterinfo=False)
+    absorber = Absorber("absorber")
+    c = {
+        "poor": SolutionConnection(
+            Source("poor solution"), "out1", absorber, "in1", label="poor"
+        ),
+        "vapor": Connection(
+            Source("vapor"), "out1", absorber, "in2", label="vapor"
+        ),
+        "rich": SolutionConnection(
+            absorber, "out1", Sink("rich solution"), "in1", label="rich"
+        ),
+    }
+    nw.add_conns(*c.values())
+    c["poor"].set_attr(xi=0.62, T=320)
+    c["vapor"].set_attr(fluid={"H2O": 1}, p=1e3, m=1, x=1)
+    c["rich"].set_attr(T=306.15)
+    return SimpleNamespace(nw=nw, **c)
+
+
 @fixture
 def economizer_heat_pump() -> SimpleNamespace:
     return _economizer_heat_pump()
+
+
+@fixture
+def preheated_heat_pump() -> SimpleNamespace:
+    return _economizer_heat_pump(preheated=True)
+
+
+@fixture
+def absorber() -> SimpleNamespace:
+    return _absorber()
 
 
 @fixture
@@ -121,12 +178,14 @@ def regenerations(monkeypatch) -> list:
 
     def recording(problem: Problem):
         solved = [
-            data["obj"] for data in problem.variables_dict.values()
-            if data["variable"] != "fluid" and not data["obj"].is_var
+            data for col, data in problem.variables_dict.items()
+            if col in problem._frozen_columns or (
+                data["variable"] != "fluid" and not data["obj"].is_var
+            )
         ]
-        before = [container._val_SI for container in solved]
+        before = [get_variable_value(data) for data in solved]
         regenerate(problem)
-        after = [container._val_SI for container in solved]
+        after = [get_variable_value(data) for data in solved]
         calls.append(SimpleNamespace(before=before, after=after))
 
     monkeypatch.setattr(Problem, "regenerate_starting_values", recording)
@@ -203,10 +262,45 @@ class TestBlockStartingValues:
         assert len(regenerations) == 1
         assert attempts == [2, 0]
 
-    def test_solved_values_stay(self, economizer_heat_pump, regenerations):
-        setup: SimpleNamespace = economizer_heat_pump
+    @mark.parametrize("preheated", [False, True], ids=["plain", "preheated"])
+    def test_solved_values_stay(self, regenerations, preheated):
+        setup: SimpleNamespace = _economizer_heat_pump(preheated)
         setup.nw.solve("design", skip_fallbacks=True)
 
+        assert len(regenerations) == 1
+        assert len(regenerations[0].before) > 0
+        assert regenerations[0].after == regenerations[0].before
+
+    def test_solved_reference_temperature_stays(self, preheated_heat_pump):
+        setup: SimpleNamespace = preheated_heat_pump
+        setup.nw.solve("design", skip_fallbacks=True)
+
+        assert setup.nw.status == 0
+        _assert_physical(setup)
+        assert setup.c1.T.val_SI - setup.a13.T.val_SI == approx(6.8)
+
+    def test_solved_composition_stays(
+        self, absorber, regenerations, monkeypatch
+    ):
+        setup: SimpleNamespace = absorber
+        attempt: Callable = BlockDriver._attempt
+
+        def regenerating(driver, block, *args):
+            problem: Problem = driver.problem
+            if problem._frozen_columns:
+                # the solved composition is the equilibrium composition the
+                # starting values guess as well: move it away from there
+                solved = problem._variable_values()
+                for col in problem._frozen_columns:
+                    set_variable_value(problem.variables_dict[col], 0.5)
+                problem.regenerate_starting_values()
+                problem._restore_variables(solved)
+            attempt(driver, block, *args)
+
+        monkeypatch.setattr(BlockDriver, "_attempt", regenerating)
+        setup.nw.solve("design", skip_fallbacks=True)
+
+        assert setup.nw.status == 0
         assert len(regenerations) == 1
         assert len(regenerations[0].before) > 0
         assert regenerations[0].after == regenerations[0].before
@@ -264,6 +358,47 @@ class TestBlockStartingValues:
             assert getattr(setup, label).h.val_SI == approx(
                 getattr(reference, label).h.val_SI
             )
+
+    @mark.parametrize("regenerated_first", [True, False])
+    def test_failed_block_reports_the_attempt_from_its_starting_values(
+        self, economizer_heat_pump, attempts, failing_block, monkeypatch,
+        regenerated_first
+    ):
+        setup: SimpleNamespace = economizer_heat_pump
+        monkeypatch.setattr(
+            Problem, "starting_values_inconsistent",
+            lambda *args: regenerated_first
+        )
+        setup.nw.solve("design", skip_fallbacks=True)
+
+        assert attempts == [2, 2]
+        problem = setup.nw.problem
+        block = next(
+            block for block in problem.decompose().blocks if block.status == 2
+        )
+        assert block.variable_values == [
+            get_variable_value(problem.variables_dict[col])
+            for col in block.variables
+        ]
+
+    def test_only_solved_values_contradict(
+        self, economizer_heat_pump, monkeypatch
+    ):
+        setup: SimpleNamespace = economizer_heat_pump
+        checks = []
+        check: Callable = Problem.starting_values_inconsistent
+
+        def recording(problem, block, solved):
+            checks.append(
+                (check(problem, block, solved), check(problem, block, set()))
+            )
+            return checks[-1][0]
+
+        monkeypatch.setattr(Problem, "starting_values_inconsistent", recording)
+        setup.nw.solve("design", skip_fallbacks=True)
+
+        assert (True, False) in checks
+        assert all(not unsolved for _, unsolved in checks)
 
     def test_resumed_block_starts_from_the_values_of_the_user(
         self, economizer_heat_pump, regenerations, failing_block, monkeypatch

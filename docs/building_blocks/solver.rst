@@ -276,8 +276,12 @@ values:
 
 - If the starting values of the block's heat exchangers contradict the solved
   values, the block starts from the regenerated starting values, otherwise
-  from the original ones.
+  from the current ones.
 - If the block fails, it is solved once more from the respective other set.
+
+The starting values are regenerated for all variables that are not solved yet.
+If a block is solved from regenerated starting values, the following blocks
+start from them as well.
 
 Starting values provided by the user, by :code:`init_path` or by a previous
 solution are not regenerated, and the values of a paused block stay as they

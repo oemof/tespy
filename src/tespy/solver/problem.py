@@ -1249,20 +1249,24 @@ class Problem:
             logger.debug(msg)
         return num_repaired
 
-    def starting_values_inconsistent(self, block):
+    def starting_values_inconsistent(self, block, solved):
         """Check the starting values of a block against its solved neighbors.
 
         The starting values are generated once for the complete network. The
         blocks solved first move their variables to the solution, the
         starting values of the following blocks stay. A component of the
         block that declares temperature conditions, i.e. a heat exchanger,
-        can then find one of them violated or its energy balance
-        contradicting the property field.
+        can then find one of them violated or its heat transfer reversed.
+        Only contradictions a solved value takes part in count, all others
+        are part of the starting values since their generation.
 
         Parameters
         ----------
         block : tespy.solver.decomposition.Block
             Block to check before its solution starts.
+
+        solved : set
+            Variable containers solved by the previous blocks.
 
         Returns
         -------
@@ -1276,9 +1280,18 @@ class Problem:
             conditions = cp._temperature_conditions()
             if not conditions:
                 continue
-            if cp._flow_presolve_ignored_rows():
+            is_solved = {
+                c: (
+                    c.p._reference_container in solved
+                    or c.h._reference_container in solved
+                )
+                for c in cp.inl + cp.outl
+            }
+            if any(is_solved.values()) and cp._heat_transfer_reversed():
                 return True
             for cold_side, hot_side in conditions:
+                if not (is_solved[cold_side[0]] or is_solved[hot_side[0]]):
+                    continue
                 try:
                     difference = hot_side[1]() - cold_side[1]()
                 except _PROPERTY_ERRORS:
@@ -1301,7 +1314,14 @@ class Problem:
             "variable_weights", "increment_filter"
         )
         state = {name: getattr(self, name, None) for name in names}
+        # the mass fractions of solved blocks keep their variable status
+        solved_fractions = {
+            col: hlp.get_variable_value(self.variables_dict[col])
+            for col in self._frozen_columns
+        }
         self.network._generate_starting_values(self._seeded_starting_values)
+        for col, value in solved_fractions.items():
+            hlp.set_variable_value(self.variables_dict[col], value)
         for name, value in state.items():
             setattr(self, name, value)
 

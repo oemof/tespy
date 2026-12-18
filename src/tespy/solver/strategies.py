@@ -17,6 +17,11 @@ from tespy.tools import logger
 from tespy.tools.global_vars import ERR
 from tespy.tools.global_vars import SCALED_RESIDUAL_TOLERANCE
 
+FAILURE_RECORD = (
+    "status", "residual_history", "failure_cause", "jacobian", "residual",
+    "variable_values", "connection_states"
+)
+
 
 def scalar_residual_closure(problem, row, col):
     """Build an evaluator of equation row over variable col.
@@ -747,7 +752,9 @@ class BlockDriver:
         """
         problem = self.problem
         generated = problem._variable_values()
-        regenerated_first = problem.starting_values_inconsistent(block)
+        regenerated_first = problem.starting_values_inconsistent(
+            block, set(self._frozen)
+        )
         if regenerated_first:
             msg = (
                 f"The starting values of block {block.id} contradict the "
@@ -762,6 +769,7 @@ class BlockDriver:
         if block.status == 0:
             return
 
+        record = {name: getattr(block, name) for name in FAILURE_RECORD}
         if regenerated_first:
             problem._restore_variables(generated)
         else:
@@ -780,8 +788,11 @@ class BlockDriver:
                 return
 
         # a failed block leaves the starting point of any subsequent
-        # solution attempt as it was
+        # solution attempt as it was, and reports the attempt from there
         problem._restore_variables(generated)
+        if not regenerated_first:
+            for name, value in record.items():
+                setattr(block, name, value)
 
     def _remainder_of(self, decomposition, position):
         remaining = decomposition.blocks[position:]

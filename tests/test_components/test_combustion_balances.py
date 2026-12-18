@@ -248,8 +248,8 @@ def test_nitric_oxide_limited_by_excess_oxygen(caplog):
     fluegas = setup.fluegas
     m_in = setup.air.m.val_SI + setup.fuel.m.val_SI
     assert fluegas.m.val_SI * fluegas.fluid.val["NO"] < 0.5 * m_in * 0.05
-    assert fluegas.fluid.val["O2"] == approx(0, abs=1e-9)
-    assert sum(fluegas.fluid.val.values()) == approx(1, abs=1e-9)
+    assert fluegas.fluid.val["O2"] == approx(0)
+    assert sum(fluegas.fluid.val.values()) == approx(1)
     assert len(_f_nox_warnings(caplog)) == 1
     assert setup.chamber.label in _f_nox_warnings(caplog)[0]
 

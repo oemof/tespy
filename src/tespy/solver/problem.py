@@ -1250,15 +1250,15 @@ class Problem:
         return num_repaired
 
     def starting_values_inconsistent(self, block, solved):
-        """Check the starting values of a block against its solved neighbors.
+        """Check the starting values of a block against the previous blocks.
 
         The starting values are generated once for the complete network. The
         blocks solved first move their variables to the solution, the
         starting values of the following blocks stay. A component of the
         block that declares temperature conditions, i.e. a heat exchanger,
         can then find one of them violated or its heat transfer reversed.
-        Only contradictions a solved value takes part in count, all others
-        are part of the starting values since their generation.
+        A contradiction only counts if a value solved by a previous block is
+        involved.
 
         Parameters
         ----------

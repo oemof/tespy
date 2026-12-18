@@ -123,6 +123,10 @@ Bug Fixes
   :code:`Dichloroethane`, are rejected by the combustion components, because
   these elements were missing in the flue gas
   (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- The export of a :code:`Polynomial` characteristic wrote the exponents as
+  integers. Fractional exponents were truncated, e.g. 0.5 to 0, so a
+  characteristic restored from an export evaluated a different function
+  (`Issue #1162 <https://github.com/oemof/tespy/issues/1162>`__).
 
 Other Changes
 #############

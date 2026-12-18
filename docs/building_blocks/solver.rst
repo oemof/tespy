@@ -153,14 +153,23 @@ generated from the following sources:
 1. **User values and previous solutions**: starting values specified through
    the :code:`val0` attributes, the result of a previous solve (unless
    :code:`init_previous=False`) and values loaded from an :code:`init_path`
-   are imposed first and are never overwritten by the subsequent steps.
+   are imposed first and are not overwritten by the subsequent steps. A
+   starting value specified by the user belongs to the next solve: it takes
+   precedence over the previous solution and the :code:`init_path`. The
+   results of a converged solve replace it, after a failed solve it has to
+   be specified again. The values of a previous
+   solution or an :code:`init_path` can contradict a changed specification,
+   e.g. a cold side outlet of a heat exchanger hotter than the new
+   condensation temperature of the hot side. In this case the value that
+   causes the crossing temperatures is moved next to its counterpart, all
+   other values are kept.
    Temperature and vapor quality guesses (e.g.
    :code:`conn.set_attr(T0=75, x0=0.5)`) are translated by the machinery:
    the temperature guess anchors the temperature reconciliation and both
    are converted into enthalpy and saturation pressure information at the
    guessed pressure. These guesses override the enthalpy of a previous
-   solution and are one-shot: a successful solve consumes them, a failed
-   solve keeps them for the next attempt.
+   solution and are one-shot like all starting values of the user: the
+   next solve consumes them, whether it converges or not.
 2. **Propagation**: Starting from specifications, presolved values and existing
    initial guesses are taken as starting points from which approximate
    component relations (e.g. a generic pressure ratio across a compressor) fill

@@ -1061,6 +1061,24 @@ class HeatExchanger(Component):
             (self.inl[1], self.outl[0], ttd_lower, weight_lower),
         ]
 
+    @staticmethod
+    def _temperature_side(c):
+        return (
+            c, c.calc_T, c._move_starting_temperature,
+            f"temperature at connection {c.label}"
+        )
+
+    def _temperature_conditions(self):
+        # hold at the ends of every flow arrangement, an internal pinch is
+        # not covered. The inlets come first: they are usually fixed by
+        # specifications, and the outlets are repaired relative to them
+        side = self._temperature_side
+        return [
+            (side(self.inl[1]), side(self.inl[0])),
+            (side(self.outl[1]), side(self.inl[0])),
+            (side(self.inl[1]), side(self.outl[0])),
+        ]
+
     def _initial_affine_edges(self):
         # zero enthalpy offsets: the propagation distributes the enthalpy
         # change between the surrounding known values evenly over the edges

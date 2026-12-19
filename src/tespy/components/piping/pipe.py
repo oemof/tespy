@@ -434,14 +434,10 @@ class Pipe(SimpleHeatExchanger):
         # outer surface area per definition
         area = self.L.val_SI * math.pi * diameters[2]
 
-        # heat transfer resistance
+        # all resistances refer to the outer surface area pi * diameters[2] * L:
+        # the resistance of a layer per length ln(d_out / d_in) / (2 * pi * tc)
+        # times pi * diameters[2] gives diameters[2] / (2 * tc) * ln(d_out / d_in)
         R_sum = []
-
-        """
-        inner heat transfer resistance neglected yet
-        R_int = 1/alpha_i *Diameters[2]/ Diameters[0]
-        R_sum.append(R_int)
-        """
 
         # pipe wall heat transfer resistance
         if diameters[1] > diameters[0]:
@@ -527,12 +523,8 @@ class Pipe(SimpleHeatExchanger):
             + 2 * self.insulation_thickness.val_SI
         ]
 
-        # inner heat transfer resistance neglected yet
-        # R_int = 1/alpha_i *Diameters[2]/ Diameters[0]
-        # R_sum.append(R_int)
-
         # external heat transfer resistance (to environment)
-        gc = GROUND_CONDUCTIVITY.get(self.environment_media.val)
+        gc =GROUND_CONDUCTIVITY.get(self.environment_media.val)
         if gc is None:
             grounds = "', '".join(GROUND_CONDUCTIVITY)
             msg = (

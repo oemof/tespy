@@ -290,7 +290,7 @@ class Pipe(SimpleHeatExchanger):
     ... )
     >>> nw.solve("design")
     >>> round(pi.Q.val, 2)
-    -1780.74
+    -1872.76
 
     We can reuse many of the given parameters of the pipe. By unsetting the
     pipe's depth and setting the environment media and wind velocity instead
@@ -302,7 +302,7 @@ class Pipe(SimpleHeatExchanger):
     ... )
     >>> nw.solve("design")
     >>> round(pi.Q.val, 2)
-    -2434.13
+    -2434.08
     """
 
     def _preprocess(self, row_idx):
@@ -434,14 +434,10 @@ class Pipe(SimpleHeatExchanger):
         # outer surface area per definition
         area = self.L.val_SI * math.pi * diameters[2]
 
-        # heat transfer resistance
+        # all resistances refer to the outer surface area pi * diameters[2] * L:
+        # the resistance of a layer per length ln(d_out / d_in) / (2 * pi * tc)
+        # times pi * diameters[2] gives diameters[2] / (2 * tc) * ln(d_out / d_in)
         R_sum = []
-
-        """
-        inner heat transfer resistance neglected yet
-        R_int = 1/alpha_i *Diameters[2]/ Diameters[0]
-        R_sum.append(R_int)
-        """
 
         # pipe wall heat transfer resistance
         if diameters[1] > diameters[0]:
@@ -450,7 +446,7 @@ class Pipe(SimpleHeatExchanger):
             else:
                 wall_conductivity = PIPE_WALL_CONDUCTIVITY[self.material.val]
             R_sum.append(
-                diameters[1] / wall_conductivity
+                diameters[2] / wall_conductivity
                 * math.log(diameters[1] / diameters[0]) / 2
             )
 
@@ -527,12 +523,8 @@ class Pipe(SimpleHeatExchanger):
             + 2 * self.insulation_thickness.val_SI
         ]
 
-        # inner heat transfer resistance neglected yet
-        # R_int = 1/alpha_i *Diameters[2]/ Diameters[0]
-        # R_sum.append(R_int)
-
         # external heat transfer resistance (to environment)
-        gc = GROUND_CONDUCTIVITY.get(self.environment_media.val)
+        gc =GROUND_CONDUCTIVITY.get(self.environment_media.val)
         if gc is None:
             grounds = "', '".join(GROUND_CONDUCTIVITY)
             msg = (
@@ -543,14 +535,12 @@ class Pipe(SimpleHeatExchanger):
         # conductivity of the pipe neglected according to the original publication
         Beta = (
             gc
-            / self.insulation_tc.val_SI * math.log(diameters[2] / diameters[0])
+            / self.insulation_tc.val_SI * math.log(diameters[2] / diameters[1])
         )
+        depth_ratio = 4 * self.pipe_depth.val_SI / diameters[2]
         _h = (
-            math.log(2 * self.pipe_depth.val_SI / diameters[0]) + Beta
-            + 1 / (
-                1 - (2 * self.pipe_depth.val_SI / diameters[0]) ** 2
-                * (1 + Beta) / (1 - Beta)
-            )
+            math.log(depth_ratio) + Beta
+            + (1 - Beta) / (1 - Beta - depth_ratio ** 2 * (1 + Beta))
         )
         R_soil = _h / (2 * math.pi * gc)
         i = self.inl[0]

@@ -142,6 +142,10 @@ Bug Fixes
   integers. Fractional exponents were truncated, e.g. 0.5 to 0, so a
   characteristic restored from an export evaluated a different function
   (`Issue #1162 <https://github.com/oemof/tespy/issues/1162>`__).
+- The heat loss of a buried :code:`Pipe` was wrong. It used the inner radius of
+  the pipe instead of the outer radius of the insulation. For the :code:`Pipe`
+  at the surface, the resistance of the wall referred to the wrong area
+  (`PR #1149 <https://github.com/oemof/tespy/pull/1149>`__).
 
 Other Changes
 #############
@@ -154,3 +158,4 @@ Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
 - `@Piequals31415 <https://github.com/Piequals31415>`__
+- Chen-Yang Su (`@chenyangsu <https://github.com/chenyangsu>`__)

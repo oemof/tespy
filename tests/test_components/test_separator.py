@@ -76,6 +76,69 @@ class TestSeparator:
         assert c3.fluid.val["O2"] == approx(1.5 / 9)
         assert c3.fluid.val["Ar"] == approx(1 / 9)
 
+    def test_balance_of_fluid_fixed_on_all_connections(self):
+        """A fluid, which is not variable on any connection, still needs its
+        balance: here it determines the mass flow of the first outlet"""
+        c1, c2, c3 = self.nwk.get_conn(["1", "2", "3"])
+        c1.set_attr(fluid={"N2": 0.7, "O2": 0.2, "Ar": 0.1}, m=10, p=1, T=20)
+        c2.set_attr(fluid={"N2": 1, "O2": 0, "Ar": 0})
+        c3.set_attr(fluid={"N2": 0}, fluid0={"O2": 0.5, "Ar": 0.5})
+
+        self.nwk.solve("design")
+        self.nwk.assert_convergence()
+        assert c2.m.val_SI == approx(7)
+        assert c3.m.val_SI == approx(3)
+        assert c3.fluid.val["O2"] == approx(2 / 3)
+        assert c3.fluid.val["Ar"] == approx(1 / 3)
+
+
+def test_separator_with_inherited_inlet_composition():
+    """The composition of the inlet is known from a connection further
+    upstream and all outlet compositions are specified"""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", pressure_difference="bar", temperature="degC")
+    valve = Valve("valve")
+    separator = Separator("separator")
+    c1 = Connection(Source("source"), "out1", valve, "in1", label="1")
+    c2 = Connection(valve, "out1", separator, "in1", label="2")
+    c3 = Connection(separator, "out1", Sink("sink 1"), "in1", label="3")
+    c4 = Connection(separator, "out2", Sink("sink 2"), "in1", label="4")
+    nw.add_conns(c1, c2, c3, c4)
+
+    c1.set_attr(fluid={"N2": 0.8, "O2": 0.2}, m=5, p=2, T=20)
+    c2.set_attr(p=1)
+    c3.set_attr(fluid={"N2": 1, "O2": 0})
+    c4.set_attr(fluid={"N2": 0, "O2": 1})
+
+    nw.solve("design")
+    nw.assert_convergence()
+    assert c3.m.val_SI == approx(4)
+    assert c4.m.val_SI == approx(1)
+
+
+def test_separator_with_all_compositions_specified():
+    """Three fluids are separated into three pure streams: with all
+    compositions known, the fluid balances determine all mass flows"""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", pressure_difference="bar", temperature="degC")
+    separator = Separator("separator", num_out=3)
+    c1 = Connection(Source("source"), "out1", separator, "in1", label="1")
+    c2 = Connection(separator, "out1", Sink("sink 1"), "in1", label="2")
+    c3 = Connection(separator, "out2", Sink("sink 2"), "in1", label="3")
+    c4 = Connection(separator, "out3", Sink("sink 3"), "in1", label="4")
+    nw.add_conns(c1, c2, c3, c4)
+
+    c1.set_attr(fluid={"N2": 0.7, "O2": 0.2, "Ar": 0.1}, m=10, p=1, T=20)
+    c2.set_attr(fluid={"N2": 1, "O2": 0, "Ar": 0})
+    c3.set_attr(fluid={"N2": 0, "O2": 1, "Ar": 0})
+    c4.set_attr(fluid={"N2": 0, "O2": 0, "Ar": 1})
+
+    nw.solve("design")
+    nw.assert_convergence()
+    assert c2.m.val_SI == approx(7)
+    assert c3.m.val_SI == approx(2)
+    assert c4.m.val_SI == approx(1)
+
 
 def test_separator_with_presolved_outlet_enthalpy():
     """A temperature specified downstream of an outlet presolves the outlet

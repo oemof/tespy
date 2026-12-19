@@ -99,6 +99,13 @@ API Changes
 
 Bug Fixes
 #########
+- The :code:`Separator` writes a balance for every fluid that is present on
+  one of its connections. Before, the balance of a fluid with known mass
+  fractions on all connections was left out, so some fully specified
+  separations were reported as under-determined, and an inlet composition
+  known only from an upstream connection made the component fail. Models
+  that closed such a case with an additional specification, e.g. a mass
+  flow, must remove it.
 - :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
   :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
   now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.

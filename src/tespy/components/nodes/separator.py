@@ -140,15 +140,19 @@ class Separator(NodeBase):
         }
 
     def _update_num_eq(self):
-        self.variable_fluids = sorted(
-            {fluid for c in self.inl + self.outl for fluid in c.fluid.is_var}
-        )
-        num_fluid_eq = len(self.variable_fluids)
-        if num_fluid_eq == 0:
-            num_fluid_eq = 1
-            self.variable_fluids = [sorted(self.inl[0].fluid.is_set)[0]]
+        conns = self.inl + self.outl
+        variable_fluids = {fluid for c in conns for fluid in c.fluid.is_var}
+        # a fluid, which is absent on all connections, has no balance
+        self._balance_fluids = sorted(variable_fluids | {
+            fluid for c in conns
+            for fluid, fraction in c.fluid.val.items() if fraction != 0
+        })
+        if len(variable_fluids) == 0:
+            # with all compositions known the fluid balances add up to the
+            # mass balance, one of them is redundant
+            self._balance_fluids = self._balance_fluids[:-1]
 
-        self.constraints["fluid_constraints"].num_eq = num_fluid_eq
+        self.constraints["fluid_constraints"].num_eq = len(self._balance_fluids)
 
     def get_mandatory_constraints(self):
         return {
@@ -201,12 +205,17 @@ class Separator(NodeBase):
 
                 0 = \dot{m}_{in} \cdot x_{fl,in} - \dot {m}_{out,j}
                 \cdot x_{fl,out,j}\\
-                \forall fl \in \text{network fluids,}
+                \forall fl \in \text{balanced fluids,}
                 \; \forall j \in \text{outlets}
+
+            A balance is written for every fluid, which is present on at
+            least one of the connections. If all compositions are known, one
+            of the balances is left out, because their sum is the mass
+            balance.
         """
         i = self.inl[0]
         residual = []
-        for fluid in self.variable_fluids:
+        for fluid in self._balance_fluids:
             res = i.fluid.val.get(fluid, 0) * i.m.val_SI
             for o in self.outl:
                 res -= o.fluid.val.get(fluid, 0) * o.m.val_SI
@@ -217,11 +226,11 @@ class Separator(NodeBase):
         return {
             "scalars": [
                 [c.m for c in self.inl + self.outl]
-                for f in self.variable_fluids
+                for f in self._balance_fluids
             ],
             "vectors": [{
                 c.fluid: {f} & c.fluid.is_var for c in self.inl + self.outl
-            } for f in self.variable_fluids]
+            } for f in self._balance_fluids]
         }
 
     def energy_balance_func(self):

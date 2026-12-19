@@ -390,6 +390,7 @@ class ScalarParameter(_EquationMixin, DataContainer):
             "_val": np.nan,
             "_val0": np.nan,
             "_val0_unit": None,
+            "_val0_user": False,
             "_val_SI": np.nan,
             "_unit": None,
             "_unit_pinned": False,
@@ -642,6 +643,7 @@ class ScalarParameter(_EquationMixin, DataContainer):
         self._val0 = units.value_from_SI(
             self.val_SI, SI_UNITS[self.quantity], self._val0_unit
         )
+        self._val0_user = False
 
     def get_val0(self):
         return self._val0
@@ -654,6 +656,9 @@ class ScalarParameter(_EquationMixin, DataContainer):
         else:
             self._val0 = np.nan if value is None else value
             self._val0_unit = None
+        # a starting value belongs to one solve: the results of a converged
+        # solve replace it and reset the origin
+        self._val0_user = not np.isnan(self._val0)
 
     def get_val0_unit(self):
         return self._val0_unit
@@ -1370,6 +1375,7 @@ class CharacteristicData(DataContainer):
         elif isinstance(value, dict):
             if "char_func" in value:
                 self._check_signature(value["char_func"])
+                value = {**value, "_is_default": False}
             self.set_attr(**value)
         elif hasattr(value, "evaluate") and hasattr(value, "num_inputs"):
             self._check_signature(value)

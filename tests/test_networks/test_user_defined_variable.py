@@ -9,6 +9,7 @@ tests/test_networks/test_user_defined_variable.py
 
 SPDX-License-Identifier: MIT
 """
+import pytest
 from CoolProp.CoolProp import PropsSI
 from pytest import approx
 from pytest import raises
@@ -131,6 +132,7 @@ def test_bounds_hold_solution():
     assert 1e-6 <= kv.val_SI <= 1.0
 
 
+@pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
 def test_bounds_prevent_false_convergence():
     nw, _, ude = _kv_model()
     upper = _expected_kv() / 2

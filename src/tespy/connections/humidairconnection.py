@@ -463,8 +463,6 @@ class HAConnection(Connection):
         self.p.set_val0_from_SI(units)
         self.h.set_val0_from_SI(units)
         self.fluid.val0 = self.fluid.val.copy()
-        # the temperature guess is one-shot, see Connection.calc_results
-        self.T.val0 = np.nan
 
         if skip_postprocess:
             return True

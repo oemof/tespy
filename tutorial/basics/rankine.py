@@ -55,65 +55,13 @@ my_plant.solve(mode='design')
 my_plant.print_results()
 
 # %%[sec_5]
-# Adding feature to plot the T-s Diagram using fluprodia library
-# Importing necessary library
-import matplotlib.pyplot as plt
-import numpy as np
-from fluprodia import FluidPropertyDiagram
+from tespy.plotting import plot_property_diagram
 
-# Initial Setup
-diagram = FluidPropertyDiagram('water')
-diagram.set_unit_system(units=my_plant.units)
-
-# Storing the model result in the dictionary
-result_dict = {}
-result_dict.update(
-    {cp.label: cp.get_plotting_data()[1] for cp in my_plant.comps['object']
-     if cp.get_plotting_data() is not None})
-
-# Iterate over the results obtained from TESPy simulation
-for key, data in result_dict.items():
-    # Calculate individual isolines for T-s diagram
-    result_dict[key]['datapoints'] = diagram.calc_individual_isoline(**data)
-
-# Create a figure and axis for plotting T-s diagram
-fig, ax = plt.subplots(1, figsize=(20, 10))
-isolines = {
-    'Q': np.linspace(0, 1, 2),
-    'p': np.array([1, 2, 5, 10, 20, 50, 100, 300]),
-    'vol': np.array([]),
-    'h': np.arange(500, 3501, 500)
-}
-
-# Set isolines for T-s diagram
-diagram.set_isolines(**isolines)
-diagram.calc_isolines()
-
-# Draw isolines on the T-s diagram
-diagram.draw_isolines(fig, ax, 'Ts', x_min=0, x_max=7500, y_min=0, y_max=650)
-
-# Adjust the font size of the isoline labels
-for text in ax.texts:
-    text.set_fontsize(10)
-
-# Plot T-s curves for each component
-for key in result_dict.keys():
-    datapoints = result_dict[key]['datapoints']
-    _ = ax.plot(datapoints['s'], datapoints['T'], color='#ff0000', linewidth=2)
-    _ = ax.scatter(datapoints['s'][0], datapoints['T'][0], color='#ff0000')
-
-# Set labels and title for the T-s diagram
-ax.set_xlabel('Entropy, s in J/kgK', fontsize=16)
-ax.set_ylabel('Temperature, T in °C', fontsize=16)
-ax.set_title('T-s Diagram of Rankine Cycle', fontsize=20)
-
-# Set font size for the x-axis and y-axis ticks
-ax.tick_params(axis='x', labelsize=12)
-ax.tick_params(axis='y', labelsize=12)
-plt.tight_layout()
-
-# Save the T-s diagram plot as an SVG file
-fig.savefig('rankine_ts_diagram.svg')
+# all connections of the water cycle are drawn, any of them can be passed
+ax = plot_property_diagram(my_plant, '1', 'Ts', title='T-s diagram of the Rankine cycle')
+# the result is a matplotlib axes, e.g. to start the temperature axis at 0 °C
+ax.set_ylim(bottom=0)
+ax.figure.savefig('rankine_ts_diagram.svg')
 
 # %%[sec_6]
 from tespy.components import PowerBus, PowerSink, Motor, Generator
@@ -148,8 +96,14 @@ my_plant.iterinfo = False
 c1.set_attr(m=20)
 e5.set_attr(E=None)
 
-# make text reasonably sized
-plt.rc('font', **{'size': 18})
+import matplotlib.pyplot as plt
+import numpy as np
+
+from tespy.plotting import get_style
+
+# fonts, colors and color cycle of the TESPy style for all following plots
+style = get_style()
+plt.style.use(style.rc_params())
 
 data = {
     'T_livesteam': np.linspace(450, 750, 7),
@@ -197,15 +151,16 @@ for p in data['p_livesteam']:
 c1.set_attr(p=150)
 
 
-fig, ax = plt.subplots(2, 3, figsize=(16, 8), sharex='col', sharey='row')
+fig, ax = plt.subplots(
+    2, 3, figsize=(10, 5), sharex='col', sharey='row', layout='constrained'
+)
 
 ax = ax.flatten()
-[a.grid() for a in ax]
 
 i = 0
 for key in data:
-    ax[i].scatter(data[key], eta[key], s=100, color="#1f567d")
-    ax[i + 3].scatter(data[key], power[key], s=100, color="#18a999")
+    ax[i].scatter(data[key], eta[key], color=style.color(0))
+    ax[i + 3].scatter(data[key], power[key], color=style.color(1))
     i += 1
 
 ax[0].set_ylabel('Efficiency in %')
@@ -213,8 +168,7 @@ ax[3].set_ylabel('Power in MW')
 ax[3].set_xlabel('Live steam temperature in °C')
 ax[4].set_xlabel('Feed water temperature in °C')
 ax[5].set_xlabel('Live steam pressure in bar')
-plt.tight_layout()
-fig.savefig('rankine_parametric-darkmode.svg')
+fig.savefig('rankine_parametric.svg')
 plt.close()
 # %%[sec_9]
 mc.set_attr(design=["ttd_u"], offdesign=["UA"])
@@ -235,13 +189,11 @@ for m in partload_m_range:
     partload_efficiency += [e5.E.val / sg.Q.val * 100]
 
 
-fig, ax = plt.subplots(1, figsize=(16, 8))
-ax.grid()
-ax.scatter(partload_m_range, partload_efficiency, s=100, color="#1f567d")
+fig, ax = plt.subplots(1, figsize=(9, 4.5), layout='constrained')
+ax.scatter(partload_m_range, partload_efficiency)
 ax.set_xlabel("Mass flow in kg/s")
 ax.set_ylabel("Plant electrical efficiency in %")
 
-plt.tight_layout()
 fig.savefig('rankine_partload.svg')
 plt.close()
 # %%[sec_12]

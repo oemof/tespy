@@ -11,6 +11,14 @@ components of the software at the example of a small heat pump.
 .. figure:: /_static/images/basics/modeling_concept.svg
     :align: center
     :alt: TESPy's modeling concept
+    :figclass: only-light
+
+    Figure: TESPy's modeling concept.
+
+.. figure:: /_static/images/basics/modeling_concept_darkmode.svg
+    :align: center
+    :alt: TESPy's modeling concept
+    :figclass: only-dark
 
     Figure: TESPy's modeling concept.
 

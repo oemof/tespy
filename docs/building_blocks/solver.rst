@@ -153,14 +153,23 @@ generated from the following sources:
 1. **User values and previous solutions**: starting values specified through
    the :code:`val0` attributes, the result of a previous solve (unless
    :code:`init_previous=False`) and values loaded from an :code:`init_path`
-   are imposed first and are never overwritten by the subsequent steps.
+   are imposed first and are not overwritten by the subsequent steps. A
+   starting value specified by the user belongs to the next solve: it takes
+   precedence over the previous solution and the :code:`init_path`. The
+   results of a converged solve replace it, after a failed solve it has to
+   be specified again. The values of a previous
+   solution or an :code:`init_path` can contradict a changed specification,
+   e.g. a cold side outlet of a heat exchanger hotter than the new
+   condensation temperature of the hot side. In this case the value that
+   causes the crossing temperatures is moved next to its counterpart, all
+   other values are kept.
    Temperature and vapor quality guesses (e.g.
    :code:`conn.set_attr(T0=75, x0=0.5)`) are translated by the machinery:
    the temperature guess anchors the temperature reconciliation and both
    are converted into enthalpy and saturation pressure information at the
    guessed pressure. These guesses override the enthalpy of a previous
-   solution and are one-shot: a successful solve consumes them, a failed
-   solve keeps them for the next attempt.
+   solution and are one-shot like all starting values of the user: the
+   next solve consumes them, whether it converges or not.
 2. **Propagation**: Starting from specifications, presolved values and existing
    initial guesses are taken as starting points from which approximate
    component relations (e.g. a generic pressure ratio across a compressor) fill
@@ -256,8 +265,30 @@ oscillates or changes sign between iterations. Coupled blocks are solved with
 the Newton-Raphson method restricted to the block's equations and variables.
 Once a block is solved, its variables are fixed for all subsequent blocks.
 
-If a failure occurs in the solving process of a block, the following steps are
-taken:
+The starting values are generated once before the solution process, for the
+complete network. The blocks solved first move their part of the network to
+its solution, e.g. the pressure and the outlet state of a condenser, which can
+contradict the starting values of a following block: a heat exchanger then
+starts with a hot side that is heated, or with crossing temperatures. For a
+coupled block that follows solved blocks the solver therefore has a second set
+of starting values at hand, generated again with the solved values as known
+values:
+
+- If the starting values of the block's heat exchangers contradict the solved
+  values, the block starts from the regenerated starting values, otherwise
+  from the current ones.
+- If the block fails, it is solved once more from the respective other set.
+
+The starting values are regenerated for all variables that are not solved yet.
+If a block is solved from regenerated starting values, the following blocks
+start from them as well.
+
+Starting values provided by the user, by :code:`init_path` or by a previous
+solution are not regenerated, and the values of a paused block stay as they
+are when the solution is resumed.
+
+If the solving process of a block fails with both sets of starting values, the
+following steps are taken:
 
 - The failed block first restores its variables' values at start of solving and
   then it is solved with all remaining blocks as one coupled system, keeping
@@ -284,6 +315,38 @@ optimization evaluating many design points, they can be switched off with
 without convergence (:code:`status` 2) at the first block that fails or in case
 the verification of the full residual vector fails.
 
+.. attention::
+
+    From version 0.13 the fallbacks are skipped by default. Until then, a
+    calculation that uses a fallback without :code:`skip_fallbacks` being
+    specified issues a :code:`FutureWarning`. Pass
+    :code:`skip_fallbacks=False` to keep the fallbacks.
+
+.. tip::
+
+    The fallbacks are a rescue attempt, not a part of the regular solution
+    process. If a calculation ends with :code:`status` 2 at a failed block,
+    retry it with :code:`nw.solve(mode, skip_fallbacks=False)`: the coupled
+    solution of the remaining blocks or of the full system sometimes
+    converges from starting values a single block cannot be solved from. A
+    calculation that stalls there as well takes a multiple of the time
+    though. If the fallbacks do not help either, inspect the failed block
+    and provide starting values for its variables, see the section on
+    :ref:`interaction with the solver <solver_interaction_label>`.
+
+.. note::
+
+    Models with wrongly declared dependents may not converge in the block
+    solve, e.g. a custom component or a user defined equation that reads a
+    variable it does not declare as dependent. The blocks are then solved in
+    a wrong order and the verification of the full residual vector fails.
+    The simultaneous solution as fallback might still solve such a model,
+    without the fallbacks the calculation ends with :code:`status` 2. In this
+    case, check the declared dependents with
+    :code:`nw.print_dependents_check()` (see the section on
+    :ref:`variable fluid composition <solver_variable_composition_label>`)
+    and add the missing ones, or pass :code:`skip_fallbacks=False`.
+
 The simultaneous solution can be enforced with
 :code:`nw.solve(mode, block_solve=False)`.
 
@@ -307,7 +370,8 @@ subsequent block treats it as a constant, e.g. the water steam cycle of a heat
 recovery steam generator only depends on the flue gas composition through the
 heat exchangers. Should the inference miss a dependence, e.g. of a custom
 equation, the verification of the full residual vector after the block phase
-detects it and the simultaneous solution takes over.
+detects it. The simultaneous solution, which might recover from this, is only
+applied if the fallbacks are not skipped.
 
 To solve the composition simultaneously with the full system instead, pass
 

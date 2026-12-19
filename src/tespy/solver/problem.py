@@ -39,6 +39,11 @@ from tespy.tools.global_vars import SCALED_RESIDUAL_TOLERANCE
 # squares: low enough that any information transported by the guess edges
 # dominates, only holding the absolute level where nothing else reaches
 PRIOR_WEIGHT = 0.1
+# numerical noise of a converged solution with coinciding temperatures, in K
+TEMPERATURE_CONDITION_TOLERANCE = 1e-3
+# distance of a repaired starting temperature to its counterpart, in K
+TEMPERATURE_CONDITION_MARGIN = 1.0
+_PROPERTY_ERRORS = (ValueError, KeyError, IndexError, NotImplementedError)
 # rescue measures of the simultaneous solve on a singular jacobian
 SINGULAR_RESCUE_ITERATIONS = 20
 SINGULAR_RESCUE_DAMPING = 1e-3
@@ -84,6 +89,7 @@ class Problem:
         self._incidence_matrix_dense = None
         self._composition_derivatives = False
         self._frozen_columns = set()
+        self._seeded_starting_values = []
 
         self.status = 99
         self.iter = 0
@@ -104,6 +110,7 @@ class Problem:
         self.structure_graph = None
         self._decomposition = None
         self._paused_driver = None
+        self.fallback_used = False
 
         self.num_original_variables = 0
         self.num_original_equations = 0
@@ -1149,6 +1156,175 @@ class Problem:
                 variable = variable_dict["object"].get_attr(variable_dict["property"])
                 variable.detach()
 
+    def repair_infeasible_seeds(self, seeded):
+        """Repair seeded starting values that contradict the specifications.
+
+        The values of a previous solution or an init file can violate the
+        temperature conditions of a component after a specification has
+        changed. At a violated condition the seeded value that determines
+        the temperature of the colder or of the hotter connection moves next
+        to the temperature of its counterpart, all other seeds are kept.
+        User provided starting values do not move. A violated condition
+        without a value to move is logged on debug level.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the seeded variables.
+
+        Returns
+        -------
+        int
+            Number of repaired conditions.
+        """
+        seeded = set(seeded)
+        user = set()
+        for c in self.network.conns["object"]:
+            for variable in c.get_variables().values():
+                if variable.is_var and variable._val0_user:
+                    user.add(variable._reference_container)
+        movable = seeded - user
+
+        conditions = [
+            (cp, condition)
+            for cp in self.network.comps["object"]
+            for condition in cp._temperature_conditions()
+        ]
+        num_repaired = 0
+        unresolved = {}
+        # a repaired value can be part of the condition of a neighbor
+        for _ in conditions:
+            unresolved = {}
+            moved = False
+            for cp, condition in conditions:
+                cold_side, hot_side = condition
+                colder, T_colder, move_colder, name_colder = cold_side
+                hotter, T_hotter, move_hotter, name_hotter = hot_side
+                references = {
+                    variable._reference_container
+                    for variable in (colder.p, colder.h, hotter.p, hotter.h)
+                    if variable.is_var
+                }
+                # an open value is still to be generated: nothing to check
+                if not references <= seeded:
+                    continue
+                try:
+                    T_cold = T_colder()
+                    T_hot = T_hotter()
+                except _PROPERTY_ERRORS:
+                    continue
+                if not T_hot - T_cold < -TEMPERATURE_CONDITION_TOLERANCE:
+                    continue
+
+                repaired = False
+                for move, T in (
+                        (move_colder, T_hot - TEMPERATURE_CONDITION_MARGIN),
+                        (move_hotter, T_cold + TEMPERATURE_CONDITION_MARGIN)
+                    ):
+                    try:
+                        repaired = move(T, movable)
+                    except _PROPERTY_ERRORS:
+                        continue
+                    if repaired:
+                        break
+                if repaired:
+                    moved = True
+                    num_repaired += 1
+                else:
+                    unresolved[(name_colder, name_hotter)] = (cp, T_cold, T_hot)
+            if not moved:
+                break
+
+        units = self.network.units
+        unit = units.default["temperature"]
+        for (name_colder, name_hotter), (cp, T_cold, T_hot) in unresolved.items():
+            T_cold = units.value_from_SI(T_cold, "K", unit)
+            T_hot = units.value_from_SI(T_hot, "K", unit)
+            msg = (
+                f"{cp.__class__.__name__} {cp.label}: the {name_hotter} "
+                f"({T_hot:.1f} {unit}) is below the {name_colder} "
+                f"({T_cold:.1f} {unit}) and no starting value of a previous "
+                "solution can be moved."
+            )
+            logger.debug(msg)
+        return num_repaired
+
+    def starting_values_inconsistent(self, block, solved):
+        """Check the starting values of a block against the previous blocks.
+
+        The starting values are generated once for the complete network. The
+        blocks solved first move their variables to the solution, the
+        starting values of the following blocks stay. A component of the
+        block that declares temperature conditions, i.e. a heat exchanger,
+        can then find one of them violated or its heat transfer reversed.
+        A contradiction only counts if a value solved by a previous block is
+        involved.
+
+        Parameters
+        ----------
+        block : tespy.solver.decomposition.Block
+            Block to check before its solution starts.
+
+        solved : set
+            Variable containers solved by the previous blocks.
+
+        Returns
+        -------
+        bool
+            Whether a component of the block contradicts the current values.
+        """
+        owners = self._block_owners(block)
+        for cp in self.network.comps["object"]:
+            if cp not in owners:
+                continue
+            conditions = cp._temperature_conditions()
+            if not conditions:
+                continue
+            is_solved = {
+                c: (
+                    c.p._reference_container in solved
+                    or c.h._reference_container in solved
+                )
+                for c in cp.inl + cp.outl
+            }
+            if any(is_solved.values()) and cp._heat_transfer_reversed():
+                return True
+            for cold_side, hot_side in conditions:
+                if not (is_solved[cold_side[0]] or is_solved[hot_side[0]]):
+                    continue
+                try:
+                    difference = hot_side[1]() - cold_side[1]()
+                except _PROPERTY_ERRORS:
+                    continue
+                if difference < -TEMPERATURE_CONDITION_TOLERANCE:
+                    return True
+        return False
+
+    def regenerate_starting_values(self):
+        """Generate the starting values of the unsolved variables again.
+
+        The variables solved by the previous blocks of the block-wise
+        solution have no variable status, the starting value generation
+        treats them as known values like specifications. Starting values of
+        the user, of an init file or of a previous solution stay as well.
+        """
+        # the flow presolve evaluates the equations on arrays of its own
+        names = (
+            "residual", "jacobian", "increment", "residual_scales",
+            "variable_weights", "increment_filter"
+        )
+        state = {name: getattr(self, name, None) for name in names}
+        # the mass fractions of solved blocks keep their variable status
+        solved_fractions = {
+            col: hlp.get_variable_value(self.variables_dict[col])
+            for col in self._frozen_columns
+        }
+        self.network._generate_starting_values(self._seeded_starting_values)
+        for col, value in solved_fractions.items():
+            hlp.set_variable_value(self.variables_dict[col], value)
+        for name, value in state.items():
+            setattr(self, name, value)
+
     def starting_temperature_field(self):
         """Reconcile a temperature per connection for the starting values.
 
@@ -1428,9 +1604,12 @@ class Problem:
 
         Returns the number of updated variables.
         """
+        # a flow without variable status is solved already by a previous
+        # block of the block-wise solution
         columns = [
             key for key, data in self.variables_dict.items()
             if data["variable"] in ("m", "E") and data["obj"] not in seeded
+            and data["obj"].is_var
         ]
         if not any(
                 self.variables_dict[col]["variable"] == "m"
@@ -1793,6 +1972,7 @@ class Problem:
         self.robust_relax = robust_relax
         self.oscillation_damping = oscillation_damping
         self._auto_damping = False
+        self.fallback_used = False
 
         if self._paused_driver is not None:
             driver = self._paused_driver

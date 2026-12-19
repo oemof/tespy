@@ -1,7 +1,7 @@
+import warnings
+
 import numpy as np
 import pandas as pd
-from fluprodia import FluidPropertyDiagram
-from matplotlib import pyplot as plt
 from scipy.spatial.distance import cdist
 
 from tespy.networks import Network
@@ -218,7 +218,16 @@ class ModelTemplate():
         -------
         fluprodia.FluidPropertyDiagram
             Diagram with calculated isolines.
+
+        Note
+        ----
+        Only the deprecated fluprodia based plot methods use this diagram,
+        it will be removed together with them in version 0.14. Customize the
+        diagrams of :py:meth:`plot_property_diagram` with its
+        :code:`diagram_hook`.
         """
+        from fluprodia import FluidPropertyDiagram
+
         diagram = FluidPropertyDiagram(fluid_name)
         diagram.set_unit_system(self.nw.units)
         diagram.set_isolines_subcritical(-20, 200)
@@ -239,6 +248,11 @@ class ModelTemplate():
         diagram : fluprodia.FluidPropertyDiagram
             Diagram with calculated isolines.
         """
+        msg = (
+            "register_diagram is deprecated and will be removed in version 0.14, "
+            "use the diagram_hook of plot_property_diagram instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
         self._diagram_cache[fluid_name] = diagram
 
     def _get_diagram(self, fluid_name, strict=False):
@@ -285,6 +299,12 @@ class ModelTemplate():
         -------
         bool
         """
+        msg = (
+            "supports_fluid_diagram is deprecated and will be removed in "
+            "version 0.14, plot_property_diagram raises a ValueError for fluids "
+            "it cannot draw."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
         if connection_label not in self.nw.conns.index:
             return False
         fluid_name = single_fluid(self.nw.get_conn(connection_label).fluid_data)
@@ -364,6 +384,14 @@ class ModelTemplate():
         tuple
             matplotlib figure and axes.
         """
+        msg = (
+            "plot_Ts_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_property_diagram(..., 'Ts') instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
+
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
@@ -438,6 +466,14 @@ class ModelTemplate():
         tuple
             matplotlib figure and axes.
         """
+        msg = (
+            "plot_logph_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_property_diagram(..., 'ph') instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
+
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
@@ -504,6 +540,14 @@ class ModelTemplate():
         tuple
             matplotlib figure and axes.
         """
+        msg = (
+            "plot_QT_diagram_matplotlib is deprecated and will be removed in version 0.14, "
+            "use plot_QT_diagram instead."
+        )
+        warnings.warn(msg, FutureWarning, stacklevel=2)
+
+        from matplotlib import pyplot as plt
+
         if ax is None:
             fig, ax = plt.subplots(figsize=figsize or (10, 6))
         else:
@@ -520,6 +564,85 @@ class ModelTemplate():
             fig.savefig(f"{save_dir}/qt_diagram.svg", bbox_inches="tight")
 
         return fig, ax
+
+    def plot_property_diagram(self, connection_label, diagram_type="ph", **kwargs):
+        """Plot a property diagram of a part of the model with matplotlib.
+
+        Parameters
+        ----------
+        connection_label : str
+            Label of any connection of the fluid branch to plot.
+
+        diagram_type : str
+            Type of diagram, vertical axis first, e.g. :code:`"ph"` or
+            :code:`"Ts"`.
+
+        kwargs
+            See :py:func:`tespy.plotting.plot_property_diagram`.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        from tespy.plotting import plot_property_diagram
+        return plot_property_diagram(self.nw, connection_label, diagram_type, **kwargs)
+
+    def plot_property_diagram_plotly(self, connection_label, diagram_type="ph", **kwargs):
+        """Plot a property diagram of a part of the model with Plotly, see
+        :py:meth:`plot_property_diagram` and
+        :py:func:`tespy.plotting.plot_property_diagram_plotly`.
+
+        Returns
+        -------
+        plotly.graph_objects.Figure
+        """
+        from tespy.plotting import plot_property_diagram_plotly
+        return plot_property_diagram_plotly(
+            self.nw, connection_label, diagram_type, **kwargs
+        )
+
+    def plot_QT_diagram(self, heatexchanger_label, **kwargs):
+        """Plot the Q-T diagram of a heat exchanger with matplotlib.
+
+        Parameters
+        ----------
+        heatexchanger_label : str, list
+            Label of the heat exchanger, or a list of labels to draw several
+            heat exchangers next to each other.
+
+        kwargs
+            See :py:func:`tespy.plotting.plot_QT_diagram`.
+
+        Returns
+        -------
+        matplotlib.axes.Axes
+        """
+        from tespy.plotting import plot_QT_diagram
+
+        components = (
+            self.nw.get_comp(heatexchanger_label)
+            if isinstance(heatexchanger_label, str)
+            else [self.nw.get_comp(label) for label in heatexchanger_label]
+        )
+        return plot_QT_diagram(components, **kwargs)
+
+    def plot_QT_diagram_plotly(self, heatexchanger_label, **kwargs):
+        """Plot the Q-T diagram of a heat exchanger with Plotly, see
+        :py:meth:`plot_QT_diagram` and
+        :py:func:`tespy.plotting.plot_QT_diagram_plotly`.
+
+        Returns
+        -------
+        plotly.graph_objects.Figure
+        """
+        from tespy.plotting import plot_QT_diagram_plotly
+
+        components = (
+            self.nw.get_comp(heatexchanger_label)
+            if isinstance(heatexchanger_label, str)
+            else [self.nw.get_comp(label) for label in heatexchanger_label]
+        )
+        return plot_QT_diagram_plotly(components, **kwargs)
 
     def _make_cycle_plot_limits(self, states: list, quantity: str, scale: str, padding_rel=0.1, clamp_max=None) -> tuple:
         """Automatically retrieve the limits for an axes based on the process
@@ -791,7 +914,7 @@ class ModelTemplate():
         """
         return [self.get_parameter(obj) for obj in objective_list]
 
-    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None) -> tuple:
+    def optimize(self, algorithm, termination, variables: dict, constraints: dict = None, objective: list = None, minimize_flags: list = None, kpi: list = None, seed: int = None) -> tuple:
         """Run a pymoo optimization and return the full evaluation log and the pymoo result.
 
         Parameters
@@ -814,6 +937,9 @@ class ModelTemplate():
         kpi : list, optional
             Additional parameter names to record in the log alongside the
             objectives.
+        seed : int, optional
+            Seed of the random numbers of the algorithm, for a reproducible
+            optimization.
 
         Returns
         -------
@@ -840,5 +966,6 @@ class ModelTemplate():
             problem=problem,
             algorithm=algorithm,
             termination=termination,
+            seed=seed,
         )
         return pd.DataFrame(problem.log), result

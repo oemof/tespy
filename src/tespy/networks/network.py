@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 from tabulate import tabulate
 
+from tespy import config
 from tespy.components.basics.subsystem_interface import SubsystemInterface
 from tespy.components.component import component_registry
 from tespy.components.subsystem import PATH_SEPARATOR
@@ -84,6 +85,14 @@ def _claim_ownership(obj, network):
     _network_ownership[obj] = weakref.ref(network)
 
 
+_SKIP_FALLBACKS_MSG = (
+    "A block did not converge or the verification of the residual failed and "
+    "the solver fell back to the simultaneous solution. From version 0.13 "
+    "these fallbacks are skipped by default. Pass skip_fallbacks=False to "
+    "keep them or skip_fallbacks=True to adopt the new default."
+)
+
+
 class Network:
     r"""
     The container for TESPy simulations.
@@ -95,7 +104,8 @@ class Network:
     Parameters
     ----------
     iterinfo : boolean
-        Print convergence progress to console.
+        Print convergence progress to console. Default: the value of an
+        applied configuration (:py:mod:`tespy.config`), else :code:`True`.
 
     units : tespy.tools.units.Units
         Default units of the network, default: SI units.
@@ -129,7 +139,8 @@ class Network:
     Basic example for a setting up a :code:`tespy.networks.network.Network`
     object.
 
-    Standard value for iterinfo is :code:`True`. This will print out
+    Standard value for iterinfo is :code:`True`, unless a configuration
+    applied another default (:py:mod:`tespy.config`). This will print out
     convergence progress to the console. You can stop the printouts by setting
     this property to :code:`False`.
 
@@ -179,9 +190,9 @@ class Network:
     >>> nw.print_results()
     """
 
-    def __init__(self, iterinfo=True, units=None, m_range=None, p_range=None, h_range=None):
+    def __init__(self, iterinfo=None, units=None, m_range=None, p_range=None, h_range=None):
         self._set_defaults()
-        self.iterinfo = iterinfo
+        self.iterinfo = config._iterinfo(iterinfo)
 
         if units is not None:
             self.units = units
@@ -248,6 +259,7 @@ class Network:
         self.iterinfo = True
         self._problem = None
         self._presolve_pending = False
+        self._skip_fallbacks_default = True
         self.units = Units()
 
         msg = 'Default unit specifications:\n'
@@ -1903,17 +1915,61 @@ class Network:
             else:
                 num_generic += 1
 
-        # known values - specifications, presolved values and user provided
-        # starting values - propagate through the approximate affine
-        # relations of the components. Pressures and mass flows propagate
-        # first, so the component anchors and the temperature and quality
-        # based enthalpy precalculation compute from propagated pressures.
-        # Their results then act as additional sources of the enthalpy
-        # propagation, which fills the gaps between them.
         seeded = []
         for c in self.conns["object"]:
             seeded += c._seed_starting_values(self.units)
 
+        num_repaired = self._problem.repair_infeasible_seeds(seeded)
+        self._problem._seeded_starting_values = seeded
+        num_propagated = self._generate_starting_values(seeded)
+
+        for cp in self.comps["object"]:
+            for key, variable in cp.get_variables().items():
+                # for components every variable should be an actual variable
+                # if variable.is_var:
+                if np.isnan(variable.val):
+                    variable.val = (variable.min_val + variable.max_val) / 2
+                variable.set_SI_from_val(self.units)
+                variable.set_reference_val_SI(variable._val_SI)
+
+        for udv in self.user_defined_var.values():
+            for key, variable in udv.get_variables().items():
+                # user defined variables are SI only, the local container
+                # always holds a value
+                variable.set_reference_val_SI(variable._val_SI)
+
+        msg = (
+            f"Starting values: {num_init_path} connections from init_path, "
+            f"{num_previous} from a previous solution, {num_generic} generic, "
+            f"{num_propagated} variables assigned by propagation, "
+            f"temperature conditions repaired: {num_repaired}."
+        )
+        logger.debug(msg)
+
+    def _generate_starting_values(self, seeded):
+        """
+        Generate the starting values of all variables, that are not known.
+
+        Known values - specifications, presolved values, the values of
+        variables solved already and the seeded starting values - propagate
+        through the approximate affine relations of the components.
+        Pressures and mass flows propagate first, so the component anchors
+        and the temperature and quality based enthalpy precalculation compute
+        from propagated pressures. Their results then act as additional
+        sources of the enthalpy propagation, which fills the gaps between
+        them.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the starting values provided by the user,
+            an init file or a previous solution.
+
+        Returns
+        -------
+        int
+            Number of variables assigned by propagation.
+        """
         covered = self._problem.propagate_starting_values(seeded, ("m", "p"))
         num_propagated = len(covered)
         covered |= set(seeded)
@@ -1962,28 +2018,7 @@ class Network:
         for c in self.conns["object"]:
             c._precalc_guess_values_for_references()
 
-        for cp in self.comps["object"]:
-            for key, variable in cp.get_variables().items():
-                # for components every variable should be an actual variable
-                # if variable.is_var:
-                if np.isnan(variable.val):
-                    variable.val = (variable.min_val + variable.max_val) / 2
-                variable.set_SI_from_val(self.units)
-                variable.set_reference_val_SI(variable._val_SI)
-
-        for udv in self.user_defined_var.values():
-            for key, variable in udv.get_variables().items():
-                # user defined variables are SI only, the local container
-                # always holds a value
-                variable.set_reference_val_SI(variable._val_SI)
-
-        msg = (
-            f"Starting values: {num_init_path} connections from init_path, "
-            f"{num_previous} from a previous solution, {num_generic} generic, "
-            f"{num_propagated} variables assigned by propagation."
-        )
-        logger.debug(msg)
-
+        return num_propagated
 
     @staticmethod
     def _load_network_state(json_path: str | bytes | bytearray | Path | dict):
@@ -2767,7 +2802,7 @@ class Network:
               oscillation_damping=False, block_solve=True,
               pause_on_block_failure=False, line_search="always",
               increment_filter=INCREMENT_FILTER_RTOL,
-              block_solve_fluid_composition=True, skip_fallbacks=False):
+              block_solve_fluid_composition=True, skip_fallbacks=None):
         r"""
         Solve the network.
 
@@ -2891,7 +2926,8 @@ class Network:
         skip_fallbacks : boolean
             End the block-wise solution process without convergence
             (:code:`status` is 2) instead of escalating to the simultaneous
-            solution, default: :code:`False`. This skips the simultaneous
+            solution, default: :code:`None`, which is :code:`False` and will
+            be :code:`True` from version 0.13. This skips the simultaneous
             solution of the remaining blocks after a failed block, the
             restart with the full system and the simultaneous solution in
             case the verification of the full residual vector fails. Use it
@@ -2912,7 +2948,7 @@ class Network:
         if init_only:
             return
 
-        self.solve_continue(
+        self._solve_continue(
             max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
             print_results=print_results, robust_relax=robust_relax,
             skip_postprocess=skip_postprocess,
@@ -2922,6 +2958,8 @@ class Network:
             block_solve_fluid_composition=block_solve_fluid_composition,
             skip_fallbacks=skip_fallbacks
         )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
 
     def presolve(self, mode, init_path=None, design_path=None,
                  init_previous=True, check=True):
@@ -3002,6 +3040,7 @@ class Network:
 
         self._prepare_problem()
         self._presolve_pending = True
+        self._skip_fallbacks_default = True
 
         if not check:
             return
@@ -3050,6 +3089,33 @@ class Network:
             Default: :code:`None`, which keeps the value of the initiating
             solve call.
         """
+        self._solve_continue(
+            max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
+            print_results=print_results, robust_relax=robust_relax,
+            skip_postprocess=skip_postprocess,
+            oscillation_damping=oscillation_damping, block_solve=block_solve,
+            pause_on_block_failure=pause_on_block_failure,
+            line_search=line_search, increment_filter=increment_filter,
+            block_solve_fluid_composition=block_solve_fluid_composition,
+            skip_fallbacks=skip_fallbacks
+        )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
+
+    def _default_fallbacks_used(self):
+        return (
+            self._skip_fallbacks_default and self._problem is not None
+            and self._problem.fallback_used
+        )
+
+    def _solve_continue(self, max_iter=50, min_iter=2, use_cuda=False,
+                        print_results=True, robust_relax=False,
+                        skip_postprocess=False, oscillation_damping=False,
+                        block_solve=True, pause_on_block_failure=None,
+                        line_search="always",
+                        increment_filter=INCREMENT_FILTER_RTOL,
+                        block_solve_fluid_composition=True,
+                        skip_fallbacks=None):
         if self._problem is None or not (
                 self._presolve_pending or self._problem.paused):
             msg = (
@@ -3057,6 +3123,9 @@ class Network:
                 "Network.presolve or Network.solve first."
             )
             raise hlp.TESPyNetworkError(msg)
+
+        if skip_fallbacks is not None:
+            self._skip_fallbacks_default = False
 
         self.skip_postprocess = skip_postprocess
         if self.skip_postprocess:
@@ -3098,6 +3167,7 @@ class Network:
             logger.exception(msg)
             self._problem._release_pause()
             self._problem.unload_variables()
+            self._consume_starting_values()
             return
 
         self.status = self._problem.status
@@ -3107,6 +3177,7 @@ class Network:
             return
 
         self._problem.unload_variables()
+        self._consume_starting_values()
 
         if self.status == 3:
             logger.error(self._problem.singularity_msg)
@@ -3121,6 +3192,10 @@ class Network:
         msg = 'Calculation complete.'
         logger.info(msg)
         return
+
+    def _consume_starting_values(self):
+        for c in self.conns["object"]:
+            c._consume_starting_values()
 
     def _postprocess(self):
         r"""Calculate connection and component parameters."""

@@ -1,20 +1,25 @@
 # -*- coding: utf-8 -*-
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 
+from tespy.plotting import get_style
 
-# color range
-colors = [
-    "#00395b", "#74adc1", "#b54036", "#ec6707", "#bfbfbf", "#999999", "#010101"
-]
+# fonts, colors and color cycle of the TESPy style for all following plots
+style = get_style()
+plt.style.use(style.rc_params())
+colors = style.categorical
 
 
 # %% figure 1: plot component exergy destruction
 
-# color range for E_F and E_P bars
-E_F_colors = ["#3a9dce", "#f08e2b", "#f08e2b", "#f08e2b", "#f08e2b", "#db5252"]
+E_D_color = style.color(3)
+
+
+def bar_colors(bars):
+    """Fuel, the remaining exergy after each component and the product."""
+    return [style.color(0)] + [style.color(1)] * (len(bars) - 2) + [style.color(2)]
 
 # read data
 df_ED_NH3 = pd.read_csv("NH3_E_D.csv", index_col=0)
@@ -22,6 +27,7 @@ df_ED_R290 = pd.read_csv("R290_E_D.csv", index_col=0)
 
 # get data from dataframes
 y_NH3 = df_ED_NH3.columns.values.tolist()
+E_F_colors = bar_colors(y_NH3)
 y_NH3_pos = np.arange(len(y_NH3))
 E_P_NH3 = df_ED_NH3.loc["E_P"]
 E_D_NH3 = df_ED_NH3.loc["E_D"]
@@ -31,20 +37,20 @@ E_P_R290 = df_ED_R290.loc["E_P"]
 E_D_R290 = df_ED_R290.loc["E_D"]
 
 # create bar diagram of absolute exergy destruction
-fig, axs = plt.subplots(2, 2, constrained_layout=True,
+fig, axs = plt.subplots(2, 2, figsize=(9, 6), constrained_layout=True,
                         sharex="row", sharey="row")
 axs[0, 0].barh(y_NH3_pos, E_P_NH3, align="center", color=E_F_colors)
 axs[0, 0].barh(y_NH3_pos, E_D_NH3, align="center", left=E_P_NH3, label="E_D",
-               color="#6ed880")
+               color=E_D_color)
 axs[0, 0].set_xlabel("Exergy in W")
 axs[0, 0].set_yticks(y_NH3_pos)
 axs[0, 0].set_yticklabels(y_NH3)
 axs[0, 0].invert_yaxis()
 axs[0, 0].set_title("NH3")
 
-axs[0, 1].barh(y_R290_pos, E_P_R290, align="center", color=E_F_colors)
+axs[0, 1].barh(y_R290_pos, E_P_R290, align="center", color=bar_colors(y_R290))
 axs[0, 1].barh(y_R290_pos, E_D_R290, align="center", left=E_P_R290,
-               color="#6ed880")
+               color=E_D_color)
 axs[0, 1].set_xlabel("Exergy in W")
 axs[0, 1].set_yticks(y_R290_pos)
 axs[0, 1].set_yticklabels(y_R290)
@@ -58,16 +64,16 @@ E_F_R290 = df_ED_R290.loc["E_P", "E_F"]
 
 axs[1, 0].barh(y_NH3_pos, E_P_NH3/E_F_NH3, align="center", color=E_F_colors)
 axs[1, 0].barh(y_NH3_pos, E_D_NH3/E_F_NH3, align="center",
-               left=E_P_NH3 / E_F_NH3, color="#6ed880")
+               left=E_P_NH3 / E_F_NH3, color=E_D_color)
 axs[1, 0].set_xlabel(r"$\epsilon$")
 axs[1, 0].set_yticks(y_NH3_pos)
 axs[1, 0].set_yticklabels(y_NH3)
 axs[1, 0].invert_yaxis()
 
 axs[1, 1].barh(y_R290_pos, E_P_R290/E_F_R290, align="center",
-               color=E_F_colors)
+               color=bar_colors(y_R290))
 axs[1, 1].barh(y_R290_pos, E_D_R290/E_F_R290, align="center",
-               left=E_P_R290 / E_F_R290, color="#6ed880")
+               left=E_P_R290 / E_F_R290, color=E_D_color)
 axs[1, 1].set_xlabel(r"$\epsilon$")
 axs[1, 1].set_yticks(y_R290_pos)
 axs[1, 1].set_yticklabels(y_R290)
@@ -96,12 +102,12 @@ df_eps_Tamb_R290 = pd.read_csv("R290_eps_Tamb.csv", index_col=0)
 df_eps_Tgeo_R290 = pd.read_csv("R290_eps_Tgeo.csv", index_col=0)
 
 # create plot
-fig, axs = plt.subplots(1, 2, constrained_layout=True,
+fig, axs = plt.subplots(1, 2, figsize=(9, 4), constrained_layout=True,
                         sharex="col", sharey="all")
 axs[0].plot(Tamb_range, df_eps_Tamb_NH3.loc[Tgeo_design], "x",
             label="NH3", color=colors[0], markersize=7)
 axs[0].plot(Tamb_range, df_eps_Tamb_R290.loc[Tgeo_design], "x",
-            label="R290", color=colors[3], markersize=7)
+            label="R290", color=colors[1], markersize=7)
 axs[0].set_title("ambient Temperature")
 axs[0].set_ylabel(r"$\epsilon$")
 axs[0].set_ylim([0.25, 0.6])
@@ -112,7 +118,7 @@ axs[0].legend(loc="lower left")
 axs[1].plot(Tgeo_range, df_eps_Tgeo_NH3.loc[Tamb_design], "x",
             label="NH3", color=colors[0], markersize=7)
 axs[1].plot(Tgeo_range, df_eps_Tgeo_R290.loc[Tamb_design], "x",
-            label="R290", color=colors[3], markersize=7)
+            label="R290", color=colors[1], markersize=7)
 axs[1].set_title("geothermal Temperature")
 axs[1].set_xlabel("$T_{geo}$ in °C ($T_{amb}$ = 2.8°C)")
 axs[1].legend(loc="lower left")
@@ -135,7 +141,7 @@ df_cop_Tgeo_Ths_R290 = pd.read_csv("R290_cop_Tgeo_Ths.csv", index_col=0)
 df_eps_Tgeo_Ths_R290 = pd.read_csv("R290_eps_Tgeo_Ths.csv", index_col=0)
 
 # create plot
-fig, axs = plt.subplots(2, 2, constrained_layout=True,
+fig, axs = plt.subplots(2, 2, figsize=(9, 6), constrained_layout=True,
                         sharex="all", sharey="row")
 i = 0
 for Tgeo in Tgeo_range:
@@ -184,7 +190,7 @@ df_cop_Tgeo_Q_R290 = pd.read_csv("R290_cop_Tgeo_Q.csv", index_col=0)
 df_eps_Tgeo_Q_R290 = pd.read_csv("R290_eps_Tgeo_Q.csv", index_col=0)
 
 # create plot
-fig, axs = plt.subplots(2, 2, constrained_layout=True,
+fig, axs = plt.subplots(2, 2, figsize=(9, 6), constrained_layout=True,
                         sharex="all", sharey="row")
 
 i = 0

@@ -20,16 +20,9 @@ jobs:
       checks: write
 
     runs-on: ubuntu-latest
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
-      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
-        experimental: [false]
-        include:
-          # CoolProp, teqp and pymoo do not ship wheels for 3.15 yet
-          - python-version: "3.15"
-            experimental: true
 
     steps:
     - uses: actions/checkout@v7
@@ -53,7 +46,7 @@ jobs:
       with:
         file: coverage.lcov
         format: lcov
-        flag-name: test-${{ matrix.python-version }}
+        flag-name: test-${{ join(matrix.*, '-') }}
         parallel: true
 
   finish:
@@ -68,4 +61,4 @@ jobs:
       uses: coverallsapp/github-action@v2
       with:
         parallel-finished: true
-        carryforward: "test-3.11,test-3.12,test-3.13,test-3.14,test-3.15"
+        carryforward: "test-3.11,test-3.12,test-3.13,test-3.14"

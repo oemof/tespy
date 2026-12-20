@@ -12,8 +12,10 @@ SPDX-License-Identifier: MIT
 
 from tespy.components.component import component_registry
 from tespy.components.nodes.base import NodeBase
+from tespy.tools import logger
 from tespy.tools.data_containers import ConfigParameter
 from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.helpers import TESPyComponentError
 
 
 @component_registry
@@ -152,6 +154,35 @@ class Separator(NodeBase):
             len(variable_fluids) > 0
         )
         self.constraints["fluid_constraints"].num_eq = len(self._balance_fluids)
+
+        # the balances only depend on the mass flows and the mass fractions
+        # of the own connections: more balances than these unknowns is
+        # over-determined, whatever the rest of the network looks like
+        variables = {}
+        for c in conns:
+            for container in [c.m, c.fluid]:
+                if container._reference_container is not None:
+                    container = container._reference_container
+                variables[id(container)] = container
+        num_unknowns = sum(
+            len(v.is_var) if isinstance(v.is_var, set) else int(v.is_var)
+            for v in variables.values()
+        )
+        num_balances = (
+            self.constraints["mass_flow_constraints"].num_eq
+            + self.constraints["fluid_constraints"].num_eq
+        )
+        if num_balances > num_unknowns:
+            msg = (
+                "The mass flows and mass fractions specified at the "
+                f"connections of the {self.__class__.__name__} {self.label} "
+                f"leave {num_unknowns} unknowns for {num_balances} balance "
+                f"equations. Remove {num_balances - num_unknowns} of these "
+                "specifications, starting values can be passed with m0 and "
+                "fluid0 instead."
+            )
+            logger.error(msg)
+            raise TESPyComponentError(msg)
 
     def get_mandatory_constraints(self):
         return {

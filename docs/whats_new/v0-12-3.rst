@@ -103,7 +103,8 @@ Bug Fixes
   connections. Before, fully specified separations could be reported as
   under-determined, and an inlet composition known only from upstream made
   the component fail. Specifications that are redundant now, e.g. an extra
-  mass flow or mass fraction, must be removed.
+  mass flow or mass fraction, are reported by the component and must be
+  removed (`#1168 <https://github.com/oemof/tespy/issues/1168>`__).
 - :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
   :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
   now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.

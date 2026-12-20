@@ -9,6 +9,9 @@ SPDX-License-Identifier: MIT
 """
 
 from pytest import approx
+from pytest import mark
+from pytest import param
+from pytest import raises
 
 from tespy.components import Separator
 from tespy.components import Sink
@@ -17,6 +20,7 @@ from tespy.components import Valve
 from tespy.connections import Connection
 from tespy.connections import Ref
 from tespy.networks import Network
+from tespy.tools.helpers import TESPyComponentError
 
 
 class TestSeparator:
@@ -160,6 +164,48 @@ def test_separator_with_undetermined_split(caplog):
     nw.solve("design")
     assert nw.status != 0
     assert "structurally singular" in caplog.text
+
+
+REDUNDANT_SPECIFICATION_CASES = [
+    param(
+        [
+            {"fluid": {"N2": 1, "O2": 0, "Ar": 0}},
+            {"fluid": {"N2": 0, "O2": 2 / 3, "Ar": 1 / 3}}
+        ], id="complete outlet compositions"
+    ),
+    param(
+        [
+            {"fluid": {"N2": 1, "O2": 0, "Ar": 0}},
+            {"fluid": {"N2": 0, "O2": 2 / 3}}
+        ], id="all mass fractions but one"
+    ),
+    param(
+        [
+            {"fluid": {"N2": 1, "O2": 0, "Ar": 0}},
+            {"fluid": {"N2": 0, "O2": 1, "Ar": 0}},
+            {"fluid": {"N2": 0, "O2": 0, "Ar": 1}, "m": 1}
+        ], id="pure outlets and a mass flow"
+    ),
+]
+
+
+@mark.parametrize("outlet_specifications", REDUNDANT_SPECIFICATION_CASES)
+def test_separator_with_redundant_specification(outlet_specifications):
+    """More fluid balances than unknown mass flows and mass fractions: the
+    separator names itself and the number of specifications to remove"""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", pressure_difference="bar", temperature="degC")
+    separator = Separator("air separator", num_out=len(outlet_specifications))
+    c1 = Connection(Source("source"), "out1", separator, "in1", label="1")
+    nw.add_conns(c1)
+    c1.set_attr(fluid={"N2": 0.7, "O2": 0.2, "Ar": 0.1}, m=10, p=1, T=20)
+    for i, specification in enumerate(outlet_specifications):
+        c = Connection(separator, f"out{i + 1}", Sink(f"sink {i + 1}"), "in1")
+        nw.add_conns(c)
+        c.set_attr(**specification)
+
+    with raises(TESPyComponentError, match="air separator.*Remove 1 "):
+        nw.solve("design")
 
 
 def test_separator_with_presolved_outlet_enthalpy():

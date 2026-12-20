@@ -146,6 +146,12 @@ Bug Fixes
   the pipe instead of the outer radius of the insulation. For the :code:`Pipe`
   at the surface, the resistance of the wall referred to the wrong area
   (`PR #1149 <https://github.com/oemof/tespy/pull/1149>`__).
+- The :code:`SectionedHeatExchanger` and the
+  :code:`MovingBoundaryHeatExchanger` place sections at the bubble and dew
+  points of NH3-water and LiBr-water solutions, as for pure fluids. Before,
+  :code:`td_pinch` could miss the pinch at the bubble point between two
+  sections, by several K with few sections
+  (`Issue #1166 <https://github.com/oemof/tespy/issues/1166>`__).
 
 Other Changes
 #############

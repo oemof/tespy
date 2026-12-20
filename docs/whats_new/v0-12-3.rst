@@ -99,6 +99,12 @@ API Changes
 
 Bug Fixes
 #########
+- The :code:`Separator` balances every fluid that is present on one of its
+  connections. Before, fully specified separations could be reported as
+  under-determined, and an inlet composition known only from upstream made
+  the component fail. Specifications that are redundant now, e.g. an extra
+  mass flow or mass fraction, are reported by the component and must be
+  removed (`PR #1169 <https://github.com/oemof/tespy/pull/1169>`__).
 - :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
   :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
   now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.

@@ -15,6 +15,7 @@ import warnings
 from copy import deepcopy
 
 import numpy as np
+import pytest
 from pytest import approx
 from pytest import mark
 from pytest import raises
@@ -87,6 +88,7 @@ class TestNetworks:
         self.nw.solve("design")
         assert self.nw.status == 3
 
+    @pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
     def test_Network_no_progress(self):
         """Test no convergence progress."""
         pi = Pipe('pipe', pr=1, Q=-100e3)
@@ -876,6 +878,7 @@ def test_two_phase_in_supercritical_starting_pressure_convergence():
     assert approx(c2.p.val) == 160.67964
 
 
+@pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
 def test_two_phase_in_supercritical_pressure_non_convergence():
     nw = Network()
     nw.units.set_defaults(**{

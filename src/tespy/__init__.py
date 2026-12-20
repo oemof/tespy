@@ -3,9 +3,10 @@ import importlib.resources
 import os
 
 __datapath__ = os.path.join(importlib.resources.files("tespy"), "data")
-__version__ = "0.12.2"
+__version__ = "0.12.3"
 
 # tespy data and connections import
+from . import config  # noqa: F401
 from . import connections  # noqa: F401
 from . import data  # noqa: F401
 # tespy components imports

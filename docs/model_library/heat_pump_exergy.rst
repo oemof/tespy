@@ -159,9 +159,9 @@ h-log(p)-diagram
 At first, we will have a short look at the h-log(p)-diagram of the process,
 exemplary for NH3 as working fluid. Such diagrams are useful to better
 understand a process, therefore we will quickly present how to generate it
-using TESPy. The :code:`plot_logph_diagram_matplotlib` method wraps the
-`fluprodia <https://fluprodia.readthedocs.io/en/latest/>`_ library to generate
-the diagram directly from the network state. The cycle-closing connection
+using TESPy. The :code:`plot_property_diagram` method of the model template
+draws the diagram directly from the network state with the
+:ref:`plotting module <plotting_label>`. The cycle-closing connection
 :code:`'c1'` is passed as the starting point so that the method can trace the
 full refrigerant cycle:
 
@@ -169,11 +169,6 @@ full refrigerant cycle:
    :language: python
    :start-after: [logph]
    :end-before: [exergy]
-
-.. note::
-
-    For more information on fluprodia integration also see
-    :ref:`here <fluprodia_label>`.
 
 .. figure:: /_static/images/tutorials/heat_pump_exergy/NH3_logph.svg
     :align: center

@@ -721,22 +721,14 @@ def test_custom_component_explicit_composition_dependents(fallbacks):
     assert nw.get_dependents_check()["missing"] == {}
 
 
-def test_custom_component_wrongly_flagged(fallbacks):
-    nw = merge_chain(cooler_class=WronglyFlaggedCooler)
-    nw.solve("design", block_solve_fluid_composition=True)
-    nw.assert_convergence()
-    assert nw.get_conn("5").T.val == approx(80)
-
+def _wrongly_flagged_block_order(nw):
+    """Block ids of the wrongly flagged equation and of the composition it
+    reads without declaring it."""
     blocks = nw.problem.decompose().blocks
-    wrong_order = bool(fallbacks)
-
     nw.presolve("design")
     missing = nw.get_dependents_check()["missing"]
     assert ("cooler", ("T_out", 0)) in missing
 
-    # nothing orders the equation relative to the composition it reads. If
-    # it is solved first, the residual check after the block phase detects
-    # the wrong block order and the simultaneous solution recovers
     equation_block = next(
         block.id for block in blocks
         if ("cooler", ("T_out", 0)) in block.equation_labels
@@ -746,12 +738,43 @@ def test_custom_component_wrongly_flagged(fallbacks):
         if set(missing[("cooler", ("T_out", 0))]) & set(block.variable_labels)
     )
     assert equation_block != composition_block
+    return equation_block, composition_block
+
+
+def test_custom_component_wrongly_flagged(fallbacks):
+    nw = merge_chain(cooler_class=WronglyFlaggedCooler)
+    # the default from version 0.13
+    nw.solve("design", block_solve_fluid_composition=True, skip_fallbacks=True)
+    assert nw.status == 2
+    assert fallbacks == []
+
+    # nothing orders the equation relative to the composition it reads. It
+    # is solved first, and the residual check after the block phase detects
+    # the wrong block order
+    equation_block, composition_block = _wrongly_flagged_block_order(nw)
+    assert equation_block < composition_block
+
+
+def test_custom_component_wrongly_flagged_with_fallbacks(fallbacks):
+    nw = merge_chain(cooler_class=WronglyFlaggedCooler)
+    nw.solve(
+        "design", block_solve_fluid_composition=True, skip_fallbacks=False
+    )
+    assert nw.status == 0
+    assert nw.get_conn("5").T.val == approx(80)
+
+    # the simultaneous solution after the failed residual check recovers
+    # from the wrong block order
+    wrong_order = bool(fallbacks)
+    equation_block, composition_block = _wrongly_flagged_block_order(nw)
     assert wrong_order == (equation_block < composition_block)
 
 
 def test_skip_fallbacks_at_failed_verification(fallbacks):
     reference = merge_chain(cooler_class=WronglyFlaggedCooler)
-    reference.solve("design", block_solve_fluid_composition=True)
+    reference.solve(
+        "design", block_solve_fluid_composition=True, skip_fallbacks=False
+    )
     reference.assert_convergence()
     # the model only is a case for the option, if the residual check fails
     assert fallbacks

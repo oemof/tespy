@@ -18,9 +18,8 @@ hp.nw.print_results()
 hp.save_design()
 
 # %%[logph] log(p)-h diagram
-fig, ax = hp.plot_logph_diagram_matplotlib("c1", save_dir=".")
-plt.tight_layout()
-fig.savefig("NH3_logph.svg")
+ax = hp.plot_property_diagram("c1", "ph")
+ax.figure.savefig("NH3_logph.svg")
 plt.close()
 
 # %%[exergy] exergy analysis

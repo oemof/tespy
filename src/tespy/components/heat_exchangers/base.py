@@ -1061,6 +1061,24 @@ class HeatExchanger(Component):
             (self.inl[1], self.outl[0], ttd_lower, weight_lower),
         ]
 
+    @staticmethod
+    def _temperature_side(c):
+        return (
+            c, c.calc_T, c._move_starting_temperature,
+            f"temperature at connection {c.label}"
+        )
+
+    def _temperature_conditions(self):
+        # hold at the ends of every flow arrangement, an internal pinch is
+        # not covered. The inlets come first: they are usually fixed by
+        # specifications, and the outlets are repaired relative to them
+        side = self._temperature_side
+        return [
+            (side(self.inl[1]), side(self.inl[0])),
+            (side(self.outl[1]), side(self.inl[0])),
+            (side(self.inl[1]), side(self.outl[0])),
+        ]
+
     def _initial_affine_edges(self):
         # zero enthalpy offsets: the propagation distributes the enthalpy
         # change between the surrounding known values evenly over the edges
@@ -1071,14 +1089,17 @@ class HeatExchanger(Component):
             (self.inl[1].h, self.outl[1].h, 1.0, 0.0),
         ]
 
+    def _heat_transfer_reversed(self):
+        dh_hot = self.outl[0].h.val_SI - self.inl[0].h.val_SI
+        dh_cold = self.outl[1].h.val_SI - self.inl[1].h.val_SI
+        return not dh_hot <= 0 <= dh_cold
+
     def _flow_presolve_ignored_rows(self):
         # with positive mass flows the energy balance only holds if the hot
         # side cools and the cold side heats
-        dh_hot = self.outl[0].h.val_SI - self.inl[0].h.val_SI
-        dh_cold = self.outl[1].h.val_SI - self.inl[1].h.val_SI
-        if dh_hot <= 0 <= dh_cold:
-            return []
-        return self._equation_rows("energy_balance_constraints")
+        if self._heat_transfer_reversed():
+            return self._equation_rows("energy_balance_constraints")
+        return []
 
     def _separate_flat_enthalpy_starts(self, seeded):
         # a side starting with equal enthalpies removes its mass flow from

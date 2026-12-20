@@ -1,0 +1,174 @@
+v0.12.3 - Carnot's Cleanup (December, 20, 2026)
++++++++++++++++++++++++++++++++++++++++++++++++
+
+New Features
+############
+- Settings of a project can be kept in a configuration: plotting style and
+  own styles, logging, output (iterinfo, display mode) and the units of the
+  project's networks. It is loaded from a TOML file or a dictionary and has
+  no effect until it is applied. Units are set on each network, see
+  :ref:`configuration <general_configuration_label>`
+  (`Issue #1052 <https://github.com/oemof/tespy/issues/1052>`__).
+- Subsystems can be nested. The network knows the innermost subsystem of every
+  component and connection (:code:`nw.subsystem_of`), nested subsystems are
+  found by their path (:code:`nw.get_subsystem("plant/drive")`) and
+  :code:`boundary_connections`, :code:`get_components` and
+  :code:`get_connections` list the members of a subsystem.
+- :code:`nw.group` groups components and subsystems of a network without
+  interface components and without changing their labels, :code:`add_port`
+  makes a group connectable by port name.
+- The subsystem tree is part of :code:`Network.export` and is rebuilt by
+  :code:`Network.from_json`. :code:`Subsystem.from_network` keeps the
+  subsystems of the network.
+- The results tables have a :code:`subsystem` column with the path of every
+  object, :code:`nw.get_results(subsystem)` returns the results of a subsystem.
+- The new :ref:`plotting module <plotting_label>` draws property diagrams
+  (with CoolPlot), Q-T diagrams, characteristics, parameter sweeps,
+  operating maps, the incidence matrix with its block lower triangular
+  form and the fitting report of fluids fitted to data, each with matplotlib
+  and with Plotly.
+  Plotly plots show the values behind every point when hovered. All plots
+  share the styles :code:`"tespy"`,
+  :code:`"tespy-dark"` and :code:`"tespy-paper"`, users can register their
+  own, and show the TESPy logo or an own logo file of the style with an
+  information block. The data of every
+  plot can be exported to JSON. CoolPlot is a new dependency of TESPy, the
+  Plotly versions need :code:`uv add tespy[plotly]`
+  (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
+- :code:`ModelTemplate.optimize` takes a :code:`seed` for a reproducible
+  optimization.
+- The block-wise solution generates the starting values of a coupled block
+  again, if they contradict the values of the blocks solved before, and solves
+  a failed block once more from the other set of starting values
+  (`PR #1165 <https://github.com/oemof/tespy/pull/1165>`__).
+- :code:`COMBUSTION_FLUIDS.add_fluid` accepts the formation enthalpy
+  :code:`hf` and the lower heating value :code:`LHV` as quantities with a
+  unit, e.g. :code:`Q(28.603, "MJ/kg")`. Plain numbers are in kJ/mol and J/kg
+  as before
+  (`PR #1160 <https://github.com/oemof/tespy/pull/1160>`__).
+
+Deprecations
+############
+- The fluprodia based plotting of the model template is deprecated and will
+  be removed in version 0.14
+  (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__):
+
+  .. list-table::
+      :header-rows: 1
+
+      * - Deprecated
+        - New
+      * - :code:`plot_logph_diagram_matplotlib(label)`
+        - :code:`plot_property_diagram(label, "ph")`
+      * - :code:`plot_Ts_diagram_matplotlib(label)`
+        - :code:`plot_property_diagram(label, "Ts")`
+      * - :code:`plot_QT_diagram_matplotlib(label)`
+        - :code:`plot_QT_diagram(label)`
+      * - :code:`register_diagram(fluid, diagram)`
+        - :code:`diagram_hook` of :code:`plot_property_diagram`
+      * - :code:`create_diagram(fluid)`
+        - :code:`diagram_hook` of :code:`plot_property_diagram`
+      * - :code:`supports_fluid_diagram(label)`
+        - :code:`plot_property_diagram` raises for unsupported fluids
+      * - :code:`IncompressibleFluidWrapper.get_fitting_report`
+        - :code:`tespy.plotting.plot_fitting_report`
+- The default of :code:`skip_fallbacks` in :code:`nw.solve` will change to
+  :code:`True` in version 0.13. A calculation that falls back to the
+  simultaneous solution without the option being specified issues a
+  :code:`FutureWarning`. Pass :code:`skip_fallbacks=False` to keep the
+  fallbacks.
+
+API Changes
+###########
+- The :code:`plot` methods of :code:`CharLine` and :code:`CharMap` are
+  removed, use :code:`tespy.plotting.plot_characteristic` instead
+  (`Issue #1130 <https://github.com/oemof/tespy/issues/1130>`__).
+- :code:`Subsystem.get_conn` and :code:`Subsystem.get_comp` raise a
+  :code:`KeyError` for unknown labels instead of returning :code:`None`.
+- Subsystem labels must not contain :code:`/` and cannot be changed after the
+  subsystem is created.
+- :code:`del_subsystems` also removes the connections attached to the
+  subsystem from outside, which otherwise leave a network that fails the
+  topology check. Pass :code:`with_boundary=False` to keep them.
+- The formation enthalpy :code:`hf` and the lower heating value :code:`LHV`
+  of a fuel in :code:`COMBUSTION_FLUIDS` refer to the pure fuel at 25 °C and
+  1 bar, i.e. to the liquid for fuels like ethanol. Check the values of the
+  fuels you added. :code:`nDodecane` uses the value of the liquid now, and
+  results of gaseous fuel mixtures change slightly
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+
+Bug Fixes
+#########
+- The :code:`Separator` balances every fluid that is present on one of its
+  connections. Before, fully specified separations could be reported as
+  under-determined, and an inlet composition known only from upstream made
+  the component fail. Specifications that are redundant now, e.g. an extra
+  mass flow or mass fraction, are reported by the component and must be
+  removed (`PR #1169 <https://github.com/oemof/tespy/pull/1169>`__).
+- :code:`CombustionChamber`, :code:`DiabaticCombustionChamber`,
+  :code:`CombustionEngine`, :code:`FuelCell` and :code:`WaterElectrolyzer`
+  now accept any alias of oxygen, water, carbon dioxide and hydrogen, e.g.
+  :code:`"Oxygen"` instead of :code:`"O2"`. Before, the combustion components
+  failed, and the products were added a second time under their short names,
+  which made the results of the :code:`FuelCell` wrong
+  (`PR #1148 <https://github.com/oemof/tespy/pull/1148>`__).
+- Starting values from a previous solution or an :code:`init_path`, which
+  cross the temperatures of a heat exchanger after a specification has
+  changed, are repaired before solving. Before, such calculations stalled or
+  ended at zero mass flow
+  (`PR #1161 <https://github.com/oemof/tespy/pull/1161>`__).
+- :code:`init_previous=False` discards the previous solution. Before, it had
+  no effect on mass flow, pressure and enthalpy. A starting value specified
+  by the user takes precedence over the :code:`init_path` and belongs to one
+  solve: also a failed solve consumes it, including :code:`T0` and
+  :code:`x0`
+  (`PR #1161 <https://github.com/oemof/tespy/pull/1161>`__).
+- The starting enthalpy of a :code:`Merge` inlet does not take the value of
+  the other inlets anymore, e.g. liquid and vapor at an open intercooler.
+- A characteristic passed as a dictionary with :code:`char_func` after a first
+  solve of the network was read in SI units instead of the network's default
+  units, if the characteristic does not specify its own units
+  (`PR #1151 <https://github.com/oemof/tespy/pull/1151>`__).
+- Nitric oxide formation with :code:`f_nox` in the combustion components
+  conserves mass now, and the mass of NO is the specified share of the inlet
+  mass flow instead of half of it. If the excess oxygen does not suffice for
+  it, a warning is issued and the network status is 1. The formation
+  enthalpy is also part of the energy
+  balance of :code:`DiabaticCombustionChamber` and :code:`CombustionEngine`
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- For fuels that are liquid at 25 °C and 1 bar the heat release in the
+  combustion components was about 0.8 % too high and changed with the
+  dilution of the fuel, see the API change on the reference state of fuels
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- Fuels with other elements than carbon, hydrogen and oxygen, e.g.
+  :code:`Dichloroethane`, are rejected by the combustion components, because
+  these elements were missing in the flue gas
+  (`PR #1159 <https://github.com/oemof/tespy/pull/1159>`__).
+- The export of a :code:`Polynomial` characteristic wrote the exponents as
+  integers. Fractional exponents were truncated, e.g. 0.5 to 0, so a
+  characteristic restored from an export evaluated a different function
+  (`Issue #1162 <https://github.com/oemof/tespy/issues/1162>`__).
+- The heat loss of a buried :code:`Pipe` was wrong. It used the inner radius of
+  the pipe instead of the outer radius of the insulation. For the :code:`Pipe`
+  at the surface, the resistance of the wall referred to the wrong area
+  (`PR #1149 <https://github.com/oemof/tespy/pull/1149>`__).
+- The :code:`SectionedHeatExchanger` and the
+  :code:`MovingBoundaryHeatExchanger` place sections at the bubble and dew
+  points of NH3-water and LiBr-water solutions, as for pure fluids. Before,
+  :code:`td_pinch` could miss the pinch at the bubble point between two
+  sections, by several K with few sections
+  (`Issue #1166 <https://github.com/oemof/tespy/issues/1166>`__).
+
+Other Changes
+#############
+- The tests of components are split into one test per parameter or operating
+  point, check postprocessed values against their definition and specify
+  parameters with their own results again
+  (`Issue #588 <https://github.com/oemof/tespy/issues/588>`__).
+
+Contributors
+############
+- Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- `@Piequals31415 <https://github.com/Piequals31415>`__
+- Chen-Yang Su (`@chenyangsu <https://github.com/chenyangsu>`__)
+- Mark Colley (`@M-Colley <https://github.com/M-Colley>`__)

@@ -285,6 +285,13 @@ class ParallelFlowHeatExchanger(HeatExchanger):
             (self.inl[1], self.inl[0], ttd_lower, weight_lower),
         ]
 
+    def _temperature_conditions(self):
+        side = self._temperature_side
+        return [
+            (side(self.inl[1]), side(self.inl[0])),
+            (side(self.outl[1]), side(self.outl[0])),
+        ]
+
     def _calc_ttd_u(self):
         return self.outl[0].T.val_SI - self.outl[1].T.val_SI
 

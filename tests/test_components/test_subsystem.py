@@ -19,7 +19,6 @@ from tespy.connections import HeatConnection
 from tespy.connections import PowerConnection
 from tespy.networks import Network
 from tespy.tools.helpers import TESPyComponentError
-from tespy.tools.helpers import TESPyNetworkError
 
 
 class MySubsystem(Subsystem):
@@ -352,11 +351,8 @@ def test_del_subsystems():
     nw.del_subsystems(sub)
 
     assert "my subsystem" not in nw.subsystems
-    # the three internal connections are gone; the three external ones remain
-    assert len(nw.conns) == 3
-    assert "c_in" in nw.conns.index
-    assert "c_out1" in nw.conns.index
-    assert "c_out2" in nw.conns.index
+    # the three internal connections and the three attached ones are gone
+    assert len(nw.conns) == 0
 
 
 def _embed_and_solve_compressor_subsystem(sub, fluid=None):
@@ -530,11 +526,6 @@ class OuterSubsystem(Subsystem):
         self.add_conns(c1, c2)
 
 
-@mark.xfail(
-    reason="nested subsystems are part of the refactoring in #1079",
-    raises=TESPyNetworkError,
-    strict=True
-)
 def test_nested_subsystem_check_topology():
     """A subsystem containing another subsystem is a valid topology."""
     nw = Network(iterinfo=False)

@@ -385,6 +385,21 @@ class TestPolynomials:
             poly.evaluate(1)
         assert poly.input_bounds(0) is None
 
+    @pytest.mark.parametrize("exponent", [0.5, 1.75, -0.5])
+    def test_serialization_keeps_fractional_exponents(self, exponent):
+        poly = Polynomial([2.0], exponents=[(exponent,)])
+        restored = characteristic_from_dict(poly._serialize())
+        assert restored.exponents.tolist() == [[exponent]]
+        assert restored.evaluate(4.0) == pytest.approx(poly.evaluate(4.0))
+
+    def test_serialization_keeps_fractional_exponents_two_inputs(self):
+        poly = Polynomial([1.0, 2.0], exponents=[(0.5, 1.0), (0.0, 1.5)])
+        restored = characteristic_from_dict(poly._serialize())
+        assert restored.exponents.tolist() == [[0.5, 1.0], [0.0, 1.5]]
+        assert restored.evaluate(4.0, 9.0) == pytest.approx(
+            poly.evaluate(4.0, 9.0)
+        )
+
 
 class TestPumpFlowCharacteristicUnits:
 
@@ -412,6 +427,22 @@ class TestPumpFlowCharacteristicUnits:
         char = CharLine(
             x=np.array([0, 0.4, 0.8, 1.2, 1.6, 2]) * 3600,
             y=np.array([15, 14, 12, 9, 5, 0])
+        )
+        pump.set_attr(flow_char={"char_func": char, "is_set": True})
+        with pytest.warns(UserWarning, match="pump: flow_char"):
+            nw.solve("design")
+        nw.assert_convergence()
+        assert outlet.p.val - inlet.p.val == pytest.approx(6, abs=1e-3)
+
+    def test_flow_char_set_after_solve_follows_network_units(self):
+        """The first solve assigns a default characteristic, data provided
+        afterwards are not default data."""
+        nw, pump, inlet, outlet = self._network(pressure_difference="bar")
+        outlet.set_attr(p=3)
+        nw.solve("design")
+        outlet.set_attr(p=None)
+        char = CharLine(
+            x=[0, 0.4, 0.8, 1.2, 1.6, 2], y=[15, 14, 12, 9, 5, 0]
         )
         pump.set_attr(flow_char={"char_func": char, "is_set": True})
         with pytest.warns(UserWarning, match="pump: flow_char"):

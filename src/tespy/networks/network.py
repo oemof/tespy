@@ -26,7 +26,14 @@ import numpy as np
 import pandas as pd
 from tabulate import tabulate
 
+from tespy import config
+from tespy.components.basics.subsystem_interface import SubsystemInterface
 from tespy.components.component import component_registry
+from tespy.components.subsystem import PATH_SEPARATOR
+from tespy.components.subsystem import Subsystem
+from tespy.components.subsystem import _innermost_common
+from tespy.components.subsystem import _owner
+from tespy.components.subsystem import _subsystem_membership
 from tespy.connections.connection import ConnectionBase
 from tespy.connections.connection import connection_registry
 from tespy.solver import Problem
@@ -56,6 +63,10 @@ except ModuleNotFoundError:
 _network_ownership = weakref.WeakKeyDictionary()
 
 
+def _local_key(members, obj, default=None):
+    return next((key for key, member in members.items() if member is obj), default)
+
+
 def _claim_ownership(obj, network):
     owner = _network_ownership.get(obj)
     owner = owner() if owner is not None else None
@@ -74,6 +85,14 @@ def _claim_ownership(obj, network):
     _network_ownership[obj] = weakref.ref(network)
 
 
+_SKIP_FALLBACKS_MSG = (
+    "A block did not converge or the verification of the residual failed and "
+    "the solver fell back to the simultaneous solution. From version 0.13 "
+    "these fallbacks are skipped by default. Pass skip_fallbacks=False to "
+    "keep them or skip_fallbacks=True to adopt the new default."
+)
+
+
 class Network:
     r"""
     The container for TESPy simulations.
@@ -85,7 +104,8 @@ class Network:
     Parameters
     ----------
     iterinfo : boolean
-        Print convergence progress to console.
+        Print convergence progress to console. Default: the value of an
+        applied configuration (:py:mod:`tespy.config`), else :code:`True`.
 
     units : tespy.tools.units.Units
         Default units of the network, default: SI units.
@@ -119,7 +139,8 @@ class Network:
     Basic example for a setting up a :code:`tespy.networks.network.Network`
     object.
 
-    Standard value for iterinfo is :code:`True`. This will print out
+    Standard value for iterinfo is :code:`True`, unless a configuration
+    applied another default (:py:mod:`tespy.config`). This will print out
     convergence progress to the console. You can stop the printouts by setting
     this property to :code:`False`.
 
@@ -169,9 +190,9 @@ class Network:
     >>> nw.print_results()
     """
 
-    def __init__(self, iterinfo=True, units=None, m_range=None, p_range=None, h_range=None):
+    def __init__(self, iterinfo=None, units=None, m_range=None, p_range=None, h_range=None):
         self._set_defaults()
-        self.iterinfo = iterinfo
+        self.iterinfo = config._iterinfo(iterinfo)
 
         if units is not None:
             self.units = units
@@ -238,6 +259,7 @@ class Network:
         self.iterinfo = True
         self._problem = None
         self._presolve_pending = False
+        self._skip_fallbacks_default = True
         self.units = Units()
 
         msg = 'Default unit specifications:\n'
@@ -340,9 +362,17 @@ class Network:
         Parameters
         ----------
         *args : tespy.components.subsystem.Subsystem
-            The subsystems to add, :code:`add_subsystems(s1, s2, ...)`.
+            The subsystems to add, :code:`add_subsystems(s1, s2, ...)`. The
+            nested subsystems are added with them.
         """
         for subsystem in args:
+            if subsystem.parent is not None:
+                msg = (
+                    f"The subsystem {subsystem.path} is part of another "
+                    "subsystem, add the top level subsystem to the network."
+                )
+                logger.error(msg)
+                raise ValueError(msg)
             if subsystem.label in self.subsystems:
                 msg = (
                     'There is already a subsystem with the label '
@@ -351,25 +381,47 @@ class Network:
                 logger.error(msg)
                 raise ValueError(msg)
 
+            for sub in subsystem._walk():
+                _claim_ownership(sub, self)
             self.subsystems[subsystem.label] = subsystem
 
-            for c in subsystem.conns.values():
-                self.add_conns(c)
+            for sub in subsystem._walk():
+                for c in sub.conns.values():
+                    self.add_conns(c)
 
-    def del_subsystems(self, *args):
+    def del_subsystems(self, *args, with_boundary=True):
         r"""
         Delete one or more subsystems from the network.
+
+        The connections inside of the subsystems and the connections attached
+        to them from outside are removed.
 
         Parameters
         ----------
         *args : tespy.components.subsystem.Subsystem
             The subsystems to delete, :code:`del_subsystems(s1, s2, ...)`.
+
+        with_boundary : boolean
+            Also remove the connections attached to the subsystems from
+            outside, default: :code:`True`. Without them the network is not
+            valid until they are removed or the subsystem is added again.
         """
         for subsystem in args:
-            if subsystem.label in self.subsystems:
-                for c in subsystem.conns.values():
-                    self.del_conns(c)
+            if self.subsystems.get(subsystem.label) is subsystem:
+                members = set(subsystem.get_components(recursive=True))
+                inner = [
+                    c for c in self.conns["object"]
+                    if c.source in members and c.target in members
+                ]
+                boundary = subsystem.boundary_connections
+                # released first, so the deleted subsystem keeps its members
+                # and can be added again
+                for sub in subsystem._walk():
+                    _network_ownership.pop(sub, None)
                 del self.subsystems[subsystem.label]
+                self.del_conns(*inner)
+                if with_boundary:
+                    self.del_conns(*boundary)
 
     def get_subsystem(self, label):
         r"""
@@ -378,19 +430,259 @@ class Network:
         Parameters
         ----------
         label : str
-            Label of the Subsystem object.
+            Label of a top level subsystem or path of a nested one, e.g.
+            :code:`"plant/drive"`.
 
         Returns
         -------
         tespy.components.subsystem.Subsystem
             Subsystem object with specified label.
         """
+        top, _, rest = label.partition(PATH_SEPARATOR)
         try:
-            return self.subsystems[label]
+            subsystem = self.subsystems[top]
+            return subsystem.get_subsystem(rest) if rest else subsystem
         except KeyError:
             msg = f"Subsystem with label {label} not found."
             logger.error(msg)
             raise KeyError(msg)
+
+    def group(self, label, *members, parent=None):
+        r"""
+        Group components and subsystems of the network into a subsystem.
+
+        The members keep their labels and the network does not change, the
+        group only adds a level to the structure of the network. Connections
+        through the border of the group stay single connections, the group has
+        no interface components. Use
+        :py:meth:`~tespy.components.subsystem.Subsystem.add_port` to make the
+        group connectable by port name.
+
+        Parameters
+        ----------
+        label : str
+            Label of the group, unique on its level.
+
+        *members : tespy.components.component.Component, tespy.components.subsystem.Subsystem
+            Components and subsystems on the level of :code:`parent`.
+
+        parent : tespy.components.subsystem.Subsystem
+            Group to create the new group in, default: :code:`None` for the
+            network level.
+
+        Returns
+        -------
+        tespy.components.subsystem.Subsystem
+            The group.
+
+        Example
+        -------
+        >>> from tespy.components import Pipe, Sink, Source
+        >>> from tespy.connections import Connection
+        >>> from tespy.networks import Network
+        >>> nw = Network()
+        >>> so = Source("source")
+        >>> pipe1 = Pipe("pipe 1")
+        >>> pipe2 = Pipe("pipe 2")
+        >>> si = Sink("sink")
+        >>> nw.add_conns(
+        ...     Connection(so, "out1", pipe1, "in1", label="1"),
+        ...     Connection(pipe1, "out1", pipe2, "in1", label="2"),
+        ...     Connection(pipe2, "out1", si, "in1", label="3"),
+        ... )
+        >>> line = nw.group("line", pipe1, pipe2)
+        >>> nw.subsystem_of(pipe1).path
+        'line'
+        >>> [c.label for c in line.get_connections()]
+        ['2']
+        >>> sorted(c.label for c in line.boundary_connections)
+        ['1', '3']
+        >>> pipe1.label
+        'pipe 1'
+        """
+        if parent is not None and (
+                parent._network() is not self or not parent.is_group):
+            msg = (
+                "The parent of a group must be a group of the same network."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        siblings = self.subsystems if parent is None else parent.subsystems
+        if label in siblings:
+            msg = f"There is already a subsystem with the label {label}."
+            logger.error(msg)
+            raise ValueError(msg)
+
+        level = parent.path if parent is not None else "the network level"
+        components = [m for m in members if not isinstance(m, Subsystem)]
+        subsystems = [m for m in members if isinstance(m, Subsystem)]
+        for comp in components:
+            if (
+                    comp.label not in self.comps.index
+                    or self.comps.loc[comp.label, "object"] is not comp):
+                msg = f"The component {comp.label} is not part of the network."
+            elif self.subsystem_of(comp) is not parent:
+                msg = (
+                    f"The component {comp.label} is not on {level}, group its "
+                    "subsystem instead."
+                )
+            else:
+                continue
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        for sub in subsystems:
+            if siblings.get(sub.label) is not sub:
+                msg = f"The subsystem {sub.label} is not on {level}."
+                logger.error(msg)
+                raise hlp.TESPyNetworkError(msg)
+
+        group = Subsystem._create_group(label)
+        group.parent = parent
+        _claim_ownership(group, self)
+        siblings[label] = group
+        # a group adds no prefix, so its members keep their local labels
+        for comp in components:
+            local = comp.label if parent is None else _local_key(parent.comps, comp)
+            if parent is not None:
+                del parent.comps[local]
+            group.comps[local] = comp
+            _subsystem_membership[comp] = weakref.ref(group)
+        for sub in subsystems:
+            del siblings[sub.label]
+            group.subsystems[sub.label] = sub
+            sub.parent = group
+
+        members = set(group.get_components(recursive=True))
+        for conn in self.conns["object"]:
+            if (
+                    conn.source in members and conn.target in members
+                    and self.subsystem_of(conn) is group):
+                local = conn.label
+                if parent is not None:
+                    local = _local_key(parent.conns, conn, conn.label)
+                    parent.conns.pop(local, None)
+                group.conns[local] = conn
+        self._update_subsystem_column()
+        return group
+
+    def ungroup(self, group):
+        r"""
+        Remove a group created with :py:meth:`group`.
+
+        The members of the group move to the level of the group, their labels
+        and the network stay the same.
+
+        Parameters
+        ----------
+        group : tespy.components.subsystem.Subsystem
+            The group to remove.
+        """
+        if group._network() is not self or not group.is_group:
+            msg = "Only groups of this network can be ungrouped."
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        parent = group.parent
+        siblings = self.subsystems if parent is None else parent.subsystems
+        clashes = [label for label in group.subsystems if label in siblings]
+        if clashes:
+            msg = (
+                f"The subsystems {', '.join(clashes)} of the group "
+                f"{group.path} have the same label as a subsystem on the level "
+                "of the group."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+
+        del siblings[group.label]
+        _network_ownership.pop(group, None)
+        for local, comp in group.comps.items():
+            if parent is None:
+                _subsystem_membership.pop(comp, None)
+            else:
+                parent.comps[local] = comp
+                _subsystem_membership[comp] = weakref.ref(parent)
+        for label, sub in group.subsystems.items():
+            siblings[label] = sub
+            sub.parent = parent
+        if parent is not None:
+            parent.conns.update(group.conns)
+        group.parent = None
+        group.comps = {}
+        group.conns = {}
+        group.subsystems = {}
+        group.ports = {}
+        self._update_subsystem_column()
+
+    def _update_subsystem_column(self):
+        connection_types = set(self.conns["conn_type"])
+        for key, frame in self._results.items():
+            objects = self.conns if key in connection_types else self.comps
+            frame["subsystem"] = [
+                self._subsystem_path(objects.loc[label, "object"])
+                for label in frame.index
+            ]
+
+    def get_results(self, subsystem=None, recursive=True):
+        r"""
+        Get the results, optionally restricted to the objects of a subsystem.
+
+        Parameters
+        ----------
+        subsystem : tespy.components.subsystem.Subsystem
+            Subsystem to restrict the results to, default: :code:`None` for
+            all results.
+
+        recursive : boolean
+            Include the objects of the nested subsystems, default:
+            :code:`True`.
+
+        Returns
+        -------
+        dict
+            One :code:`pandas.DataFrame` per connection and component class
+            name, like :py:attr:`results`. The column :code:`subsystem` holds
+            the path of the innermost subsystem of every object.
+        """
+        if subsystem is None:
+            return {key: frame.copy() for key, frame in self.results.items()}
+        components = {c.label for c in subsystem.get_components(recursive)}
+        connections = {c.label for c in subsystem.get_connections(recursive)}
+        connection_types = set(self.conns["conn_type"])
+        results = {}
+        for key, frame in self.results.items():
+            labels = connections if key in connection_types else components
+            results[key] = frame.loc[[c for c in frame.index if c in labels]]
+        return results
+
+    def _subsystem_path(self, obj):
+        sub = self.subsystem_of(obj)
+        return sub.path if sub is not None else ""
+
+    def subsystem_of(self, obj):
+        r"""
+        Get the innermost subsystem a component or connection belongs to.
+
+        A connection belongs to the deepest subsystem that contains the
+        components at both of its ends.
+
+        Parameters
+        ----------
+        obj : tespy.components.component.Component, tespy.connections.connection.ConnectionBase
+            The component or connection.
+
+        Returns
+        -------
+        tespy.components.subsystem.Subsystem
+            The subsystem, :code:`None` if the object is on the network level.
+        """
+        if isinstance(obj, ConnectionBase):
+            return _innermost_common(
+                self.subsystem_of(obj.source), self.subsystem_of(obj.target)
+            )
+        owner = _owner(obj)
+        if owner is None or owner._network() is not self:
+            return None
+        return owner
 
     def get_conn(self, label):
         r"""
@@ -488,7 +780,14 @@ class Network:
             The connections to remove, :code:`del_conns(c1, c2, ...)`.
         """
         comps = list({cp for c in args for cp in [c.source, c.target]})
+        subsystems = [
+            s for sub in self.subsystems.values() for s in sub._walk()
+        ]
         for c in args:
+            for sub in subsystems:
+                local = _local_key(sub.conns, c)
+                if local is not None:
+                    del sub.conns[local]
             self.conns = self.conns.drop(c.label)
             _network_ownership.pop(c, None)
             if c.__class__.__name__ in self._results:
@@ -558,6 +857,15 @@ class Network:
                 comp not in self.conns["source"].values and
                 comp not in self.conns["target"].values
             ):
+                owner = self.subsystem_of(comp)
+                if owner is not None:
+                    del owner.comps[_local_key(owner.comps, comp)]
+                    _subsystem_membership.pop(comp, None)
+                    for sub in owner._get_subsystems_path():
+                        sub.ports = {
+                            key: port for key, port in sub.ports.items()
+                            if port[0] is not comp
+                        }
                 self.comps = self.comps.drop(comp.label)
                 _network_ownership.pop(comp, None)
                 comp_type = comp.__class__.__name__
@@ -862,7 +1170,7 @@ class Network:
                 cols = conn._get_result_cols(set(self.all_fluids))
                 self._results[conn_type] = pd.DataFrame(
                     columns=cols, dtype="float64"
-                )
+                ).assign(subsystem=pd.Series(dtype=str))
 
         for comp in self.comps["object"]:
             comp_type = comp.__class__.__name__
@@ -874,7 +1182,7 @@ class Network:
                 ]
                 self._results[comp_type] = pd.DataFrame(
                     columns=cols, dtype="float64"
-                )
+                ).assign(subsystem=pd.Series(dtype=str))
 
     def _check_components(self):
         for comp in self.comps['object']:
@@ -1607,17 +1915,61 @@ class Network:
             else:
                 num_generic += 1
 
-        # known values - specifications, presolved values and user provided
-        # starting values - propagate through the approximate affine
-        # relations of the components. Pressures and mass flows propagate
-        # first, so the component anchors and the temperature and quality
-        # based enthalpy precalculation compute from propagated pressures.
-        # Their results then act as additional sources of the enthalpy
-        # propagation, which fills the gaps between them.
         seeded = []
         for c in self.conns["object"]:
             seeded += c._seed_starting_values(self.units)
 
+        num_repaired = self._problem.repair_infeasible_seeds(seeded)
+        self._problem._seeded_starting_values = seeded
+        num_propagated = self._generate_starting_values(seeded)
+
+        for cp in self.comps["object"]:
+            for key, variable in cp.get_variables().items():
+                # for components every variable should be an actual variable
+                # if variable.is_var:
+                if np.isnan(variable.val):
+                    variable.val = (variable.min_val + variable.max_val) / 2
+                variable.set_SI_from_val(self.units)
+                variable.set_reference_val_SI(variable._val_SI)
+
+        for udv in self.user_defined_var.values():
+            for key, variable in udv.get_variables().items():
+                # user defined variables are SI only, the local container
+                # always holds a value
+                variable.set_reference_val_SI(variable._val_SI)
+
+        msg = (
+            f"Starting values: {num_init_path} connections from init_path, "
+            f"{num_previous} from a previous solution, {num_generic} generic, "
+            f"{num_propagated} variables assigned by propagation, "
+            f"temperature conditions repaired: {num_repaired}."
+        )
+        logger.debug(msg)
+
+    def _generate_starting_values(self, seeded):
+        """
+        Generate the starting values of all variables, that are not known.
+
+        Known values - specifications, presolved values, the values of
+        variables solved already and the seeded starting values - propagate
+        through the approximate affine relations of the components.
+        Pressures and mass flows propagate first, so the component anchors
+        and the temperature and quality based enthalpy precalculation compute
+        from propagated pressures. Their results then act as additional
+        sources of the enthalpy propagation, which fills the gaps between
+        them.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the starting values provided by the user,
+            an init file or a previous solution.
+
+        Returns
+        -------
+        int
+            Number of variables assigned by propagation.
+        """
         covered = self._problem.propagate_starting_values(seeded, ("m", "p"))
         num_propagated = len(covered)
         covered |= set(seeded)
@@ -1666,28 +2018,7 @@ class Network:
         for c in self.conns["object"]:
             c._precalc_guess_values_for_references()
 
-        for cp in self.comps["object"]:
-            for key, variable in cp.get_variables().items():
-                # for components every variable should be an actual variable
-                # if variable.is_var:
-                if np.isnan(variable.val):
-                    variable.val = (variable.min_val + variable.max_val) / 2
-                variable.set_SI_from_val(self.units)
-                variable.set_reference_val_SI(variable._val_SI)
-
-        for udv in self.user_defined_var.values():
-            for key, variable in udv.get_variables().items():
-                # user defined variables are SI only, the local container
-                # always holds a value
-                variable.set_reference_val_SI(variable._val_SI)
-
-        msg = (
-            f"Starting values: {num_init_path} connections from init_path, "
-            f"{num_previous} from a previous solution, {num_generic} generic, "
-            f"{num_propagated} variables assigned by propagation."
-        )
-        logger.debug(msg)
-
+        return num_propagated
 
     @staticmethod
     def _load_network_state(json_path: str | bytes | bytearray | Path | dict):
@@ -2471,7 +2802,7 @@ class Network:
               oscillation_damping=False, block_solve=True,
               pause_on_block_failure=False, line_search="always",
               increment_filter=INCREMENT_FILTER_RTOL,
-              block_solve_fluid_composition=True, skip_fallbacks=False):
+              block_solve_fluid_composition=True, skip_fallbacks=None):
         r"""
         Solve the network.
 
@@ -2595,7 +2926,8 @@ class Network:
         skip_fallbacks : boolean
             End the block-wise solution process without convergence
             (:code:`status` is 2) instead of escalating to the simultaneous
-            solution, default: :code:`False`. This skips the simultaneous
+            solution, default: :code:`None`, which is :code:`False` and will
+            be :code:`True` from version 0.13. This skips the simultaneous
             solution of the remaining blocks after a failed block, the
             restart with the full system and the simultaneous solution in
             case the verification of the full residual vector fails. Use it
@@ -2616,7 +2948,7 @@ class Network:
         if init_only:
             return
 
-        self.solve_continue(
+        self._solve_continue(
             max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
             print_results=print_results, robust_relax=robust_relax,
             skip_postprocess=skip_postprocess,
@@ -2626,6 +2958,8 @@ class Network:
             block_solve_fluid_composition=block_solve_fluid_composition,
             skip_fallbacks=skip_fallbacks
         )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
 
     def presolve(self, mode, init_path=None, design_path=None,
                  init_previous=True, check=True):
@@ -2706,6 +3040,7 @@ class Network:
 
         self._prepare_problem()
         self._presolve_pending = True
+        self._skip_fallbacks_default = True
 
         if not check:
             return
@@ -2754,6 +3089,33 @@ class Network:
             Default: :code:`None`, which keeps the value of the initiating
             solve call.
         """
+        self._solve_continue(
+            max_iter=max_iter, min_iter=min_iter, use_cuda=use_cuda,
+            print_results=print_results, robust_relax=robust_relax,
+            skip_postprocess=skip_postprocess,
+            oscillation_damping=oscillation_damping, block_solve=block_solve,
+            pause_on_block_failure=pause_on_block_failure,
+            line_search=line_search, increment_filter=increment_filter,
+            block_solve_fluid_composition=block_solve_fluid_composition,
+            skip_fallbacks=skip_fallbacks
+        )
+        if self._default_fallbacks_used():
+            warnings.warn(_SKIP_FALLBACKS_MSG, FutureWarning, stacklevel=2)
+
+    def _default_fallbacks_used(self):
+        return (
+            self._skip_fallbacks_default and self._problem is not None
+            and self._problem.fallback_used
+        )
+
+    def _solve_continue(self, max_iter=50, min_iter=2, use_cuda=False,
+                        print_results=True, robust_relax=False,
+                        skip_postprocess=False, oscillation_damping=False,
+                        block_solve=True, pause_on_block_failure=None,
+                        line_search="always",
+                        increment_filter=INCREMENT_FILTER_RTOL,
+                        block_solve_fluid_composition=True,
+                        skip_fallbacks=None):
         if self._problem is None or not (
                 self._presolve_pending or self._problem.paused):
             msg = (
@@ -2761,6 +3123,9 @@ class Network:
                 "Network.presolve or Network.solve first."
             )
             raise hlp.TESPyNetworkError(msg)
+
+        if skip_fallbacks is not None:
+            self._skip_fallbacks_default = False
 
         self.skip_postprocess = skip_postprocess
         if self.skip_postprocess:
@@ -2802,6 +3167,7 @@ class Network:
             logger.exception(msg)
             self._problem._release_pause()
             self._problem.unload_variables()
+            self._consume_starting_values()
             return
 
         self.status = self._problem.status
@@ -2811,6 +3177,7 @@ class Network:
             return
 
         self._problem.unload_variables()
+        self._consume_starting_values()
 
         if self.status == 3:
             logger.error(self._problem.singularity_msg)
@@ -2825,6 +3192,10 @@ class Network:
         msg = 'Calculation complete.'
         logger.info(msg)
         return
+
+    def _consume_starting_values(self):
+        for c in self.conns["object"]:
+            c._consume_starting_values()
 
     def _postprocess(self):
         r"""Calculate connection and component parameters."""
@@ -2891,13 +3262,15 @@ class Network:
         for c in self.conns['object']:
             conn_type = c.__class__.__name__
             if conn_type not in buckets:
-                buckets[conn_type] = ([], [], [], c._get_result_cols(set(self.all_fluids)))
+                buckets[conn_type] = ([], [], [], [], c._get_result_cols(set(self.all_fluids)))
             buckets[conn_type][0].append(c.label)
             buckets[conn_type][1].append(c.collect_results(self.all_fluids))
             buckets[conn_type][2].append(c.collect_optional_results())
-        for conn_type, (labels, rows, optional, cols) in buckets.items():
+            buckets[conn_type][3].append(self._subsystem_path(c))
+        for conn_type, (labels, rows, optional, paths, cols) in buckets.items():
             frame = pd.DataFrame(rows, index=labels, columns=cols)
             optional = pd.DataFrame(optional, index=labels)
+            frame["subsystem"] = paths
             if not optional.empty:
                 frame = frame.join(optional)
             self._results[conn_type] = frame
@@ -2909,12 +3282,15 @@ class Network:
                 continue
             key = cp.__class__.__name__
             if key not in buckets:
-                buckets[key] = ([], [])
+                buckets[key] = ([], [], [])
             buckets[key][0].append(cp.label)
             buckets[key][1].append(result)
-        for key, (labels, rows) in buckets.items():
-            cols = self._results[key].columns
-            self._results[key] = pd.DataFrame(rows, index=labels, columns=cols)
+            buckets[key][2].append(self._subsystem_path(cp))
+        for key, (labels, rows, paths) in buckets.items():
+            cols = [c for c in self._results[key].columns if c != "subsystem"]
+            frame = pd.DataFrame(rows, index=labels, columns=cols)
+            frame["subsystem"] = paths
+            self._results[key] = frame
 
     def print_results(self, colored=True, colors=None, print_results=True, subsystem=None):
         r"""
@@ -2978,7 +3354,7 @@ class Network:
             if df.size > 0:
                 if subsystem is not None:
                     component_labels = [
-                        c.label for c in subsystem.comps.values()
+                        c.label for c in subsystem.get_components(recursive=True)
                         if c.label in df.index
                     ]
                     df = df.loc[component_labels]
@@ -3018,7 +3394,7 @@ class Network:
 
             if subsystem is not None:
                 connection_labels = [
-                    c.label for c in subsystem.conns.values()
+                    c.label for c in subsystem.get_connections(recursive=True)
                     if c.label in df.index
                 ]
                 df = df.loc[connection_labels]
@@ -3173,6 +3549,13 @@ class Network:
 
         msg = 'Created connections.'
         logger.info(msg)
+
+        for label, data in network_data.get("Subsystem", {}).items():
+            prefix = "" if data.get("group") else f"{label}_"
+            sub = _construct_subsystems(label, data, comps, conns, prefix)
+            for s in sub._walk():
+                _claim_ownership(s, nw)
+            nw.subsystems[label] = sub
 
         msg = 'Created network.'
         logger.info(msg)
@@ -3354,6 +3737,11 @@ class Network:
         export["Network"] = self._export_network()
         export["Connection"] = self._export_connections()
         export["Component"] = self._export_components()
+        if self.subsystems:
+            export["Subsystem"] = {
+                label: sub._serialize()
+                for label, sub in self.subsystems.items()
+            }
 
         if json_file_path:
             os.makedirs(os.path.dirname(os.path.abspath(json_file_path)), exist_ok=True)
@@ -3827,6 +4215,95 @@ def _construct_components(target_class, data):
                 instances[cp].set_attr(**{param: param_data})
 
     return instances
+
+
+def _construct_subsystems(label, data, comps, conns, prefix="", parent=None, cls=Subsystem):
+    r"""
+    Create a subsystem and its nested subsystems on existing objects.
+
+    Parameters
+    ----------
+    label : str
+        Label of the subsystem.
+
+    data : dict
+        Structure of the subsystem.
+
+    comps : dict
+        Dictionary of all components by the label used in the data.
+
+    conns : dict
+        Dictionary of all connections by the label used in the data.
+
+    prefix : str
+        Prefix the labels of the members of the subsystem carry in the data.
+
+    parent : tespy.components.subsystem.Subsystem
+        Subsystem to add the subsystem to.
+
+    cls : class
+        Class to create the subsystem of.
+
+    Returns
+    -------
+    tespy.components.subsystem.Subsystem
+        The subsystem.
+    """
+    sub = cls.__new__(cls)
+    sub._prefix_members = not data.get("group", False)
+    sub._init_structure(label)
+    sub._class_name = data.get("class", cls.__name__)
+    sub.interface_map = data.get("interface_map", {})
+    if parent is not None:
+        parent.subsystems[label] = sub
+        sub.parent = parent
+
+    def get_component(name):
+        if name not in comps:
+            msg = f"The component {name} of the subsystem {sub.path} does not exist."
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        return comps[name]
+
+    for name in data["components"]:
+        comp = get_component(name)
+        owner = _owner(comp)
+        if owner is not None:
+            msg = (
+                f"The component {name} is a member of the subsystems "
+                f"{owner.path} and {sub.path}."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        local = name.removeprefix(prefix)
+        sub.comps[local] = comp
+        _subsystem_membership[comp] = weakref.ref(sub)
+        if local in ["inlet", "outlet"] and isinstance(comp, SubsystemInterface):
+            setattr(sub, local, comp)
+
+    for child_label, child_data in data.get("subsystems", {}).items():
+        child_prefix = prefix if child_data.get("group") else f"{prefix}{child_label}_"
+        _construct_subsystems(child_label, child_data, comps, conns, child_prefix, sub)
+
+    # a connection belongs to the deepest subsystem containing both ends
+    for name, conn in conns.items():
+        if _innermost_common(_owner(conn.source), _owner(conn.target)) is sub:
+            sub.conns[name.removeprefix(prefix)] = conn
+
+    inside = set(sub.get_components(recursive=True))
+    for key, port in data.get("ports", {}).items():
+        comp = get_component(port["component"])
+        if comp not in inside:
+            msg = (
+                f"The port {key} of the subsystem {sub.path} points to the "
+                f"component {port['component']}, which is not part of the "
+                "subsystem."
+            )
+            logger.error(msg)
+            raise hlp.TESPyNetworkError(msg)
+        sub.ports[key] = (comp, port["port"])
+
+    return sub
 
 
 def _construct_connections(target_class, data, comps, units=None):

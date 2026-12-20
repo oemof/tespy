@@ -173,6 +173,20 @@ class TestWaterElectrolyzer:
         msg = f"Value of heat must be {Q}, is {self.instance.Q.val}."
         assert approx(Q) == self.instance.Q.val, msg
 
+    def test_WaterElectrolyzer_long_fluid_names(self):
+        """The feed water may have any name of water."""
+        results = []
+        for water in ["H2O", "Water"]:
+            self.setup_method()
+            self.nw.get_conn("h2o").set_attr(T=25, p=1, fluid={water: 1})
+            self.nw.get_conn("h2").set_attr(T=25, m=0.01)
+            self.nw.solve("design")
+            self.nw.assert_convergence()
+            assert set(self.nw.get_conn("h2o").fluid.wrapper) == {water}
+            results.append((self.instance.P.val_SI, self.instance.Q.val_SI))
+
+        assert results[1] == approx(results[0], rel=1e-6)
+
     def test_WaterElectrolyzer_PowerConnection(self):
         """test utilization of PowerConnection with WaterElectrolyzer"""
         self.nw.get_conn('h2o').set_attr(T=25, p=1)
@@ -285,6 +299,22 @@ class TestFuelCell:
         self.nw.assert_convergence()
         msg = f"Value of heat must be {Q}, is {self.instance.Q.val}."
         assert approx(Q) == self.instance.Q.val, msg
+
+    def test_FuelCell_long_fluid_names(self):
+        """Oxygen and hydrogen may have any of their names."""
+        results = []
+        for o2, h2 in [("O2", "H2"), ("Oxygen", "Hydrogen")]:
+            self.setup_method()
+            self.nw.get_conn("o2").set_attr(fluid={o2: 1})
+            self.nw.get_conn("h2").set_attr(fluid={h2: 1}, m=0.01)
+            self.instance.set_attr(pr=0.98, eta=0.45)
+            self.nw.solve("design")
+            self.nw.assert_convergence()
+            assert set(self.nw.get_conn("o2").fluid.wrapper) == {o2}
+            assert set(self.nw.get_conn("h2").fluid.wrapper) == {h2}
+            results.append((self.instance.P.val_SI, self.instance.Q.val_SI))
+
+        assert results[1] == approx(results[0], rel=1e-6)
 
     def test_FuelCell_PowerConnection(self):
         """Test utilization of PowerConnection with FuelCell."""

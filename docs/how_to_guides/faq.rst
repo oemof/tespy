@@ -375,6 +375,8 @@ Visualization, post-processing and cycle analysis
 
             from matplotlib import pyplot as plt
 
+            from tespy.plotting import get_style
+
             ...
 
             heatex = SectionedHeatExchanger("heat exchanger")  # or MovingBoundaryHeatExchanger()
@@ -383,15 +385,21 @@ Visualization, post-processing and cycle analysis
 
             nw.solve("design")
 
-            fig, ax = plt.subplots(figsize=(10, 6))
+            style = get_style()
+            with plt.rc_context(style.rc_params()):
+                fig, ax = plt.subplots(figsize=(9, 5))
 
-            ax.plot(heatex.Q_sections.val, heatex.T_hot_sections.val, "o-", color="red")
-            ax.plot(heatex.Q_sections.val, heatex.T_cold_sections.val, "o-", color="blue")
+                ax.plot(heatex.Q_sections.val, heatex.T_hot_sections.val, "o-", color=style.hot)
+                ax.plot(heatex.Q_sections.val, heatex.T_cold_sections.val, "o-", color=style.cold)
 
-            ax.set_ylabel("temperature in °C")
-            ax.set_xlabel("heat transferred in MW")
+                ax.set_ylabel("temperature in °C")
+                ax.set_xlabel("heat transferred in MW")
 
             plt.show()
+
+        The :ref:`plotting module <plotting_label>` draws the same diagram, with
+        the phase boundaries and the pinch, in one line:
+        :code:`plot_QT_diagram(heatex)`.
 
     .. dropdown:: How can I apply Second Law of thermodynamics analysis methods?
 

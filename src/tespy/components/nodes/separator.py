@@ -12,8 +12,10 @@ SPDX-License-Identifier: MIT
 
 from tespy.components.component import component_registry
 from tespy.components.nodes.base import NodeBase
+from tespy.tools import logger
 from tespy.tools.data_containers import ConfigParameter
 from tespy.tools.data_containers import MandatoryConstraint
+from tespy.tools.helpers import TESPyComponentError
 
 
 @component_registry
@@ -140,15 +142,47 @@ class Separator(NodeBase):
         }
 
     def _update_num_eq(self):
-        self.variable_fluids = sorted(
-            {fluid for c in self.inl + self.outl for fluid in c.fluid.is_var}
+        conns = self.inl + self.outl
+        variable_fluids = {fluid for c in conns for fluid in c.fluid.is_var}
+        self._balance_fluids = sorted(variable_fluids | {
+            fluid for c in conns
+            for fluid, fraction in c.fluid.val.items() if fraction != 0
+        })
+        # with all compositions known the fluid balances add up to the mass
+        # balance, which is redundant then
+        self.constraints["mass_flow_constraints"].num_eq = int(
+            len(variable_fluids) > 0
         )
-        num_fluid_eq = len(self.variable_fluids)
-        if num_fluid_eq == 0:
-            num_fluid_eq = 1
-            self.variable_fluids = [sorted(self.inl[0].fluid.is_set)[0]]
+        self.constraints["fluid_constraints"].num_eq = len(self._balance_fluids)
 
-        self.constraints["fluid_constraints"].num_eq = num_fluid_eq
+        # the balances only depend on the mass flows and the mass fractions
+        # of the own connections: more balances than these unknowns is
+        # over-determined, whatever the rest of the network looks like
+        variables = {}
+        for c in conns:
+            for container in [c.m, c.fluid]:
+                if container._reference_container is not None:
+                    container = container._reference_container
+                variables[id(container)] = container
+        num_unknowns = sum(
+            len(v.is_var) if isinstance(v.is_var, set) else int(v.is_var)
+            for v in variables.values()
+        )
+        num_balances = (
+            self.constraints["mass_flow_constraints"].num_eq
+            + self.constraints["fluid_constraints"].num_eq
+        )
+        if num_balances > num_unknowns:
+            msg = (
+                "The mass flows and mass fractions specified at the "
+                f"connections of the {self.__class__.__name__} {self.label} "
+                f"leave {num_unknowns} unknowns for {num_balances} balance "
+                f"equations. Remove {num_balances - num_unknowns} of these "
+                "specifications, starting values can be passed with m0 and "
+                "fluid0 instead."
+            )
+            logger.error(msg)
+            raise TESPyComponentError(msg)
 
     def get_mandatory_constraints(self):
         return {
@@ -201,12 +235,16 @@ class Separator(NodeBase):
 
                 0 = \dot{m}_{in} \cdot x_{fl,in} - \dot {m}_{out,j}
                 \cdot x_{fl,out,j}\\
-                \forall fl \in \text{network fluids,}
+                \forall fl \in \text{balanced fluids,}
                 \; \forall j \in \text{outlets}
+
+            A balance is written for every fluid, which is present on at
+            least one of the connections. If all compositions are known, the
+            balances replace the mass balance, because it is their sum.
         """
         i = self.inl[0]
         residual = []
-        for fluid in self.variable_fluids:
+        for fluid in self._balance_fluids:
             res = i.fluid.val.get(fluid, 0) * i.m.val_SI
             for o in self.outl:
                 res -= o.fluid.val.get(fluid, 0) * o.m.val_SI
@@ -216,12 +254,14 @@ class Separator(NodeBase):
     def fluid_dependents(self):
         return {
             "scalars": [
-                [c.m for c in self.inl + self.outl]
-                for f in self.variable_fluids
+                [
+                    c.m for c in self.inl + self.outl
+                    if f in c.fluid.is_var or c.fluid.val.get(f, 0) != 0
+                ] for f in self._balance_fluids
             ],
             "vectors": [{
                 c.fluid: {f} & c.fluid.is_var for c in self.inl + self.outl
-            } for f in self.variable_fluids]
+            } for f in self._balance_fluids]
         }
 
     def energy_balance_func(self):

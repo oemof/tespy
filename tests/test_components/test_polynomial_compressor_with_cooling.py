@@ -52,6 +52,25 @@ def test_setup_with_no_heat_dissipation(polynomialcompressornetwork):
     assert approx(b1.m.val) == 0.0
 
 
+def test_eta_s_one_is_isentropic(polynomialcompressornetwork):
+    nw = polynomialcompressornetwork
+    c1, c2, b1, b2 = nw.get_conn(["c1", "c2", "b1", "b2"])
+    compressor = nw.get_comp("compressor")
+
+    c1.set_attr(fluid={"R290": 1}, m=1, T_dew=10, td_dew=10)
+    c2.set_attr(T_dew=60)
+
+    b1.set_attr(fluid={"water": 1}, T=15, p=1)
+    b2.set_attr(T=40, p=0.9)
+    compressor.set_attr(eta_s=1, dissipation_ratio=0.0, eta_recovery=0.9)
+
+    nw.solve("design")
+    nw.assert_convergence()
+
+    assert compressor.eta_s.val == approx(1)
+    assert c1.calc_s() == approx(c2.calc_s(), abs=1e-4)
+
+
 def test_setup_with_no_recovery(polynomialcompressornetwork):
     nw = polynomialcompressornetwork
     c1, c2, b1, b2 = nw.get_conn(["c1", "c2", "b1", "b2"])

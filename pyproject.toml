@@ -23,11 +23,16 @@ include = [
 ]
 exclude = [
     "docs/_build",
+    "docs/.jupyter_cache",
+    "docs/jupyter_execute",
+    "docs/api/tespy*.rst",
+    "docs/building_blocks/_*.rst",
+    "tutorial/**/*.svg",
 ]
 
 [project]
 name = "tespy"
-version = "0.12.2"
+dynamic = ["version"]
 description = "Thermal Engineering Systems in Python (TESPy)"
 readme = "README.rst"
 authors = [
@@ -45,10 +50,12 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "coolplot[matplotlib]>=1.7.1",
     "coolprop>=8.0.0",
     "fluprodia>=4.1.2",
     "jinja2",
@@ -72,6 +79,7 @@ test = [
     "exerpy",
     "ht",
     "iapws",
+    "plotly>=5.22",
     "pymoo",
     "pyromat; python_version >= '3.12'",
     "pyromat<3; python_version < '3.12'",
@@ -84,6 +92,7 @@ docs = [
     "exerpy",
     "furo",
     "myst-nb",
+    "plotly>=5.22",
     "pymoo",
     "sphinx>=7.2.2",
     "sphinx-copybutton",
@@ -105,6 +114,9 @@ dev = [
 ]
 opt = [
     "pymoo"
+]
+plotly = [
+    "plotly>=5.22",
 ]
 
 [tool.pytest.ini_options]

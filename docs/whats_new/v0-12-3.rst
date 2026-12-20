@@ -1,5 +1,5 @@
-v0.12.3 - Under development
-+++++++++++++++++++++++++++
+v0.12.3 - Carnot's Cleanup (December, 20, 2026)
++++++++++++++++++++++++++++++++++++++++++++++++
 
 New Features
 ############
@@ -171,3 +171,4 @@ Contributors
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
 - `@Piequals31415 <https://github.com/Piequals31415>`__
 - Chen-Yang Su (`@chenyangsu <https://github.com/chenyangsu>`__)
+- Mark Colley (`@M-Colley <https://github.com/M-Colley>`__)

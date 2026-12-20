@@ -236,7 +236,7 @@ class Network:
             "conn_type": str
         }
         self.conns = pd.DataFrame(columns=list(dtypes.keys())).astype(dtypes)
-        self.all_fluids = set()
+        self.all_fluids = []
         # component dataframe
         dtypes = {
             "comp_type": str,
@@ -1167,7 +1167,7 @@ class Network:
         for conn in self.conns["object"]:
             conn_type = conn.__class__.__name__
             if conn_type not in self._results:
-                cols = conn._get_result_cols(set(self.all_fluids))
+                cols = conn._get_result_cols(self.all_fluids)
                 self._results[conn_type] = pd.DataFrame(
                     columns=cols, dtype="float64"
                 ).assign(subsystem=pd.Series(dtype=str))
@@ -1363,7 +1363,7 @@ class Network:
             logger.error(msg)
             raise hlp.TESPyNetworkError(msg)
 
-        self.all_fluids = set(self.all_fluids)
+        self.all_fluids = sorted(set(self.all_fluids))
 
     def _prepare_solve_mode(self):
         if self.mode == 'offdesign':
@@ -3262,7 +3262,7 @@ class Network:
         for c in self.conns['object']:
             conn_type = c.__class__.__name__
             if conn_type not in buckets:
-                buckets[conn_type] = ([], [], [], [], c._get_result_cols(set(self.all_fluids)))
+                buckets[conn_type] = ([], [], [], [], c._get_result_cols(self.all_fluids))
             buckets[conn_type][0].append(c.label)
             buckets[conn_type][1].append(c.collect_results(self.all_fluids))
             buckets[conn_type][2].append(c.collect_optional_results())

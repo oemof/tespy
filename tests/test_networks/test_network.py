@@ -1908,3 +1908,42 @@ def test_init_path_seeds_power_connection_starting_values():
     fresh.solve("design", init_path=state)
     fresh.assert_convergence()
     assert fresh.get_conn("e1").E.val_SI == approx(nw.get_conn("e1").E.val_SI)
+
+
+def test_results_composition_columns_match_connection_values():
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", temperature="degC")
+
+    air = Source("air")
+    fuel = Source("fuel")
+    merge = Merge("merge")
+    sink = Sink("sink")
+
+    c1 = Connection(air, "out1", merge, "in1", label="1")
+    c2 = Connection(fuel, "out1", merge, "in2", label="2")
+    c3 = Connection(merge, "out1", sink, "in1", label="3")
+    nw.add_conns(c1, c2, c3)
+
+    # with 5 to 7 fluids a set and its copy iterate in different orders
+    c1.set_attr(
+        fluid={"N2": 0.7551, "O2": 0.2314, "Ar": 0.0129, "CO2": 0.0006},
+        m=10, T=25, p=1
+    )
+    c2.set_attr(fluid={"CH4": 0.95, "H2": 0.05}, m=1, T=25)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    fluids = ["Ar", "CH4", "CO2", "H2", "N2", "O2"]
+    frame = nw.results["Connection"]
+    columns = list(frame.columns)
+    start = columns.index(fluids[0])
+    assert columns[start:start + len(fluids)] == fluids
+
+    for conn in [c1, c2, c3]:
+        for fluid in fluids:
+            value = frame.loc[conn.label, fluid]
+            msg = f"Column {fluid} of connection {conn.label} is wrong."
+            if fluid in conn.fluid.val:
+                assert value == approx(conn.fluid.val[fluid]), msg
+            else:
+                assert np.isnan(value), msg

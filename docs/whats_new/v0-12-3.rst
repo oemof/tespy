@@ -158,6 +158,10 @@ Bug Fixes
   :code:`td_pinch` could miss the pinch at the bubble point between two
   sections, by several K with few sections
   (`Issue #1166 <https://github.com/oemof/tespy/issues/1166>`__).
+- The fluid composition columns of :code:`nw.results["Connection"]` could carry
+  the mass fractions of a different fluid, depending on the hash seed of the
+  Python process. The columns are now in alphabetical order (fixed in
+  v0.12.3.post1).
 
 Other Changes
 #############

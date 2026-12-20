@@ -142,16 +142,15 @@ class Separator(NodeBase):
     def _update_num_eq(self):
         conns = self.inl + self.outl
         variable_fluids = {fluid for c in conns for fluid in c.fluid.is_var}
-        # a fluid, which is absent on all connections, has no balance
         self._balance_fluids = sorted(variable_fluids | {
             fluid for c in conns
             for fluid, fraction in c.fluid.val.items() if fraction != 0
         })
-        if len(variable_fluids) == 0:
-            # with all compositions known the fluid balances add up to the
-            # mass balance, one of them is redundant
-            self._balance_fluids = self._balance_fluids[:-1]
-
+        # with all compositions known the fluid balances add up to the mass
+        # balance, which is redundant then
+        self.constraints["mass_flow_constraints"].num_eq = int(
+            len(variable_fluids) > 0
+        )
         self.constraints["fluid_constraints"].num_eq = len(self._balance_fluids)
 
     def get_mandatory_constraints(self):
@@ -209,9 +208,8 @@ class Separator(NodeBase):
                 \; \forall j \in \text{outlets}
 
             A balance is written for every fluid, which is present on at
-            least one of the connections. If all compositions are known, one
-            of the balances is left out, because their sum is the mass
-            balance.
+            least one of the connections. If all compositions are known, the
+            balances replace the mass balance, because it is their sum.
         """
         i = self.inl[0]
         residual = []
@@ -225,8 +223,10 @@ class Separator(NodeBase):
     def fluid_dependents(self):
         return {
             "scalars": [
-                [c.m for c in self.inl + self.outl]
-                for f in self._balance_fluids
+                [
+                    c.m for c in self.inl + self.outl
+                    if f in c.fluid.is_var or c.fluid.val.get(f, 0) != 0
+                ] for f in self._balance_fluids
             ],
             "vectors": [{
                 c.fluid: {f} & c.fluid.is_var for c in self.inl + self.outl

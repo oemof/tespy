@@ -140,6 +140,28 @@ def test_separator_with_all_compositions_specified():
     assert c4.m.val_SI == approx(1)
 
 
+def test_separator_with_undetermined_split(caplog):
+    """Two outlets of the same composition: nothing determines how the mass
+    flow splits between them, which the structural analysis reports"""
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", pressure_difference="bar", temperature="degC")
+    separator = Separator("separator", num_out=3)
+    c1 = Connection(Source("source"), "out1", separator, "in1", label="1")
+    c2 = Connection(separator, "out1", Sink("sink 1"), "in1", label="2")
+    c3 = Connection(separator, "out2", Sink("sink 2"), "in1", label="3")
+    c4 = Connection(separator, "out3", Sink("sink 3"), "in1", label="4")
+    nw.add_conns(c1, c2, c3, c4)
+
+    c1.set_attr(fluid={"N2": 0.7, "O2": 0.2, "Ar": 0.1}, m=10, p=1, T=20)
+    c2.set_attr(fluid={"N2": 1, "O2": 0, "Ar": 0})
+    c3.set_attr(fluid={"N2": 1, "O2": 0, "Ar": 0})
+    c4.set_attr(fluid={"N2": 0, "O2": 2 / 3, "Ar": 1 / 3})
+
+    nw.solve("design")
+    assert nw.status != 0
+    assert "structurally singular" in caplog.text
+
+
 def test_separator_with_presolved_outlet_enthalpy():
     """A temperature specified downstream of an outlet presolves the outlet
     enthalpy, the separator's equal temperature equation must handle that"""

@@ -23,6 +23,11 @@ include = [
 ]
 exclude = [
     "docs/_build",
+    "docs/.jupyter_cache",
+    "docs/jupyter_execute",
+    "docs/api/tespy*.rst",
+    "docs/building_blocks/_*.rst",
+    "tutorial/**/*.svg",
 ]
 
 [project]

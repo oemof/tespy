@@ -19,6 +19,7 @@ from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties import Q_mix_ph
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import isentropic
+from tespy.tools.fluid_properties.helpers import get_pure_fluid
 from tespy.tools.fluid_properties.helpers import single_fluid
 from tespy.tools.helpers import fluidalias_in_list
 from tespy.tools.logger import logger
@@ -28,6 +29,10 @@ from tespy.tools.logger import logger
 class SteamTurbine(Turbine):
     r"""
     Class for steam turbines with wet expansion.
+
+    The Baumann wet-expansion correction requires saturation pressures below
+    the fluid critical pressure. For a calculation that would evaluate
+    saturation at or above that pressure, specify :code:`eta_s` directly.
 
     .. image:: /api/_images/components/Turbine.svg
        :alt: flowsheet of the steamturbine
@@ -239,11 +244,18 @@ class SteamTurbine(Turbine):
                 return self.calc_eta_s() - self.eta_s_dry.val_SI
 
             dp = inl.p.val_SI - outl.p.val_SI
+            critical_pressure = get_pure_fluid(inl.fluid_data)["wrapper"]._p_crit
 
             # compute the pressure and enthalpy at which the expansion
             # enters the vapour dome
             def find_sat(frac):
                 psat = inl.p.val_SI - frac * dp
+                if psat >= critical_pressure:
+                    raise ValueError(
+                        f"SteamTurbine '{self.label}' cannot apply the Baumann wet-expansion "
+                        "correction at or above the fluid critical pressure. "
+                        "Set eta_s directly for this expansion."
+                    )
 
                 # calculate enthalpy under dry expansion to psat
                 hout_isen = isentropic(

@@ -1,6 +1,14 @@
 v0.12.4 - Under development
 +++++++++++++++++++++++++++
 
+Bug Fixes
+#########
+- :code:`SteamTurbine` reports when the Baumann wet-expansion correction
+  would evaluate saturation at or above the fluid critical pressure and
+  directs users to specify :code:`eta_s` for that expansion
+  (`Issue #1152 <https://github.com/oemof/tespy/issues/1152>`__).
+
 Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- Mark Colley (`@M-Colley <https://github.com/M-Colley>`__)

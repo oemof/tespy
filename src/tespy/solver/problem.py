@@ -13,6 +13,9 @@ from time import time
 
 import numpy as np
 from numpy.linalg import norm
+from scipy.linalg.lapack import dgecon
+from scipy.linalg.lapack import dgetrf
+from scipy.linalg.lapack import dgetrs
 from scipy.optimize import lsq_linear
 
 from tespy.connections.connection import ConnectionBase
@@ -47,6 +50,9 @@ _PROPERTY_ERRORS = (ValueError, KeyError, IndexError, NotImplementedError)
 # rescue measures of the simultaneous solve on a singular jacobian
 SINGULAR_RESCUE_ITERATIONS = 20
 SINGULAR_RESCUE_DAMPING = 1e-3
+# a jacobian is singular, if the reciprocal condition number of the scaled
+# system is below the machine epsilon: no digit of the solution is reliable
+SINGULAR_RCOND = np.finfo(float).eps
 
 # Only require cupy if Cuda shall be used
 try:
@@ -2362,6 +2368,24 @@ class Problem:
             self.increment[variables] = increment
         return True
 
+    @staticmethod
+    def _solve_linear_system(matrix, rhs):
+        """Solve the scaled linear system, raise if it is singular.
+
+        An exact zero pivot depends on the order of rows and columns and is
+        not reported on every platform (e.g. WebAssembly). The matrix is
+        therefore also singular, if its condition number reaches the
+        round-off level or the solution is not finite.
+        """
+        lu, pivots, info = dgetrf(matrix)
+        if info == 0:
+            rcond, _ = dgecon(lu, np.abs(matrix).sum(axis=0).max())
+            if rcond > SINGULAR_RCOND:
+                solution, info = dgetrs(lu, pivots, rhs)
+                if info == 0 and np.isfinite(solution).all():
+                    return solution
+        raise np.linalg.LinAlgError("Singular matrix")
+
     def _invert_jacobian(self, equations=None, variables=None):
         """Compute Newton step and store result in self.increment."""
         self.lin_dep = False
@@ -2383,7 +2407,7 @@ class Problem:
                 J_sc, r_eq, col_scales = self._scaled_system(
                     equations, variables
                 )
-                increment = np.linalg.solve(J_sc, r_eq) / col_scales
+                increment = self._solve_linear_system(J_sc, r_eq) / col_scales
                 if equations is None:
                     self.increment = increment
                 else:

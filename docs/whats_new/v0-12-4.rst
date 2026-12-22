@@ -1,6 +1,26 @@
 v0.12.4 - Under development
 +++++++++++++++++++++++++++
 
+Bug Fixes
+#########
+- A :code:`SteamTurbine` with :code:`eta_s_dry` and a slightly wet outlet could
+  be reported as converged with its outlet on the saturation line and a wrong
+  isentropic efficiency and power. The wet expansion equation now has the
+  same unit as the dry one
+  (`#1171 <https://github.com/oemof/tespy/issues/1171>`__).
+- The solver no longer reports convergence next to a jump of an equation's
+  residual, where any residual appeared to be small. The calculation ends as
+  not converged and names the equation
+  (`#1171 <https://github.com/oemof/tespy/issues/1171>`__).
+- The step of the numerical derivatives is relative to the magnitude of the
+  variable for negative values as well, e.g. for negative enthalpies. Before,
+  it was close to zero
+  (`#1171 <https://github.com/oemof/tespy/issues/1171>`__).
+- Linear dependencies are detected on all platforms, also if the jacobian is
+  singular only up to round-off. Before, the solver could continue with a
+  meaningless or non-finite solution of the linear system, e.g. in
+  WebAssembly.
+
 Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)

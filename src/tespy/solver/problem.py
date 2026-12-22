@@ -13,6 +13,9 @@ from time import time
 
 import numpy as np
 from numpy.linalg import norm
+from scipy.linalg.lapack import dgecon
+from scipy.linalg.lapack import dgetrf
+from scipy.linalg.lapack import dgetrs
 from scipy.optimize import lsq_linear
 
 from tespy.connections.connection import ConnectionBase
@@ -47,6 +50,13 @@ _PROPERTY_ERRORS = (ValueError, KeyError, IndexError, NotImplementedError)
 # rescue measures of the simultaneous solve on a singular jacobian
 SINGULAR_RESCUE_ITERATIONS = 20
 SINGULAR_RESCUE_DAMPING = 1e-3
+# a jacobian is singular, if the reciprocal condition number of the scaled
+# system is below the machine epsilon: no digit of the solution is reliable
+SINGULAR_RCOND = np.finfo(float).eps
+
+# deviation of the slope at the solution from the slope of the jacobian that is
+# attributed to a jump of the residual
+SLOPE_CHECK_FACTOR = 10
 
 # Only require cupy if Cuda shall be used
 try:
@@ -97,6 +107,7 @@ class Problem:
         self._line_search_active = False
         self._best_residual = np.inf
         self._best_state = None
+        self._jumping_equations = []
         self.residual = None
         self.jacobian = None
         self.increment = None
@@ -1919,6 +1930,9 @@ class Problem:
             raise hlp.TESPyNetworkError(msg)
 
     def no_progress_message(self):
+        jump_hint = self._jump_hint()
+        if jump_hint:
+            return f"The calculation did not converge. {jump_hint}"
         return (
             "The calculation did not converge, the last scaled residual is "
             "{:.2e}{}.".format(
@@ -2098,6 +2112,7 @@ class Problem:
         self.increment = np.full(self.variable_counter, np.inf)
         self._prev_residual = None
         self._auto_damping = False
+        self._jumping_equations = []
         self._line_search_active = self.line_search == "always"
         self._rescue_iterations = 0
         self._reset_best_state()
@@ -2132,6 +2147,101 @@ class Problem:
             weights = weights[variables]
         return bool(
             (np.abs(increment) / weights < SCALED_INCREMENT_TOLERANCE).all()
+        )
+
+    def _slopes_confirmed(self, equations=None):
+        """Whether the variables can close the equations as the scaled
+        residuals claim.
+
+        A scaled residual below the tolerance states that a relative change
+        of the variables by the tolerance closes the equation. A derivative
+        reaching across a jump of the residual inflates the scale and makes
+        any residual look small. The change is therefore applied to the
+        variables: next to a jump the residual does not respond, or by far
+        more than expected. The side with the larger response counts, at a
+        kink the residual can be constant on the other one. The variables
+        are changed in the order of their influence until the response closes
+        the equation. Residuals below the tolerance on the smallest possible
+        scale are not checked.
+        """
+        self._jumping_equations = []
+        rows = (
+            np.arange(self.variable_counter) if equations is None
+            else np.asarray(equations)
+        )
+        rows = rows[np.abs(self.residual[rows]) > SCALED_RESIDUAL_TOLERANCE]
+        if len(rows) == 0:
+            return True
+
+        residual = self.residual.copy()
+        required = np.abs(residual) / SLOPE_CHECK_FACTOR
+        allowed = (
+            self.residual_scales * SCALED_RESIDUAL_TOLERANCE
+            * SLOPE_CHECK_FACTOR
+        )
+        for row in rows:
+            objects = [self._equation_obj_lookup[row]]
+            influence = np.abs(self.jacobian[row]) * self.variable_weights
+            columns = np.argsort(-influence, kind="stable")
+            response = 0.0
+            try:
+                self._solve_equations(objects, residual_only=True)
+                current = self.residual[row]
+                for col in columns[:np.count_nonzero(influence)]:
+                    response += self._residual_response(
+                        objects, row, col, current, required[row] - response
+                    )
+                    if response >= required[row]:
+                        break
+            except hlp.TESPyNetworkError:
+                raise
+            except Exception:
+                # the last increment left the range of the fluid properties
+                response = np.inf
+            if not required[row] <= response <= allowed[row]:
+                self._jumping_equations.append(int(row))
+
+        self.residual = residual
+        return not self._jumping_equations
+
+    def _residual_response(self, objects, row, col, current, required):
+        """Largest change of a residual, when the variable changes by the
+        relative acceptance tolerance in either direction."""
+        data = self.variables_dict[col]
+        value = hlp.get_variable_value(data)
+        step = SCALED_RESIDUAL_TOLERANCE * self.variable_weights[col]
+        response = 0.0
+        for trial in (value + step, value - step):
+            try:
+                hlp.set_variable_value(data, trial)
+                self._solve_equations(objects, residual_only=True)
+                response = max(response, abs(self.residual[row] - current))
+            except hlp.TESPyNetworkError:
+                raise
+            except Exception:
+                # one side is sufficient at the edge of the property range
+                continue
+            finally:
+                hlp.set_variable_value(data, value)
+            if response >= required:
+                break
+        return response
+
+    def _jump_hint(self):
+        """Name the equations whose residual jumps at the current state."""
+        if not self._jumping_equations:
+            return ""
+        labels = ", ".join(
+            f"{obj.label if hasattr(obj, 'label') else obj}: "
+            f"{self.format_eq_name(name)}"
+            for obj, name in self._get_equations_by_number(
+                self._jumping_equations
+            ).values()
+        )
+        return (
+            f"The residual of the following equation(s) jumps close to the "
+            f"current state: {labels}. The specified value may lie inside of "
+            "the gap, change the specification or the starting values."
         )
 
     def _stagnating(self, history):
@@ -2362,6 +2472,24 @@ class Problem:
             self.increment[variables] = increment
         return True
 
+    @staticmethod
+    def _solve_linear_system(matrix, rhs):
+        """Solve the scaled linear system, raise if it is singular.
+
+        An exact zero pivot depends on the order of rows and columns and is
+        not reported on every platform (e.g. WebAssembly). The matrix is
+        therefore also singular, if its condition number reaches the
+        round-off level or the solution is not finite.
+        """
+        lu, pivots, info = dgetrf(matrix)
+        if info == 0:
+            rcond, _ = dgecon(lu, np.abs(matrix).sum(axis=0).max())
+            if rcond > SINGULAR_RCOND:
+                solution, info = dgetrs(lu, pivots, rhs)
+                if info == 0 and np.isfinite(solution).all():
+                    return solution
+        raise np.linalg.LinAlgError("Singular matrix")
+
     def _invert_jacobian(self, equations=None, variables=None):
         """Compute Newton step and store result in self.increment."""
         self.lin_dep = False
@@ -2383,7 +2511,7 @@ class Problem:
                 J_sc, r_eq, col_scales = self._scaled_system(
                     equations, variables
                 )
-                increment = np.linalg.solve(J_sc, r_eq) / col_scales
+                increment = self._solve_linear_system(J_sc, r_eq) / col_scales
                 if equations is None:
                     self.increment = increment
                 else:

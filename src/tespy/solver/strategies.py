@@ -17,6 +17,10 @@ from tespy.tools import logger
 from tespy.tools.global_vars import ERR
 from tespy.tools.global_vars import SCALED_RESIDUAL_TOLERANCE
 
+# the inflated slope only allows for tiny steps, the iteration cannot leave the
+# jump after this number of successive rejections
+SLOPE_CHECK_REJECTIONS = 3
+
 FAILURE_RECORD = (
     "status", "residual_history", "failure_cause", "jacobian", "residual",
     "variable_values", "connection_states"
@@ -300,6 +304,9 @@ class NewtonStrategy:
                     f"{problem.max_iter} iterations, the last scaled residual "
                     f"is {residual:.2e}"
                 )
+                jump_hint = problem._jump_hint()
+                if jump_hint:
+                    block.failure_cause = jump_hint
             else:
                 block.failure_cause = None
         except hlp.TESPyNetworkError:
@@ -380,6 +387,7 @@ class NewtonStrategy:
             problem._print_iterinfo_head(print_results)
 
         budget = problem.max_iter
+        rejections = 0
         it = -1
         while it < budget - 1:
             it += 1
@@ -441,18 +449,26 @@ class NewtonStrategy:
                     logger.debug(msg)
                 # a damped step is not a newton step, convergence is not
                 # accepted on it
-                if not (modified or rescued) and problem._accepts(history, cols):
-                    return 0
+                if (
+                        not (modified or rescued)
+                        and problem._accepts(history, cols)
+                    ):
+                    if problem._slopes_confirmed(rows):
+                        return 0
+                    rejections += 1
+                else:
+                    rejections = 0
                 # the stagnation rule judges plain newton steps, line search
                 # steps decrease slowly by construction
                 stagnating = (
                     not problem._line_search_active
                     and problem._stagnating(history)
-                )
+                ) or rejections >= SLOPE_CHECK_REJECTIONS
 
             if failed or (fallback and (stagnating or it == budget - 1)):
                 problem._start_line_search(cols)
                 budget = it + 1 + problem.max_iter
+                rejections = 0
             elif stagnating:
                 return 2
 

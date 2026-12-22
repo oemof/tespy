@@ -88,6 +88,67 @@ class TestNetworks:
         self.nw.solve("design")
         assert self.nw.status == 3
 
+    def test_Network_linear_dependency_without_linalg_error(self, monkeypatch):
+        # some platforms (e.g. WebAssembly) return a non-finite solution
+        # for a singular matrix instead of raising a LinAlgError
+        linalg_solve = np.linalg.solve
+
+        def solve_without_error(a, b):
+            try:
+                return linalg_solve(a, b)
+            except np.linalg.LinAlgError:
+                return np.full(np.shape(b), np.nan)
+
+        monkeypatch.setattr(np.linalg, "solve", solve_without_error)
+
+        pump = Pump("pump")
+        a = Connection(self.source, "out1", pump, "in1")
+        b = Connection(pump, "out1", self.sink, "in1")
+        self.nw.add_conns(a, b)
+        a.set_attr(fluid={"water": 1}, p=1, T=25)
+        b.set_attr(p=2, T=27)
+        pump.set_attr(eta_s=0.9)
+
+        # the block-wise solution reports the structural defect before any
+        # matrix is inverted
+        self.nw.solve("design", block_solve=False)
+        assert self.nw.status == 3
+
+    def test_Network_numerically_singular_jacobian(self):
+        # a jacobian that is singular up to round-off does not necessarily
+        # produce an exact zero pivot, the solution is then meaningless
+        splitter = Splitter("splitter")
+        heater1 = SimpleHeatExchanger("heater 1")
+        heater2 = SimpleHeatExchanger("heater 2")
+        merge = Merge("merge")
+        c1 = Connection(self.source, "out1", splitter, "in1")
+        c2 = Connection(splitter, "out1", heater1, "in1")
+        c3 = Connection(heater1, "out1", merge, "in1")
+        c4 = Connection(splitter, "out2", heater2, "in1")
+        c5 = Connection(heater2, "out1", merge, "in2")
+        c6 = Connection(merge, "out1", self.sink, "in1")
+        self.nw.add_conns(c1, c2, c3, c4, c5, c6)
+        c1.set_attr(fluid={"air": 1}, m=1, p=1, T=20)
+        c2.set_attr(m=0.4)
+        heater1.set_attr(pr=0.98, Q=1e4)
+        heater2.set_attr(Q=2e4)
+        self.nw.solve("design", block_solve=False)
+        self.nw.assert_convergence()
+
+        problem = self.nw.problem
+        num_vars = problem.variable_counter
+        assert num_vars >= 3
+        jacobian = np.random.default_rng(0).uniform(1, 2, (num_vars, num_vars))
+        jacobian[-1] = 0.3 * jacobian[0] + 0.7 * jacobian[1]
+        problem.jacobian = jacobian
+        problem.residual = np.ones(num_vars)
+        problem._invert_jacobian()
+        assert problem.lin_dep
+
+        jacobian[-1, -1] += 1
+        problem._invert_jacobian()
+        assert not problem.lin_dep
+
     @pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
     def test_Network_no_progress(self):
         """Test no convergence progress."""

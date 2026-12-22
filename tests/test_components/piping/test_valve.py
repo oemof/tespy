@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from pytest import approx
+from pytest import mark
 
 from tespy.components import Valve
 from tespy.tools.characteristics import CharLine
@@ -46,6 +47,7 @@ class TestValve:
             dp_char.evaluate(m)
         )
 
+    @mark.filterwarnings("ignore:A block did not converge:FutureWarning")
     def test_valve_Kv_mixture_is_nan(self, build_network):
         setup: SimpleNamespace = build_network(Valve("valve"))
         setup.c1.set_attr(
@@ -54,6 +56,18 @@ class TestValve:
         setup.c2.set_attr(p=4)
         setup.nw.solve("design")
         assert np.isnan(setup.instance.Kv.val_SI)
+
+    @mark.filterwarnings("ignore:A block did not converge:FutureWarning")
+    def test_volumetric_flow_in_mixture_property_gap(self, build_network):
+        """The condensation of the mixture components makes the volume jump,
+        no state has a volumetric flow inside of the gap."""
+        setup: SimpleNamespace = build_network(Valve("valve"))
+        setup.c1.set_attr(
+            fluid={"N2": 0.8, "O2": 0.2}, p=5, m=5000 / 3600, v=5 / 3600
+        )
+        setup.c2.set_attr(p=4)
+        setup.nw.solve("design")
+        assert setup.nw.status == 2
 
     def test_valve_Kv_equals_volumetric_flow(self, valve_kv_design):
         setup: SimpleNamespace = valve_kv_design

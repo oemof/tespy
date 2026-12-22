@@ -7,7 +7,7 @@ Bug Fixes
   x-values, or the y-values of a row of a :code:`CharMap`, are not in
   ascending order. Before, descending data were interpolated silently wrong
   and the domain check reported values inside the range as out of bounds
-  (`#PR <https://github.com/oemof/tespy/pull/PR>`__).
+  (`#1174 <https://github.com/oemof/tespy/pull/1174>`__).
 
 Documentation
 #############

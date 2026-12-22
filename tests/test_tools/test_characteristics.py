@@ -208,6 +208,30 @@ def test_CharMap_domain_violations(sample_map_data):
     assert violations[1].bound == 5
 
 
+def test_CharLine_descending_x_values():
+    """Descending x-values were interpolated silently wrong."""
+    with raises(ValueError, match="ascending order"):
+        CharLine(x=[3, 2, 1], y=[30, 20, 10])
+
+
+def test_CharLine_repeated_x_values():
+    line = CharLine(x=[0, 1, 1, 2], y=[0, 1, 2, 3])
+    assert line.evaluate(0.5) == 0.5
+    assert line.evaluate(1.5) == 2.5
+
+
+def test_CharMap_descending_x_values(sample_map_data):
+    sample_map_data["x"] = sample_map_data["x"][::-1]
+    with raises(ValueError, match="x-values of a CharMap"):
+        CharMap(**sample_map_data)
+
+
+def test_CharMap_descending_y_values(sample_map_data):
+    sample_map_data["y"][1] = sample_map_data["y"][1][::-1].copy()
+    with raises(ValueError, match="y-values of row 1 of a CharMap"):
+        CharMap(**sample_map_data)
+
+
 def test_Polynomial_has_no_domain():
     from tespy.tools.characteristics import EN12900Polynomial
     poly = EN12900Polynomial(coefficients=[1] + [0] * 9)

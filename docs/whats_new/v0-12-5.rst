@@ -1,6 +1,14 @@
 v0.12.5 - Under development
 +++++++++++++++++++++++++++
 
+Bug Fixes
+#########
+- :code:`CharLine` and :code:`CharMap` raise a :code:`ValueError` if their
+  x-values, or the y-values of a row of a :code:`CharMap`, are not in
+  ascending order. Before, descending data were interpolated silently wrong
+  and the domain check reported values inside the range as out of bounds
+  (`#PR <https://github.com/oemof/tespy/pull/PR>`__).
+
 Documentation
 #############
 - The equations for the Darcy friction factor in the docstring of
@@ -12,3 +20,4 @@ Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
 - Hemavardhan Juvvi (`@hemu171 <https://github.com/hemu171>`__)
+- Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)

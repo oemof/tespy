@@ -1,6 +1,14 @@
 v0.12.5 - Under development
 +++++++++++++++++++++++++++
 
+Documentation
+#############
+- The equations for the Darcy friction factor in the docstring of
+  :code:`darcy_friction_factor` are corrected: the coefficient of the Blasius
+  equation and the sign in the Colebrook-White equation. The implementation
+  was already correct.
+
 Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- Hemavardhan Juvvi (`@hemu171 <https://github.com/hemu171>`__)

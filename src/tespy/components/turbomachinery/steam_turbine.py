@@ -289,5 +289,16 @@ class SteamTurbine(Turbine):
             )
             hout = hsat - eta_s * (hsat - hout_isen)
 
-            # return residual: outlet enthalpy = calculated outlet enthalpy
-            return outl.h.val_SI - hout
+            # refer the enthalpy difference to the isentropic one of the
+            # complete expansion: the residual has to be an efficiency
+            # difference as for the dry expansion, otherwise it jumps at the
+            # saturation line
+            dh_isen = isentropic(
+                inl.p.val_SI,
+                inl.h.val_SI,
+                outl.p.val_SI,
+                inl.fluid_data,
+                inl.mixing_rule,
+                T0=inl.T.val_SI
+            ) - inl.h.val_SI
+            return (outl.h.val_SI - hout) / dh_isen

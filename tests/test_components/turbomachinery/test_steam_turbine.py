@@ -15,7 +15,12 @@ from types import SimpleNamespace
 from pytest import approx
 from pytest import mark
 
+from tespy.components import Sink
+from tespy.components import Source
 from tespy.components import SteamTurbine
+from tespy.connections import Connection
+from tespy.networks import Network
+from tespy.tools.fluid_properties import h_mix_pQ
 
 from .helpers import assert_round_trip_coverage
 from .helpers import calc_eta_expansion
@@ -72,6 +77,47 @@ class TestSteamTurbine:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
+    def test_steamturbine_residual_continuous_at_saturation(self, build_network):
+        """The residuals of dry and wet expansion must have the same unit and
+        sign, otherwise the residual jumps at the saturation line."""
+        setup: SimpleNamespace = build_network(SteamTurbine("turbine"))
+        setup.instance.set_attr(eta_s_dry=0.9, alpha=1)
+        setup.c1.set_attr(fluid={"H2O": 1}, m=1, p=12, T=200)
+        setup.c2.set_attr(p=8)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        h_sat = h_mix_pQ(setup.c2.p.val_SI, 1, setup.c2.fluid_data)
+        residuals = []
+        for offset in [-1, 1]:
+            setup.c2.h._val_SI = h_sat + offset
+            residuals.append(setup.instance.eta_s_wet_func())
+
+        assert residuals[0] == approx(residuals[1], abs=2e-3)
+
+    @mark.parametrize("line_search", ["always", "stagnation", "off"])
+    def test_steamturbines_in_series_wet_expansion(self, line_search):
+        """The solver must not stop at the saturation line."""
+        nw = Network(iterinfo=False)
+        nw.units.set_defaults(pressure="bar", temperature="degC")
+        t1 = SteamTurbine("turbine 1")
+        t2 = SteamTurbine("turbine 2")
+        c1 = Connection(Source("source"), "out1", t1, "in1", label="c1")
+        c2 = Connection(t1, "out1", t2, "in1", label="c2")
+        c3 = Connection(t2, "out1", Sink("sink"), "in1", label="c3")
+        nw.add_conns(c1, c2, c3)
+        t1.set_attr(eta_s_dry=0.9, alpha=1)
+        t2.set_attr(eta_s_dry=0.9, alpha=1)
+        c1.set_attr(fluid={"H2O": 1}, m=1, p=12, T=200)
+        c2.set_attr(p=8)
+        c3.set_attr(p=6)
+        nw.solve("design", line_search=line_search)
+        nw.assert_convergence()
+
+        assert t1.eta_s_wet_func() == approx(0, abs=1e-6)
+        assert t2.eta_s_wet_func() == approx(0, abs=1e-6)
+        assert t1.eta_s.val_SI == approx(0.8986, abs=1e-4)
+        assert c2.x.val_SI == approx(0.98859, abs=1e-5)
 
     def test_postprocessing_eta_s(self, steamturbine_design):
         setup: SimpleNamespace = steamturbine_design

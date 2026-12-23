@@ -3473,7 +3473,8 @@ class Network:
         ----------
         network_data : dict
             The data as returned by
-            :py:meth:`~tespy.networks.network.Network.export`.
+            :py:meth:`~tespy.networks.network.Network.export`. The data are
+            not modified, so they can be reused to create multiple networks.
 
         Returns
         -------
@@ -3481,6 +3482,7 @@ class Network:
             TESPy networks object.
         """
         _check_meta(network_data, "network")
+        network_data = deepcopy(network_data)
         # create network
         # get method to ensure compatibility with old style export
         units = Units.from_json(network_data["Network"].get("units", {}))

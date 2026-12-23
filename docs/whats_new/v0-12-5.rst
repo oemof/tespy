@@ -1,6 +1,11 @@
 v0.12.5 - Under development
 +++++++++++++++++++++++++++
 
+Bug Fixes
+#########
+- :code:`Network.from_dict` modified the data passed to it. Loading the same
+  export a second time failed with a :code:`TypeError`.
+
 Documentation
 #############
 - The equations for the Darcy friction factor in the docstring of
@@ -12,3 +17,4 @@ Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
 - Hemavardhan Juvvi (`@hemu171 <https://github.com/hemu171>`__)
+- mekkyz (`@mekkyz <https://github.com/mekkyz>`__)

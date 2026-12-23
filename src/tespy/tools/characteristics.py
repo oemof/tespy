@@ -73,13 +73,15 @@ def _magnitude_and_unit(values):
     return values, None
 
 
-def _check_ascending(values, name, char_type):
-    """Raise if the values are not in ascending order. The lookup of the
+def _check_ascending(values, name, char_type, strict=True):
+    """Raise if the values are not (strictly) ascending. The lookup of the
     interpolation interval requires sorted data, descending data would be
-    evaluated silently wrong."""
-    if np.any(np.diff(values) < 0):
+    evaluated silently wrong and repeated values are ambiguous."""
+    steps = np.diff(values)
+    if np.any(steps <= 0 if strict else steps < 0):
+        order = "strictly ascending" if strict else "in ascending order"
         msg = (
-            f"The {name} of a {char_type} must be in ascending order, "
+            f"The {name} of a {char_type} must be {order}, "
             f"{values.tolist()} were provided."
         )
         logger.error(msg)
@@ -93,7 +95,7 @@ class CharLine:
     Parameters
     ----------
     x : ndarray, pint.Quantity
-        An array for the x-values of the lookup table in ascending order.
+        An array for the strictly ascending x-values of the lookup table.
         Number of x and y values must be identical. A quantity array carries
         the unit of the axis.
 
@@ -285,7 +287,7 @@ class CharMap:
     Parameters
     ----------
     x : ndarray, pint.Quantity
-        An array for the first dimension input of the map in ascending order.
+        An array for the strictly ascending first dimension input of the map.
 
     y : ndarray, pint.Quantity
         A two-dimensional array of the second dimension input of the map,
@@ -354,7 +356,11 @@ class CharMap:
 
         _check_ascending(self.x, "x-values", "CharMap")
         for i, row in enumerate(self.y):
-            _check_ascending(row, f"y-values of row {i}", "CharMap")
+            # the default maps of the TurboCompressor and networks exported
+            # with them contain repeated y-values
+            _check_ascending(
+                row, f"y-values of row {i}", "CharMap", strict=False
+            )
 
         msg = "Created characteristic map function."
         logger.debug(msg)

@@ -79,10 +79,15 @@ def connection_registry(type):
 connection_registry.items = {}
 
 
-def _deserialize_ref_delta(data, units=None):
-    if data.get("delta_unit") is not None and units is not None:
-        return units.ureg.Quantity(data["delta"], data["delta_unit"])
-    return data["delta"]
+def _deserialize_ref(data, all_connections, units=None):
+    delta = data["delta"]
+    delta_unit = data.get("delta_unit")
+    pinned = data.get("delta_unit_pinned", True)
+    if delta_unit is not None and pinned and units is not None:
+        delta = units.ureg.Quantity(delta, delta_unit)
+    ref = Ref(all_connections[data["conn"]], data["factor"], delta)
+    ref._delta_unit = delta_unit
+    return ref
 
 
 class ConnectionBase:
@@ -675,11 +680,7 @@ class ConnectionBase:
             ref_data = data.get(f"{key}_ref")
             if not ref_data:
                 continue
-            ref = Ref(
-                all_connections[ref_data["conn"]],
-                ref_data["factor"],
-                _deserialize_ref_delta(ref_data, units)
-            )
+            ref = _deserialize_ref(ref_data, all_connections, units)
             # do not use accept here: it would force is_set to True on the
             # reference and False on the base property, discarding the
             # serialized flags
@@ -693,7 +694,7 @@ class ConnectionBase:
         specs = {}
         for key, reference in self._references().items():
             if reference.is_set:
-                specs[f"{key}_ref"] = reference._serialize()
+                specs[f"{key}_ref"] = reference._serialize(units)
         for key, container in self.property_data.items():
             data = {}
             if container.is_set:
@@ -748,11 +749,7 @@ class ConnectionBase:
             else:
                 container = self.get_attr(key)
             if isinstance(container, ReferenceEquation):
-                ref = Ref(
-                    all_connections[param_data["conn"]],
-                    param_data["factor"],
-                    _deserialize_ref_delta(param_data, units)
-                )
+                ref = _deserialize_ref(param_data, all_connections, units)
                 container.set_attr(
                     ref=ref, is_set=True, unit=param_data["unit"]
                 )

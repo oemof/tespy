@@ -14,6 +14,7 @@ import warnings
 from pint import UnitRegistry
 from pytest import approx
 from pytest import fixture
+from pytest import mark
 from pytest import raises
 from pytest import warns
 
@@ -273,6 +274,41 @@ def test_ref_quantity_delta_save_restore_specifications(pipe_network):
     assert nw.get_conn("c2").p.val_SI == approx(3e5)
 
 
+def _assert_plain_ref_delta_in_psi(nw):
+    """5 bar minus 2 bar, the delta is reported in the default unit"""
+    nw.solve("design")
+    nw.assert_convergence()
+    c2 = nw.get_conn("c2")
+    assert c2.p.val_SI == approx(3e5)
+    assert c2.p.reference.ref.delta == approx(-29.00755, rel=1e-5)
+
+
+def test_ref_delta_default_change_after_import(pipe_network):
+    nw = pipe_network
+    _solve_pipe_network_with_ref_delta(nw, -2)
+    nw2 = Network.from_dict(nw.export())
+    nw2.units.set_defaults(pressure_difference="psi")
+    _assert_plain_ref_delta_in_psi(nw2)
+
+
+def test_ref_delta_default_change_before_export(pipe_network):
+    nw = pipe_network
+    _solve_pipe_network_with_ref_delta(nw, -2)
+    with warns(UserWarning):
+        nw.units.set_defaults(pressure_difference="psi")
+    _assert_plain_ref_delta_in_psi(Network.from_dict(nw.export()))
+
+
+def test_ref_delta_default_change_before_restore(pipe_network):
+    nw = pipe_network
+    _solve_pipe_network_with_ref_delta(nw, -2)
+    data = nw.save_specifications()
+    with warns(UserWarning):
+        nw.units.set_defaults(pressure_difference="psi")
+    nw.restore_specifications(data)
+    _assert_plain_ref_delta_in_psi(nw)
+
+
 def test_specified_quantity_keeps_unit_on_default_change(pipe_network):
     nw = pipe_network
     _solve_pipe_network_in_degC(nw)
@@ -360,6 +396,25 @@ def test_subsystem_from_network_uses_target_network_units(pipe_network):
     assert c2.T.val == approx(20, abs=0.1)
     assert nw.results["Connection"].loc["sub_c2", "p_unit"] == "bar"
     assert nw.results["Connection"].loc["sub_c2", "T_unit"] == "degree_Celsius"
+
+
+@mark.parametrize("unit", [None, "bar"])
+def test_subsystem_from_network_keeps_ref_delta_unit(pipe_network, unit):
+    source = pipe_network
+    delta = -2 if unit is None else source.units.ureg.Quantity(-2, unit)
+    _solve_pipe_network_with_ref_delta(source, delta)
+    sub = Subsystem.from_network("sub", source)
+
+    nw = Network()
+    nw.units.set_defaults(pressure_difference="psi")
+    c_in = Connection(Source("source"), "out1", sub.inlet, "in1", label="in")
+    c_out = Connection(sub.outlet, "out1", Sink("sink"), "in1", label="out")
+    nw.add_conns(c_in, c_out)
+    nw.add_subsystems(sub)
+
+    nw.solve("design")
+    nw.assert_convergence()
+    assert sub.get_conn("c2").p.val_SI == approx(3e5)
 
 
 def test_subsystem_from_network_keeps_starting_value_units(pipe_network):

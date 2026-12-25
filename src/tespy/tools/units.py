@@ -117,8 +117,13 @@ def is_compatible(quantity, unit):
 def _is_compatible(ureg, quantity, unit):
     if quantity == "temperature_difference" and not unit.startswith("delta_"):
         _units = ureg._units
-        kelvin = list(_units["K"].aliases) + [_units["K"].name]
-        rankine = list(_units["rankine"].aliases) + [_units["rankine"].name]
+        kelvin = [
+            *_units["K"].aliases, _units["K"].name, _units["K"].symbol
+        ]
+        rankine = [
+            *_units["rankine"].aliases, _units["rankine"].name,
+            _units["rankine"].symbol
+        ]
         return unit in kelvin or unit in rankine
     return (
         ureg.Quantity(1, unit).dimensionality

@@ -28,6 +28,6 @@ Documentation
 Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
-- Hemavardhan Juvvi (`@hemu171 <https://github.com/hemu171>`__)
+- Hemavardhan Juvvi (`@hemavardhanjuvvi <https://github.com/hemavardhanjuvvi>`__)
 - Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)

@@ -291,6 +291,19 @@ def test_ref_delta_default_change_after_import(pipe_network):
     _assert_plain_ref_delta_in_psi(nw2)
 
 
+def test_ref_delta_default_change_after_import_without_unit(pipe_network):
+    """exports of older versions do not hold the unit of the delta"""
+    nw = pipe_network
+    _solve_pipe_network_with_ref_delta(nw, -2)
+    data = nw.export()
+    ref_data = data["Connection"]["Connection"]["c2"]["p_ref"]
+    del ref_data["delta_unit"]
+    del ref_data["delta_unit_pinned"]
+    nw2 = Network.from_dict(data)
+    nw2.units.set_defaults(pressure_difference="psi")
+    _assert_plain_ref_delta_in_psi(nw2)
+
+
 def test_ref_delta_default_change_before_export(pipe_network):
     nw = pipe_network
     _solve_pipe_network_with_ref_delta(nw, -2)

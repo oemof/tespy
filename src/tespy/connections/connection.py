@@ -79,12 +79,16 @@ def connection_registry(type):
 connection_registry.items = {}
 
 
-def _deserialize_ref(data, all_connections, units=None):
+def _deserialize_ref(data, all_connections, quantity, units=None):
     delta = data["delta"]
     delta_unit = data.get("delta_unit")
     pinned = data.get("delta_unit_pinned", True)
     if delta_unit is not None and pinned and units is not None:
         delta = units.ureg.Quantity(delta, delta_unit)
+    elif delta_unit is None and units is not None:
+        # exports of older versions do not hold the unit, the number was
+        # written in the default unit that is stored with the network
+        delta_unit = units.canonical(units.default[quantity])
     ref = Ref(all_connections[data["conn"]], data["factor"], delta)
     ref._delta_unit = delta_unit
     return ref
@@ -680,7 +684,9 @@ class ConnectionBase:
             ref_data = data.get(f"{key}_ref")
             if not ref_data:
                 continue
-            ref = _deserialize_ref(ref_data, all_connections, units)
+            ref = _deserialize_ref(
+                ref_data, all_connections, reference.quantity, units
+            )
             # do not use accept here: it would force is_set to True on the
             # reference and False on the base property, discarding the
             # serialized flags
@@ -749,7 +755,9 @@ class ConnectionBase:
             else:
                 container = self.get_attr(key)
             if isinstance(container, ReferenceEquation):
-                ref = _deserialize_ref(param_data, all_connections, units)
+                ref = _deserialize_ref(
+                    param_data, all_connections, container.quantity, units
+                )
                 container.set_attr(
                     ref=ref, is_set=True, unit=param_data["unit"]
                 )

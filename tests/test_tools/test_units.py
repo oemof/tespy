@@ -40,7 +40,7 @@ def test_units_set_defaults_temperature_difference_incompatible():
         units.set_defaults(temperature_difference="degC")
 
 
-@mark.parametrize("value, unit", [(5, "K"), (9, "°R")])
+@mark.parametrize("value, unit", [(5, "K"), (9, "°R"), (5, "Δ°C")])
 def test_units_set_defaults_temperature_difference_symbol(value, unit):
     units = Units()
     units.set_defaults(temperature_difference=unit)

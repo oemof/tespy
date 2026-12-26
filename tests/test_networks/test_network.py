@@ -270,6 +270,26 @@ class TestNetworks:
         )
         assert imported_nwk.checked, msg
 
+    def test_Network_from_dict_twice(self):
+        """Test if the same data can be loaded more than once."""
+        pump = Pump("pump")
+        c1 = Connection(self.source, 'out1', pump, 'in1', label="c1")
+        c2 = Connection(pump, 'out1', self.sink, 'in1', label="c2")
+        self.nw.add_conns(c1, c2)
+        c1.set_attr(fluid={"H2O": 1}, m=1, T=25, p=2)
+        c2.set_attr(p=3)
+        pump.set_attr(eta_s=0.7)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        serialization = self.nw.export()
+        original = deepcopy(serialization)
+        Network.from_dict(serialization)
+        assert serialization == original
+        imported_nwk = Network.from_dict(serialization)
+        imported_nwk.solve("design")
+        imported_nwk.assert_convergence()
+        assert approx(pump.P.val) == imported_nwk.get_comp("pump").P.val
+
     def test_Network_variable_port_count_modified_later(self):
         """Port counts must be correctly (de)serialization."""
         splitter = Splitter("splitter")

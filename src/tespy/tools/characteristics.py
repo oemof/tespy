@@ -73,6 +73,25 @@ def _magnitude_and_unit(values):
     return values, None
 
 
+def _check_ascending(values, name, char_type, strict=True):
+    """Raise if the values are not (strictly) ascending. The lookup of the
+    interpolation interval requires sorted data, descending data would be
+    evaluated silently wrong and repeated values are ambiguous."""
+    # TODO: with introduction of beta lines to replace the TurboCompressor
+    # maps also enforce strictly ascending for y so other option will not be
+    # needed anymore
+    # see https://github.com/oemof/tespy/issues/1078
+    steps = np.diff(values)
+    if np.any(steps <= 0 if strict else steps < 0):
+        order = "strictly ascending" if strict else "in ascending order"
+        msg = (
+            f"The {name} of a {char_type} must be {order}, "
+            f"{values.tolist()} were provided."
+        )
+        logger.error(msg)
+        raise ValueError(msg)
+
+
 class CharLine:
     r"""
     Class for characteristc lines.
@@ -80,9 +99,9 @@ class CharLine:
     Parameters
     ----------
     x : ndarray, pint.Quantity
-        An array for the x-values of the lookup table. Number of x and y
-        values must be identical. A quantity array carries the unit of the
-        axis.
+        An array for the strictly ascending x-values of the lookup table.
+        Number of x and y values must be identical. A quantity array carries
+        the unit of the axis.
 
     y : ndarray, pint.Quantity
         The corresponding y-values for the lookup table. Number of x and y
@@ -139,6 +158,8 @@ class CharLine:
             )
             logger.error(msg)
             raise ValueError(msg)
+
+        _check_ascending(self.x, "x-values", "CharLine")
 
         msg = 'Created characteristic line function.'
         logger.debug(msg)
@@ -270,10 +291,11 @@ class CharMap:
     Parameters
     ----------
     x : ndarray, pint.Quantity
-        An array for the first dimension input of the map.
+        An array for the strictly ascending first dimension input of the map.
 
     y : ndarray, pint.Quantity
-        A two-dimensional array of the second dimension input of the map.
+        A two-dimensional array of the second dimension input of the map,
+        every row in ascending order.
 
     z : ndarray, pint.Quantity
         A two-dimensional array of the output of the map.
@@ -335,6 +357,17 @@ class CharMap:
             )
             logger.error(msg)
             raise ValueError(msg)
+
+        _check_ascending(self.x, "x-values", "CharMap")
+        # TODO: with introduction of beta lines to replace the TurboCompressor
+        # maps also enforce strictly ascending for y
+        # see https://github.com/oemof/tespy/issues/1078
+        for i, row in enumerate(self.y):
+            # the default maps of the TurboCompressor and networks exported
+            # with them contain repeated y-values
+            _check_ascending(
+                row, f"y-values of row {i}", "CharMap", strict=False
+            )
 
         msg = "Created characteristic map function."
         logger.debug(msg)

@@ -3,6 +3,12 @@ v0.12.5 - Under development
 
 Bug Fixes
 #########
+- :code:`CharLine` and :code:`CharMap` raise a :code:`ValueError` if their
+  x-values are not strictly ascending, or if the y-values of a row of a
+  :code:`CharMap` are not in ascending order. Before, descending data were
+  interpolated silently wrong and the domain check reported values inside the
+  range as out of bounds
+  (`#1174 <https://github.com/oemof/tespy/pull/1174>`__).
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
   export a second time failed with a :code:`TypeError`
   (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).
@@ -19,4 +25,5 @@ Contributors
 ############
 - Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
 - Hemavardhan Juvvi (`@hemu171 <https://github.com/hemu171>`__)
+- Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)

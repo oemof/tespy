@@ -252,9 +252,8 @@ class Units:
         entropy : str
             Default unit: "J/kg/K"
         pressure : str
-            Default unit: "Pa". For backwards compatibility, setting this also
-            sets :code:`pressure_difference` to the same unit unless
-            :code:`pressure_difference` is explicitly provided as well.
+            Default unit: "Pa". This does not change the unit of
+            :code:`pressure_difference`, set it separately.
         pressure_difference : str
             Default unit: "Pa"
         mass_flow : str

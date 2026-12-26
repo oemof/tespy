@@ -4,14 +4,16 @@ v0.12.5 - Under development
 Bug Fixes
 #########
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
-  export a second time failed with a :code:`TypeError`.
+  export a second time failed with a :code:`TypeError`
+  (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).
 
 Documentation
 #############
 - The equations for the Darcy friction factor in the docstring of
   :code:`darcy_friction_factor` are corrected: the coefficient of the Blasius
   equation and the sign in the Colebrook-White equation. The implementation
-  was already correct.
+  was already correct
+  (`PR #1173 <https://github.com/oemof/tespy/issues/1173>`__).
 
 Contributors
 ############

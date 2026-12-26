@@ -9,6 +9,10 @@ Bug Fixes
   interpolated silently wrong and the domain check reported values inside the
   range as out of bounds
   (`#1174 <https://github.com/oemof/tespy/pull/1174>`__).
+- The unit symbols :code:`K` and :code:`°R` are accepted for temperature
+  differences. Before, they raised a :code:`ValueError`, while
+  :code:`kelvin` and :code:`rankine` were accepted
+  (`PR #1178 <https://github.com/oemof/tespy/pull/1178>`__).
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
   export a second time failed with a :code:`TypeError`
   (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).

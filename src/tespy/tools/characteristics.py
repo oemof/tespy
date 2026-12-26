@@ -77,6 +77,10 @@ def _check_ascending(values, name, char_type, strict=True):
     """Raise if the values are not (strictly) ascending. The lookup of the
     interpolation interval requires sorted data, descending data would be
     evaluated silently wrong and repeated values are ambiguous."""
+    # TODO: with introduction of beta lines to replace the TurboCompressor
+    # maps also enforce strictly ascending for y so other option will not be
+    # needed anymore
+    # see https://github.com/oemof/tespy/issues/1078
     steps = np.diff(values)
     if np.any(steps <= 0 if strict else steps < 0):
         order = "strictly ascending" if strict else "in ascending order"
@@ -355,6 +359,9 @@ class CharMap:
             raise ValueError(msg)
 
         _check_ascending(self.x, "x-values", "CharMap")
+        # TODO: with introduction of beta lines to replace the TurboCompressor
+        # maps also enforce strictly ascending for y
+        # see https://github.com/oemof/tespy/issues/1078
         for i, row in enumerate(self.y):
             # the default maps of the TurboCompressor and networks exported
             # with them contain repeated y-values

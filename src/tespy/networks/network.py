@@ -3473,8 +3473,7 @@ class Network:
         ----------
         network_data : dict
             The data as returned by
-            :py:meth:`~tespy.networks.network.Network.export`. The data are
-            not modified, so they can be reused to create multiple networks.
+            :py:meth:`~tespy.networks.network.Network.export`.
 
         Returns
         -------

@@ -1649,7 +1649,15 @@ class ReferenceEquation(_EquationMixin, DataContainer):
                 export["delta"] = self.ref.delta.magnitude
                 export["delta_unit"] = str(self.ref.delta.units)
             else:
+                # the unit describes the stored number, which still follows
+                # the default units
                 export["delta"] = self.ref.delta
+                export["delta_unit"] = self.ref._delta_unit
+                export["delta_unit_pinned"] = False
+                if self.ref._delta_unit is None and units is not None:
+                    export["delta_unit"] = units.canonical(
+                        units.default[self.quantity]
+                    )
             return export
         else:
             return {}
@@ -1671,7 +1679,7 @@ class ReferenceEquation(_EquationMixin, DataContainer):
         default = units.canonical(units.default[self.quantity])
         if ref._delta_unit is None:
             ref._delta_unit = default
-        elif ref.delta_SI is not None and ref._delta_unit != default:
+        elif ref._delta_unit != default:
             ref.delta = units.convert(ref.delta, ref._delta_unit, default)
             ref._delta_unit = default
         ref.delta_SI = units.convert(ref.delta, ref._delta_unit, si_unit)

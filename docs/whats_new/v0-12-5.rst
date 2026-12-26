@@ -12,6 +12,12 @@ Bug Fixes
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
   export a second time failed with a :code:`TypeError`
   (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).
+- A plain number :code:`delta` of a
+  :py:class:`~tespy.connections.connection.Ref` is exported and saved with its
+  unit. Before, it was read in the default unit at the time of loading, so
+  other default units changed the specification. A subsystem created from a
+  network also lost the unit of a :code:`pint.Quantity`
+  (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
 
 Documentation
 #############

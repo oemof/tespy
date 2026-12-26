@@ -14,6 +14,7 @@ import warnings
 from pint import UnitRegistry
 from pytest import approx
 from pytest import fixture
+from pytest import mark
 from pytest import raises
 from pytest import warns
 
@@ -37,6 +38,14 @@ def test_units_set_defaults_temperature_difference_incompatible():
     units = Units()
     with raises(ValueError):
         units.set_defaults(temperature_difference="degC")
+
+
+@mark.parametrize("value, unit", [(5, "K"), (9, "°R")])
+def test_units_set_defaults_temperature_difference_symbol(value, unit):
+    units = Units()
+    units.set_defaults(temperature_difference=unit)
+    value_SI = units.value_to_SI(value, unit, "temperature_difference")
+    assert value_SI == approx(5)
 
 
 def test_units_set_ureg():

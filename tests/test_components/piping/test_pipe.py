@@ -19,6 +19,7 @@ from pytest import mark
 from tespy.components import Pipe
 
 from .helpers import calc_buried_pipe_resistance
+from .helpers import calc_hazen_williams_pressure_drop
 
 # (id, pipe specification, radii of the insulation, conductivity of the ground)
 BURIED_CASES = [
@@ -140,3 +141,33 @@ class TestPipe:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
         assert setup.c1.v.val == approx(2 * np.pi * (0.25 / 2) ** 2)
+
+    @mark.parametrize(
+        "c1_specification, c2_specification",
+        [
+            ({"p": 10, "m": 10}, {}),
+            ({"p": 10, "m": -10}, {}),
+            ({"p": 10}, {"p": 8}),
+            ({"p": 8}, {"p": 10}),
+            # starting value on the wrong side of the specified pressure
+            ({"p0": 2, "m": 10}, {"p": 10}),
+        ],
+        ids=[
+            "forward_flow", "reverse_flow", "forward_pressure_difference",
+            "reverse_pressure_difference", "low_starting_pressure"
+        ]
+    )
+    def test_pipe_hazen_williams_flow_direction(
+            self, pipe_hazen_williams, c1_specification, c2_specification
+        ):
+        setup: SimpleNamespace = pipe_hazen_williams
+        setup.c1.set_attr(**c1_specification)
+        setup.c2.set_attr(**c2_specification)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        dp = calc_hazen_williams_pressure_drop(
+            setup.c1.m.val_SI, (setup.c1.vol.val_SI + setup.c2.vol.val_SI) / 2,
+            L=1000, D=0.1, ks_HW=130
+        )
+        assert setup.c1.p.val_SI - setup.c2.p.val_SI == approx(dp, rel=1e-4)

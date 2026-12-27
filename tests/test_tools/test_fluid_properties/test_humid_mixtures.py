@@ -9,6 +9,7 @@ tests/test_tools/test_fluid_properties/test_humid_mixtures.py
 
 SPDX-License-Identifier: MIT
 """
+import pytest
 from pytest import approx
 from scipy.optimize import brentq
 
@@ -16,6 +17,7 @@ from tespy.tools.fluid_properties import CoolPropWrapper
 from tespy.tools.fluid_properties import T_mix_ph
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import v_mix_pT
+from tespy.tools.fluid_properties import viscosity_mix_pT
 from tespy.tools.fluid_properties.mixtures import cond_check
 
 
@@ -80,3 +82,39 @@ def test_v_mix_ideal_cond_liquid_fraction_negligible_volume():
     # With only 1 % liquid water the specific volume must be within 5 % of
     # the dry-gas value, not an order of magnitude smaller.
     assert v_cond == approx(v_dry, rel=0.05)
+
+
+@pytest.fixture
+def flue_gas():
+    composition = {"N2": 0.72, "CO2": 0.18, "O2": 0.05, "H2O": 0.05}
+    return {
+        fluid: {"mass_fraction": x, "wrapper": CoolPropWrapper(fluid, "HEOS")}
+        for fluid, x in composition.items()
+    }
+
+
+@pytest.mark.parametrize("mixing_rule", ["ideal", "ideal-cond"])
+@pytest.mark.parametrize("T", [285.0, 315.0, 350.0, 370.0])
+def test_viscosity_water_vapor_below_boiling_point(flue_gas, mixing_rule, T):
+    """The viscosity of the mixture must be between those of its gaseous
+    components, the water must not contribute as a liquid."""
+    p = 1e5
+    components = [
+        data["wrapper"].viscosity_pT(p, T)
+        for fluid, data in flue_gas.items() if fluid != "H2O"
+    ]
+    water = flue_gas["H2O"]["wrapper"]
+    components.append(water.viscosity_pQ(water.p_sat(T), 1))
+
+    viscosity = viscosity_mix_pT(p, T, flue_gas, mixing_rule)
+    assert min(components) < viscosity < max(components)
+
+
+@pytest.mark.parametrize("mixing_rule", ["ideal", "ideal-cond"])
+def test_viscosity_continuous_at_boiling_point(flue_gas, mixing_rule):
+    p = 1e5
+    T_sat = flue_gas["H2O"]["wrapper"].T_sat(p)
+
+    below = viscosity_mix_pT(p, T_sat - 0.01, flue_gas, mixing_rule)
+    above = viscosity_mix_pT(p, T_sat + 0.01, flue_gas, mixing_rule)
+    assert below == approx(above, rel=1e-3)

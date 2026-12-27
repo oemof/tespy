@@ -973,17 +973,29 @@ def viscosity_mix_pT_ideal(p=None, T=None, fluid_data=None, **kwargs):
         y: \text{volume fraction}\\
         M: \text{molar mass}
 
+    Water is liquid at the pressure of the mixture if the temperature is below
+    the respective saturation temperature, but it is part of the gas mixture.
+    In this case the viscosity of saturated water vapor at the temperature of
+    the mixture is used.
+
     Reference: :cite:`Herning1936`.
     """
     molar_fractions = get_molar_fractions(fluid_data)
+    water_aliases = _get_fluid_alias("H2O", fluid_data)
 
     a = 0
     b = 0
     for fluid, data in fluid_data.items():
         if _is_larger_than_precision(data["mass_fraction"]):
-            bi = molar_fractions[fluid] * data["wrapper"]._molar_mass ** 0.5
+            wrapper = data["wrapper"]
+            bi = molar_fractions[fluid] * wrapper._molar_mass ** 0.5
             b += bi
-            a += bi * data["wrapper"].viscosity_pT(p, T)
+            if fluid in water_aliases and wrapper._is_below_T_critical(T):
+                p_sat = wrapper.p_sat(T)
+                if p >= p_sat:
+                    a += bi * wrapper.viscosity_pQ(p_sat, 1)
+                    continue
+            a += bi * wrapper.viscosity_pT(p, T)
 
     return a / b
 

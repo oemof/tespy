@@ -22,6 +22,11 @@ Bug Fixes
   other default units changed the specification. A subsystem created from a
   network also lost the unit of a :code:`pint.Quantity`
   (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
+- The mixing rules :code:`ideal` and :code:`ideal-cond` use the viscosity of
+  water vapor for the water in a gas mixture below the boiling point at the
+  pressure of the mixture. Before, the viscosity of liquid water was used, and
+  the pressure drop calculated from :code:`ks` was too high, e.g. for flue gas
+  below 100 °C.
 
 Documentation
 #############
@@ -44,3 +49,4 @@ Contributors
 - Hemavardhan Juvvi (`@hemavardhanjuvvi <https://github.com/hemavardhanjuvvi>`__)
 - Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
+- grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)

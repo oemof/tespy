@@ -532,15 +532,10 @@ class SimpleHeatExchanger(Component):
 
             .. math::
 
-                0 = \left(p_{in} - p_{out} \right) \cdot \left(-1\right)^i -
-                \frac{10.67 \cdot |\dot{m}_{in}| ^ {1.852}
+                0 = p_{in} - p_{out} -
+                \frac{10.67 \cdot \dot{m}_{in} \cdot |\dot{m}_{in}| ^ {0.852}
                 \cdot L}{ks^{1.852} \cdot D^{4.871}} \cdot g \cdot
                 \left(\frac{v_{in} + v_{out}}{2}\right)^{0.852}
-
-                i = \begin{cases}
-                0 & \dot{m}_{in} \geq 0\\
-                1 & \dot{m}_{in} < 0
-                \end{cases}
 
         Note
         ----
@@ -556,9 +551,9 @@ class SimpleHeatExchanger(Component):
         v_o = o.calc_vol(T0=o.T.val_SI)
 
         return (
-            math.copysign(i.p.val_SI - o.p.val_SI, i.m.val_SI)
+            (i.p.val_SI - o.p.val_SI)
             - (
-                10.67 * abs(i.m.val_SI) ** 1.852 * self.L.val_SI /
+                10.67 * i.m.val_SI * abs(i.m.val_SI) ** 0.852 * self.L.val_SI /
                 (self.ks_HW.val_SI ** 1.852 * self.D.val_SI ** 4.871)
             ) * (9.81 * ((v_i + v_o) / 2) ** 0.852)
         )

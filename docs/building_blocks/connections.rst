@@ -239,32 +239,29 @@ CoolProp and REFPROP
 ++++++++++++++++++++
 
 It is possible to specify the fluid property back end of the fluids by adding
-the name of the back end in front of the fluid's name. For CoolProp binary
-incompressible mixtures, append the secondary component fraction (matching
-CoolProp's definition for that fluid) and the basis suffix :code:`|mass` or
-:code:`|volume`:
+the name of the back end in front of the fluid's name.
 
 .. code-block:: python
 
     >>> c1.set_attr(fluid={'water': 1})  # HEOS back end
-    >>> c1.set_attr(fluid={'INCOMP::water': 1})  # incompressible fluid
+    >>> c1.set_attr(fluid={'INCOMP::water': 1})  # incompressible pure fluid
     >>> c1.set_attr(fluid={'BICUBIC::air': 1})  # bicubic back end
+    >>> c1.set_attr(fluid={'SVDSBTL&HEOS::R290': 1})  # SVDSBTL back end
+
+For CoolProp binary incompressible mixtures, append the secondary component
+fraction (matching CoolProp's definition for that fluid) and the basis suffix
+:code:`|mass` or :code:`|volume`:
+
+.. code-block:: python
+
     >>> c1.set_attr(fluid={'INCOMP::MPG[0.5]|mass': 1})  # mass-based binary incompressible mixture
     >>> c1.set_attr(fluid={'INCOMP::APG[0.38]|volume': 1})  # volume-based binary incompressible mixture
 
 .. note::
 
-    TESPy uses CoolProp's low-level :code:`AbstractState` interface
-    (:code:`set_mass_fractions`, :code:`set_mole_fractions`, and
-    :code:`set_volu_fractions`). CoolProp's high-level :code:`PropsSI` syntax
-    differs: shorthand strings such as :code:`INCOMP::APG-38%` and untyped
-    fractions such as :code:`INCOMP::APG[0.38]` raise a :code:`ValueError` in
-    TESPy. Conversely, :code:`PropsSI` rejects the :code:`|<fraction_type>`
-    suffix, so strip everything from :code:`|` onward before calling
-    :code:`PropsSI` (for example, :code:`fluid_name.split("|")[0]`). See the
-    :ref:`fluid property section <fluid_properties_label>` for more details,
-    including the molar-basis default of :code:`PropsSI` for :code:`HEOS`
-    mixtures.
+    TESPy uses CoolProp's low-level :code:`AbstractState` interface and
+    therefore differes from CoolProp's high-level :code:`PropsSI` syntax. See
+    the :ref:`fluid property section <fluid_properties_label>` for more details.
 
 You can also specify REFPROP based fluids, e.g. R513A, which is a mass based
 mixture of R134a and R1234yf:

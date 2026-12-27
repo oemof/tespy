@@ -24,6 +24,13 @@ Documentation
   equation and the sign in the Colebrook-White equation. The implementation
   was already correct
   (`PR #1173 <https://github.com/oemof/tespy/issues/1173>`__).
+- The documentation for CoolProp internal mixtures now explains that TESPy
+  uses CoolProp's low-level :code:`AbstractState` interface and therefore
+  requires the :code:`|mass`, :code:`|molar`, or :code:`|volume` suffix,
+  differing from CoolProp's high-level :code:`PropsSI` API. The connections
+  documentation now describes the fraction of a binary incompressible mixture
+  as the secondary component fraction listed by CoolProp
+  (`#789 <https://github.com/oemof/tespy/issues/789>`__).
 
 Contributors
 ############

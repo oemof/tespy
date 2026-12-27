@@ -8,12 +8,16 @@ tests/test_networks/test_binary_incompressible.py
 SPDX-License-Identifier: MIT
 """
 
+import pytest
+from CoolProp.CoolProp import PropsSI
+
 from tespy.components import HeatExchanger
 from tespy.components import Pump
 from tespy.components import Sink
 from tespy.components import Source
 from tespy.connections import Connection
 from tespy.networks import Network
+from tespy.tools.fluid_properties import CoolPropWrapper
 
 
 class TestBinaryIncompressibles:
@@ -52,3 +56,27 @@ class TestBinaryIncompressibles:
 
     def test_binaries(self):
         self.nw.assert_convergence()
+
+
+def test_volume_based_binary_incompressible_matches_propssi():
+    tespy_fluid = "INCOMP::APG[0.38]|volume"
+    backend, fluid = tespy_fluid.split("::")
+    propssi_fluid = tespy_fluid.split("|")[0]
+
+    wrapper = CoolPropWrapper(fluid, backend)
+    expected = PropsSI("H", "P", 1e5, "T", 263.15, propssi_fluid)
+    assert wrapper.h_pT(1e5, 263.15) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "fluid",
+    ["APG-38%", "APG[0.38]", "APG[0.38]|mass", "MPG[0.5]|volume"],
+)
+def test_invalid_incompressible_mixture_specifications(fluid):
+    with pytest.raises(ValueError):
+        CoolPropWrapper(fluid, "INCOMP")
+
+
+def test_propssi_rejects_tespy_composition_suffix():
+    with pytest.raises(ValueError):
+        PropsSI("H", "P", 1e5, "T", 263.15, "INCOMP::APG[0.38]|volume")

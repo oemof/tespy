@@ -29,6 +29,11 @@ Bug Fixes
   ignored, so the pressure could rise in flow direction, and a pipe with
   negative mass flow had no solution
   (`PR #1181 <https://github.com/oemof/tespy/pull/1181>`__).
+- A :py:class:`~tespy.components.turbomachinery.pump.Pump` or
+  :py:class:`~tespy.components.turbomachinery.compressor.Compressor` without
+  enthalpy rise, e.g. a pump at the end of its :code:`flow_char` with zero
+  pressure rise, does not crash in postprocessing anymore. The efficiency is
+  undefined in this case and reported as :code:`nan`.
 
 Documentation
 #############

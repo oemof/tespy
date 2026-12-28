@@ -46,8 +46,9 @@ class OptimizationProblem(ElementwiseProblem):
             }
 
     constraints : dict
-        Flat dictionary of parameter constraints. Values are numeric bounds or
-        a parameter name string for cross-parameter references, e.g.
+        Flat dictionary of inequality constraints mapping parameter name to
+        :code:`{"min": ..., "max": ...}` with one or both bounds. A bound is a
+        number or the name of another parameter, e.g.
 
         .. code-block:: python
 

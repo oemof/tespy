@@ -33,4 +33,4 @@ def calc_hazen_williams_pressure_drop(m, vol, L, D, ks_HW):
     Head loss in SI units for the volumetric flow, times the specific weight.
     """
     head_loss = 10.67 * L * (abs(m) * vol / ks_HW) ** 1.852 / D ** 4.871
-    return np.sign(m) * head_loss * 9.81 / vol
+    return np.sign(m) * head_loss * 9.80665 / vol

@@ -26,6 +26,7 @@ from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import s_mix_ph
 from tespy.tools.fluid_properties.helpers import darcy_friction_factor as dff
+from tespy.tools.global_vars import GRAVITY
 from tespy.tools.helpers import TESPyNetworkError
 
 
@@ -532,14 +533,17 @@ class SimpleHeatExchanger(Component):
 
             .. math::
 
-                0 = p_{in} - p_{out} -
-                \frac{10.67 \cdot \dot{m}_{in} \cdot |\dot{m}_{in}| ^ {0.852}
-                \cdot L}{ks^{1.852} \cdot D^{4.871}} \cdot g \cdot
-                \left(\frac{v_{in} + v_{out}}{2}\right)^{0.852}
+                0 = p_{in} - p_{out} - \text{sgn}\left(\dot{m}_{in}\right)
+                \cdot \frac{g}{v} \cdot \frac{10.67 \cdot L}{D^{4.871}} \cdot
+                \left(\frac{|\dot{m}_{in}| \cdot v}{ks}\right)^{1.852}\\
+
+                v = \frac{v_{in} + v_{out}}{2}
 
         Note
         ----
-        Gravity :math:`g` is set to :math:`9.81 \frac{m}{s^2}`
+        The last two factors are the head loss of the volumetric flow
+        :math:`|\dot{m}_{in}| \cdot v`, the factor :math:`\frac{g}{v}`
+        converts it to a pressure difference.
         """
         i = self.inl[0]
         o = self.outl[0]
@@ -547,15 +551,15 @@ class SimpleHeatExchanger(Component):
         if abs(i.m.val_SI) < 1e-4:
             return i.p.val_SI - o.p.val_SI
 
-        v_i = i.calc_vol(T0=i.T.val_SI)
-        v_o = o.calc_vol(T0=o.T.val_SI)
+        v = (i.calc_vol(T0=i.T.val_SI) + o.calc_vol(T0=o.T.val_SI)) / 2
+        head_loss = (
+            10.67 * self.L.val_SI / self.D.val_SI ** 4.871
+            * (abs(i.m.val_SI) * v / self.ks_HW.val_SI) ** 1.852
+        )
 
         return (
-            (i.p.val_SI - o.p.val_SI)
-            - (
-                10.67 * i.m.val_SI * abs(i.m.val_SI) ** 0.852 * self.L.val_SI /
-                (self.ks_HW.val_SI ** 1.852 * self.D.val_SI ** 4.871)
-            ) * (9.81 * ((v_i + v_o) / 2) ** 0.852)
+            i.p.val_SI - o.p.val_SI
+            - math.copysign(head_loss, i.m.val_SI) * GRAVITY / v
         )
 
     def hazen_williams_dependents(self):

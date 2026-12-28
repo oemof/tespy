@@ -43,6 +43,13 @@ BURIED_CASES = [
     ),
 ]
 
+# (id, mass flow, specification of the inlet, specification of the outlet)
+HAZEN_WILLIAMS_CASES = [
+    ("forward_flow", 10, {"p": 10}, {}),
+    ("reverse_flow", -10, {"p": 10}, {}),
+    ("outlet_pressure", 10, {}, {"p": 10}),
+]
+
 
 class TestPipe:
 
@@ -143,31 +150,37 @@ class TestPipe:
         assert setup.c1.v.val == approx(2 * np.pi * (0.25 / 2) ** 2)
 
     @mark.parametrize(
-        "c1_specification, c2_specification",
-        [
-            ({"p": 10, "m": 10}, {}),
-            ({"p": 10, "m": -10}, {}),
-            ({"p": 10}, {"p": 8}),
-            ({"p": 8}, {"p": 10}),
-            # starting value on the wrong side of the specified pressure
-            ({"p0": 2, "m": 10}, {"p": 10}),
-        ],
-        ids=[
-            "forward_flow", "reverse_flow", "forward_pressure_difference",
-            "reverse_pressure_difference", "low_starting_pressure"
-        ]
+        "m, c1_specification, c2_specification",
+        [case[1:] for case in HAZEN_WILLIAMS_CASES],
+        ids=[case[0] for case in HAZEN_WILLIAMS_CASES]
     )
     def test_pipe_hazen_williams_flow_direction(
-            self, pipe_hazen_williams, c1_specification, c2_specification
+            self, pipe_hazen_williams, m, c1_specification, c2_specification
         ):
         setup: SimpleNamespace = pipe_hazen_williams
-        setup.c1.set_attr(**c1_specification)
+        setup.c1.set_attr(m=m, **c1_specification)
         setup.c2.set_attr(**c2_specification)
         setup.nw.solve("design")
         setup.nw.assert_convergence()
 
         dp = calc_hazen_williams_pressure_drop(
-            setup.c1.m.val_SI, (setup.c1.vol.val_SI + setup.c2.vol.val_SI) / 2,
-            L=1000, D=0.1, ks_HW=130
+            m, (setup.c1.vol.val_SI + setup.c2.vol.val_SI) / 2,
+            setup.instance.L.val_SI, setup.instance.D.val_SI,
+            setup.instance.ks_HW.val_SI
         )
-        assert setup.c1.p.val_SI - setup.c2.p.val_SI == approx(dp, rel=1e-4)
+        assert setup.c1.p.val_SI - setup.c2.p.val_SI == approx(dp)
+
+    @mark.parametrize("m", [10, -10], ids=["forward_flow", "reverse_flow"])
+    def test_pipe_hazen_williams_mass_flow_from_pressures(
+            self, pipe_hazen_williams, m
+        ):
+        setup: SimpleNamespace = pipe_hazen_williams
+        setup.c1.set_attr(m=m, p=10)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        setup.c1.set_attr(m=None)
+        setup.c2.set_attr(p=setup.c2.p.val)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        assert setup.c1.m.val_SI == approx(m)

@@ -24,8 +24,18 @@ Bug Fixes
   (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
 - The dictionary returned by the :code:`postproc_func` of
   :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
-  added to the results as documented, before it was dropped. Write-only
-  parameters can be varied, before they raised an :code:`AttributeError`
+  added to the results as documented. Before, it was dropped. A key that is
+  already a column of the results raises an error. Write-only parameters can
+  be varied
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+
+Deprecations
+############
+- Returning anything other than a dictionary or :code:`None` from the
+  :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  deprecated and will raise an error in version 0.13. Until then the value is
+  ignored with a :code:`FutureWarning`
   (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
 - The Hazen-Williams equation of
   :py:class:`~tespy.components.heat_exchangers.simple.SimpleHeatExchanger` and

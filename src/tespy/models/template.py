@@ -86,10 +86,6 @@ class ModelTemplate():
             )
         return mapped
 
-    def _is_write_only(self, parameter: str) -> bool:
-        mapped = self.parameter_lookup.get(parameter)
-        return isinstance(mapped, dict) and "get" not in mapped
-
     def get_parameter(self, parameter: str) -> float:
         """Get the value of a parameter.
 
@@ -752,7 +748,23 @@ class ModelTemplate():
             an exergy analysis, custom KPI calculation, or result export.
             The returned dict (if any) is merged into the result row as
             additional columns alongside :code:`result_param_list`. If the
-            function returns :code:`None` no extra columns are added.
+            function returns :code:`None` no extra columns are added. Any
+            other return value is ignored with a :code:`FutureWarning` and
+            will raise an error in version 0.13. The keys of the
+            dict must not be names of :code:`param_dict` or
+            :code:`result_param_list`, otherwise a :code:`ValueError` is
+            raised.
+
+            Example - adding a custom KPI as column::
+
+                def heat_in_MW(model):
+                    return {"Q in MW": model.get_parameter("Q") / 1e6}
+
+                hp.sensitivity_analysis(
+                    param_dict={"T_geo": [8, 9, 10, 11]},
+                    result_param_list=["Q"],
+                    postproc_func=heat_in_MW,
+                )
 
             Example - running an exergy analysis after each offdesign solve::
 
@@ -787,9 +799,11 @@ class ModelTemplate():
 
         # check current state of model and get nearest to current state, the
         # current value of write-only parameters is not known
-        readable = [
-            i for i, k in enumerate(keys) if not self._is_write_only(k)
-        ]
+        readable = []
+        for i, k in enumerate(keys):
+            mapped = self.parameter_lookup.get(k)
+            if not isinstance(mapped, dict) or "get" in mapped:
+                readable.append(i)
         start_idx = 0
         if readable:
             current_values = [self.get_parameter(keys[i]) for i in readable]
@@ -825,15 +839,30 @@ class ModelTemplate():
                 })
                 continue
 
-            postproc_results = None
-            if postproc_func is not None:
-                postproc_results = postproc_func(self)
-
             result_row = {
                 **input_dict,
                 **self.get_results(result_param_list),
             }
-            if isinstance(postproc_results, dict):
+            if postproc_func is not None:
+                postproc_results = postproc_func(self)
+                if postproc_results is None:
+                    postproc_results = {}
+                elif not isinstance(postproc_results, dict):
+                    warnings.warn(
+                        "The postproc_func must return a dictionary or None, "
+                        f"not {type(postproc_results).__name__}. The value "
+                        "is ignored, this will raise an error in version "
+                        "0.13.",
+                        FutureWarning, stacklevel=2
+                    )
+                    postproc_results = {}
+                duplicates = [k for k in postproc_results if k in result_row]
+                if duplicates:
+                    raise ValueError(
+                        "The postproc_func returned names that are already "
+                        "used by a parameter or result column: "
+                        f"{', '.join(map(str, duplicates))}. Rename them."
+                    )
                 result_row.update(postproc_results)
             result_rows.append(result_row)
 

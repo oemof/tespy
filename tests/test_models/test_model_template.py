@@ -331,15 +331,38 @@ class TestSensitivityAnalysis:
         assert list(result.columns) == ["pressure", "result", "kpi"]
         assert list(result["kpi"]) == pytest.approx([10.0, 20.0, 30.0])
 
-    @pytest.mark.parametrize("returned", [None, "analysis object"])
-    def test_postproc_without_dict_adds_no_columns(self, returned):
+    def test_postproc_without_return_value_adds_no_columns(self):
         model = self._make_model({"pressure": 5.0})
         result = model.sensitivity_analysis(
             param_dict={"pressure": [5.0, 10.0]},
             result_param_list=["result"],
-            postproc_func=lambda _: returned,
+            postproc_func=lambda _: None,
         )
         assert list(result.columns) == ["pressure", "result"]
+
+    @pytest.mark.parametrize(
+        "returned", ["analysis object", pd.Series({"kpi": 1.0})],
+        ids=["object", "series"]
+    )
+    def test_postproc_warns_on_unsupported_return_type(self, returned):
+        model = self._make_model({"pressure": 5.0})
+        with pytest.warns(FutureWarning, match="version 0.13"):
+            result = model.sensitivity_analysis(
+                param_dict={"pressure": [5.0, 10.0]},
+                result_param_list=["result"],
+                postproc_func=lambda _: returned,
+            )
+        assert list(result.columns) == ["pressure", "result"]
+
+    @pytest.mark.parametrize("column", ["pressure", "result"])
+    def test_postproc_raises_on_existing_column(self, column):
+        model = self._make_model({"pressure": 5.0})
+        with pytest.raises(ValueError, match=column):
+            model.sensitivity_analysis(
+                param_dict={"pressure": [5.0, 10.0]},
+                result_param_list=["result"],
+                postproc_func=lambda _: {column: 1.0, "kpi": 2.0},
+            )
 
     def test_write_only_parameter(self):
         model = SimpleModel()

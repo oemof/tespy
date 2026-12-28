@@ -31,7 +31,9 @@ for fluid in ["NH3", "R290"]:
     E_F = {"inputs": ["e1", "c11"], "outputs": ["c13"]}
     E_P = {"inputs": ["c23"], "outputs": ["c21"]}
     exergy_kwargs = {"Tamb": Tamb, "pamb": pamb, "E_F": E_F, "E_P": E_P}
-    run_exergy = lambda model: model.run_exergy_analysis(**exergy_kwargs)
+
+    def run_exergy(model):
+        model.run_exergy_analysis(**exergy_kwargs)
 
     ean = hp.run_exergy_analysis(**exergy_kwargs)
     print("\n##### EXERGY ANALYSIS #####\n")

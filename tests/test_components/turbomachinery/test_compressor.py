@@ -10,12 +10,14 @@ tests/test_components/turbomachinery/test_compressor.py
 SPDX-License-Identifier: MIT
 """
 
+from math import isnan
 from types import SimpleNamespace
 
 from pytest import approx
 from pytest import mark
 
 from tespy.components import Compressor
+from tespy.connections import Ref
 
 from .helpers import assert_round_trip_coverage
 from .helpers import calc_eta_compression
@@ -27,6 +29,18 @@ ROUNDTRIP_CASES = [
 
 
 class TestCompressor:
+
+    def test_compressor_efficiency_undefined_without_enthalpy_rise(
+            self, compressor_design
+        ):
+        setup: SimpleNamespace = compressor_design
+        setup.instance.set_attr(eta_s=None)
+        setup.c2.set_attr(p=Ref(setup.c1, 1, 0), h=Ref(setup.c1, 1, 0))
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.c2.h.val_SI == setup.c1.h.val_SI
+        assert isnan(setup.instance.eta_s.val)
 
     def test_compressor_offdesign_at_design_point(self, compressor_offdesign):
         setup: SimpleNamespace = compressor_offdesign

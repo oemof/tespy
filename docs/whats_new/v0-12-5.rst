@@ -13,6 +13,12 @@ Bug Fixes
   differences. Before, they raised a :code:`ValueError`, while
   :code:`kelvin` and :code:`rankine` were accepted
   (`PR #1178 <https://github.com/oemof/tespy/pull/1178>`__).
+- The :code:`OptimizationProblem` raises a :code:`ValueError` for constraints
+  that are not a dictionary with :code:`"min"` and/or :code:`"max"`. Before,
+  the form shown in the docstring of
+  :py:meth:`~tespy.models.template.ModelTemplate.optimize` was accepted, but
+  the optimization ran without the constraint
+  (`PR #1183 <https://github.com/oemof/tespy/pull/1183>`__).
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
   export a second time failed with a :code:`TypeError`
   (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).
@@ -29,6 +35,33 @@ Bug Fixes
   below 100 °C. With condensation, :code:`ideal-cond` calculates the viscosity
   of the saturated gas phase
   (`PR #1180 <https://github.com/oemof/tespy/pull/1180>`__).
+- The dictionary returned by the :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  added to the results as documented. Before, it was dropped. A key that is
+  already a column of the results raises an error. Write-only parameters can
+  be varied
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+
+Deprecations
+############
+- Returning anything other than a dictionary or :code:`None` from the
+  :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  deprecated and will raise an error in version 0.13. Until then the value is
+  ignored with a :code:`FutureWarning`
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+- The Hazen-Williams equation of
+  :py:class:`~tespy.components.heat_exchangers.simple.SimpleHeatExchanger` and
+  :py:class:`~tespy.components.piping.pipe.Pipe` accounts for the flow
+  direction again. Since version 0.7.5 the sign of the pressure difference was
+  ignored, so the pressure could rise in flow direction, and a pipe with
+  negative mass flow had no solution
+  (`PR #1181 <https://github.com/oemof/tespy/pull/1181>`__).
+- A :py:class:`~tespy.components.turbomachinery.pump.Pump` or
+  :py:class:`~tespy.components.turbomachinery.compressor.Compressor` without
+  enthalpy rise, e.g. a pump at the end of its :code:`flow_char` with zero
+  pressure rise, does not crash in postprocessing anymore. The efficiency is
+  undefined in this case and reported as :code:`nan`.
 
 Documentation
 #############
@@ -52,3 +85,4 @@ Contributors
 - Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
 - grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)
+- Jan Rusak (`@JRusak <https://github.com/JRusak>`__)

@@ -26,7 +26,8 @@ Bug Fixes
   water vapor for the water in a gas mixture below the boiling point at the
   pressure of the mixture. Before, the viscosity of liquid water was used, and
   the pressure drop calculated from :code:`ks` was too high, e.g. for flue gas
-  below 100 °C
+  below 100 °C. With condensation, :code:`ideal-cond` calculates the viscosity
+  of the saturated gas phase
   (`PR #1180 <https://github.com/oemof/tespy/pull/1180>`__).
 
 Documentation

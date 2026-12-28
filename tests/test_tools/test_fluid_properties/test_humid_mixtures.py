@@ -118,3 +118,54 @@ def test_viscosity_continuous_at_boiling_point(flue_gas, mixing_rule):
     below = viscosity_mix_pT(p, T_sat - 0.01, flue_gas, mixing_rule)
     above = viscosity_mix_pT(p, T_sat + 0.01, flue_gas, mixing_rule)
     assert below == approx(above, rel=1e-3)
+
+
+@pytest.fixture
+def humid_gas():
+    composition = {"air": 0.75, "H2O": 0.25}
+    return {
+        fluid: {"mass_fraction": x, "wrapper": CoolPropWrapper(fluid, "HEOS")}
+        for fluid, x in composition.items()
+    }
+
+
+@pytest.mark.parametrize("T", [285.0, 300.0, 330.0])
+def test_viscosity_ideal_cond_gas_phase_only(humid_gas, T):
+    """With condensation the viscosity is the one of the saturated gas phase,
+    the liquid water is neglected."""
+    p = 1e5
+    mass_fractions_gas, _, mass_liquid, _, _, _ = cond_check(
+        p, T, humid_gas, "H2O"
+    )
+    assert mass_liquid > 0.01
+
+    gas_phase = {
+        fluid: {
+            "mass_fraction": mass_fractions_gas[fluid],
+            "wrapper": data["wrapper"]
+        }
+        for fluid, data in humid_gas.items()
+    }
+    viscosity = viscosity_mix_pT(p, T, humid_gas, "ideal-cond")
+    assert viscosity == approx(viscosity_mix_pT(p, T, gas_phase, "ideal"))
+    assert viscosity == approx(
+        viscosity_mix_pT(p, T, humid_gas, "humidair"), rel=5e-3
+    )
+
+
+def test_viscosity_ideal_cond_equal_to_ideal_without_condensation(humid_gas):
+    p = 1e5
+    T = 360
+    viscosity = viscosity_mix_pT(p, T, humid_gas, "ideal-cond")
+    assert viscosity == approx(viscosity_mix_pT(p, T, humid_gas, "ideal"))
+
+
+def test_viscosity_ideal_cond_continuous_at_dew_point(humid_gas):
+    p = 1e5
+    water = humid_gas["H2O"]["wrapper"]
+    _, _, _, _, _, pp_water = cond_check(p, 400, humid_gas, "H2O")
+    T_dew = water.T_sat(pp_water)
+
+    below = viscosity_mix_pT(p, T_dew - 0.01, humid_gas, "ideal-cond")
+    above = viscosity_mix_pT(p, T_dew + 0.01, humid_gas, "ideal-cond")
+    assert below == approx(above, rel=1e-3)

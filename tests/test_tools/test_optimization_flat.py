@@ -88,6 +88,19 @@ def test_single_objective_cross_parameter_constraint():
     assert approx(best["obj1"]) == res.F[0]
 
 
+@pytest.mark.parametrize(
+    "bounds", ["y", 3.0, {"maximum": 3.0}, {"min": 1.0, "Max": 3.0}]
+)
+def test_constraint_without_min_or_max_raises(bounds):
+    with pytest.raises(ValueError, match="'min' and/or 'max'"):
+        OptimizationProblem(
+            FakeModel(),
+            variables={"x": {"min": 0, "max": 10}, "y": {"min": 0, "max": 10}},
+            constraints={"x": bounds},
+            objective=["obj1"],
+        )
+
+
 # --- multi objective ---
 
 def test_multi_objective_unconstrained():

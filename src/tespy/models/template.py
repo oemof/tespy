@@ -926,9 +926,11 @@ class ModelTemplate():
         variables : dict
             Decision variables mapping parameter name to :code:`{"min": ..., "max": ...}`.
         constraints : dict, optional
-            Inequality constraints mapping parameter name to a bound, e.g.
-            :code:`{"p_extraction_1": "p_extraction_2"}` enforces
-            :code:`p_extraction_1 > p_extraction_2`.
+            Inequality constraints mapping parameter name to
+            :code:`{"min": ..., "max": ...}` with one or both bounds. A bound
+            is a number or the name of another parameter, e.g.
+            :code:`{"p_extraction_1": {"min": "p_extraction_2"}}` enforces
+            :code:`p_extraction_1 >= p_extraction_2`.
         objective : list, optional
             Names of model parameters to use as objectives.
         minimize_flags : list, optional

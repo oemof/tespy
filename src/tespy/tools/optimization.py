@@ -156,6 +156,13 @@ class OptimizationProblem(ElementwiseProblem):
 
     def _build_constraints(self) -> None:
         for param_name, bounds in self.constraints.items():
+            if not isinstance(bounds, dict) or not set(bounds) <= {"min", "max"}:
+                msg = (
+                    f"The constraint of '{param_name}' must be a dictionary "
+                    "with the keys 'min' and/or 'max', e.g. {'min': 1}, but "
+                    f"it is {bounds!r}."
+                )
+                raise ValueError(msg)
             if "min" in bounds:
                 right = bounds["min"] if isinstance(bounds["min"], str) else str(bounds["min"])
                 self.constraint_list.append(f"{param_name}>={right}")

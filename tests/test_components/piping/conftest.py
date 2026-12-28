@@ -102,3 +102,12 @@ def pipe_flow_speed_design(build_network) -> SimpleNamespace:
     setup.nw.solve("design")
     setup.nw.assert_convergence()
     return setup
+
+
+@fixture
+def pipe_hazen_williams(build_network) -> SimpleNamespace:
+    """Unsolved adiabatic pipe, the tests specify two of p_in, p_out and m."""
+    setup: SimpleNamespace = build_network(Pipe("pipe"))
+    setup.c1.set_attr(fluid={"H2O": 1}, T=20)
+    setup.instance.set_attr(Q=0, L=1000, D=0.1, ks_HW=130)
+    return setup

@@ -86,6 +86,10 @@ class ModelTemplate():
             )
         return mapped
 
+    def _is_write_only(self, parameter: str) -> bool:
+        mapped = self.parameter_lookup.get(parameter)
+        return isinstance(mapped, dict) and "get" not in mapped
+
     def get_parameter(self, parameter: str) -> float:
         """Get the value of a parameter.
 
@@ -781,9 +785,16 @@ class ModelTemplate():
         keys = list(param_dict.keys())
         input_values = np.array(list(param_dict.values())).T
 
-        # check current state of model and get nearest to current state
-        current_values = np.array([self.get_parameter(k) for k in keys])
-        start_idx = int(np.argmin(cdist([current_values], input_values)[0]))
+        # check current state of model and get nearest to current state, the
+        # current value of write-only parameters is not known
+        readable = [
+            i for i, k in enumerate(keys) if not self._is_write_only(k)
+        ]
+        start_idx = 0
+        if readable:
+            current_values = [self.get_parameter(keys[i]) for i in readable]
+            distances = cdist([current_values], input_values[:, readable])[0]
+            start_idx = int(np.argmin(distances))
 
         # sort following simulations and force starting with the nearest to
         # current state
@@ -814,13 +825,17 @@ class ModelTemplate():
                 })
                 continue
 
+            postproc_results = None
             if postproc_func is not None:
-                postproc_func(self)
+                postproc_results = postproc_func(self)
 
-            result_rows.append({
+            result_row = {
                 **input_dict,
                 **self.get_results(result_param_list),
-            })
+            }
+            if isinstance(postproc_results, dict):
+                result_row.update(postproc_results)
+            result_rows.append(result_row)
 
         results = pd.DataFrame(result_rows)
         results["_idx"] = order

@@ -22,6 +22,11 @@ Bug Fixes
   other default units changed the specification. A subsystem created from a
   network also lost the unit of a :code:`pint.Quantity`
   (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
+- The dictionary returned by the :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  added to the results as documented, before it was dropped. Write-only
+  parameters can be varied, before they raised an :code:`AttributeError`
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
 
 Documentation
 #############

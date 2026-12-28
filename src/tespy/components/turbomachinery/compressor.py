@@ -429,6 +429,12 @@ class Compressor(Turbomachine):
 
     def _calc_eta_s(self):
         i, o = self.inl[0], self.outl[0]
+        if o.h.val_SI == i.h.val_SI:
+            # without work the efficiency is undefined, without pressure rise
+            # any specified value fulfills its equation
+            if self.eta_s.is_set and o.p.val_SI == i.p.val_SI:
+                return self.eta_s.val_SI
+            return np.nan
         return (
             isentropic(
                 i.p.val_SI, i.h.val_SI, o.p.val_SI,

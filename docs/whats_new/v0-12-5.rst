@@ -28,6 +28,18 @@ Bug Fixes
   other default units changed the specification. A subsystem created from a
   network also lost the unit of a :code:`pint.Quantity`
   (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
+- The Hazen-Williams equation of
+  :py:class:`~tespy.components.heat_exchangers.simple.SimpleHeatExchanger` and
+  :py:class:`~tespy.components.piping.pipe.Pipe` accounts for the flow
+  direction again. Since version 0.7.5 the sign of the pressure difference was
+  ignored, so the pressure could rise in flow direction, and a pipe with
+  negative mass flow had no solution
+  (`PR #1181 <https://github.com/oemof/tespy/pull/1181>`__).
+- A :py:class:`~tespy.components.turbomachinery.pump.Pump` or
+  :py:class:`~tespy.components.turbomachinery.compressor.Compressor` without
+  enthalpy rise, e.g. a pump at the end of its :code:`flow_char` with zero
+  pressure rise, does not crash in postprocessing anymore. The efficiency is
+  undefined in this case and reported as :code:`nan`.
 
 Documentation
 #############
@@ -50,3 +62,4 @@ Contributors
 - Hemavardhan Juvvi (`@hemavardhanjuvvi <https://github.com/hemavardhanjuvvi>`__)
 - Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
+- Jan Rusak (`@JRusak <https://github.com/JRusak>`__)

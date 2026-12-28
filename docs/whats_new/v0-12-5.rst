@@ -13,6 +13,12 @@ Bug Fixes
   differences. Before, they raised a :code:`ValueError`, while
   :code:`kelvin` and :code:`rankine` were accepted
   (`PR #1178 <https://github.com/oemof/tespy/pull/1178>`__).
+- The :code:`OptimizationProblem` raises a :code:`ValueError` for constraints
+  that are not a dictionary with :code:`"min"` and/or :code:`"max"`. Before,
+  the form shown in the docstring of
+  :py:meth:`~tespy.models.template.ModelTemplate.optimize` was accepted, but
+  the optimization ran without the constraint
+  (`PR #1183 <https://github.com/oemof/tespy/pull/1183>`__).
 - :code:`Network.from_dict` modified the data passed to it. Loading the same
   export a second time failed with a :code:`TypeError`
   (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).

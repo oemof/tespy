@@ -19,6 +19,7 @@ from pytest import mark
 from tespy.components import Pipe
 
 from .helpers import calc_buried_pipe_resistance
+from .helpers import calc_hazen_williams_pressure_drop
 
 # (id, pipe specification, radii of the insulation, conductivity of the ground)
 BURIED_CASES = [
@@ -40,6 +41,13 @@ BURIED_CASES = [
         },
         (0.1, 0.2), 0.5
     ),
+]
+
+# (id, mass flow, specification of the inlet, specification of the outlet)
+HAZEN_WILLIAMS_CASES = [
+    ("forward_flow", 10, {"p": 10}, {}),
+    ("reverse_flow", -10, {"p": 10}, {}),
+    ("outlet_pressure", 10, {}, {"p": 10}),
 ]
 
 
@@ -140,3 +148,39 @@ class TestPipe:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
         assert setup.c1.v.val == approx(2 * np.pi * (0.25 / 2) ** 2)
+
+    @mark.parametrize(
+        "m, c1_specification, c2_specification",
+        [case[1:] for case in HAZEN_WILLIAMS_CASES],
+        ids=[case[0] for case in HAZEN_WILLIAMS_CASES]
+    )
+    def test_pipe_hazen_williams_flow_direction(
+            self, pipe_hazen_williams, m, c1_specification, c2_specification
+        ):
+        setup: SimpleNamespace = pipe_hazen_williams
+        setup.c1.set_attr(m=m, **c1_specification)
+        setup.c2.set_attr(**c2_specification)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        dp = calc_hazen_williams_pressure_drop(
+            m, (setup.c1.vol.val_SI + setup.c2.vol.val_SI) / 2,
+            setup.instance.L.val_SI, setup.instance.D.val_SI,
+            setup.instance.ks_HW.val_SI
+        )
+        assert setup.c1.p.val_SI - setup.c2.p.val_SI == approx(dp)
+
+    @mark.parametrize("m", [10, -10], ids=["forward_flow", "reverse_flow"])
+    def test_pipe_hazen_williams_mass_flow_from_pressures(
+            self, pipe_hazen_williams, m
+        ):
+        setup: SimpleNamespace = pipe_hazen_williams
+        setup.c1.set_attr(m=m, p=10)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        setup.c1.set_attr(m=None)
+        setup.c2.set_attr(p=setup.c2.p.val)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        assert setup.c1.m.val_SI == approx(m)

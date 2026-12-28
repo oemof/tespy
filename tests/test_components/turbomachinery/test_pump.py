@@ -10,12 +10,14 @@ tests/test_components/turbomachinery/test_pump.py
 SPDX-License-Identifier: MIT
 """
 
+from math import isnan
 from types import SimpleNamespace
 
 from pytest import approx
 from pytest import mark
 
 from tespy.components import Pump
+from tespy.connections import Ref
 
 from .helpers import assert_round_trip_coverage
 from .helpers import calc_eta_compression
@@ -78,6 +80,40 @@ class TestPump:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
         assert setup.c2.p.val - setup.c1.p.val == approx(0, abs=1e-6)
+
+    def test_pump_efficiency_undefined_without_enthalpy_rise(
+            self, pump_design
+        ):
+        setup: SimpleNamespace = pump_design
+        setup.instance.set_attr(eta_s=None)
+        setup.c2.set_attr(p=Ref(setup.c1, 1, 0), h=Ref(setup.c1, 1, 0))
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.c2.h.val_SI == setup.c1.h.val_SI
+        assert isnan(setup.instance.eta.val)
+        assert isnan(setup.instance.eta_s.val)
+
+    def test_pump_specified_efficiency_without_enthalpy_rise(
+            self, pump_flow_char_design
+        ):
+        setup: SimpleNamespace = pump_flow_char_design
+        setup.c1.set_attr(v=1.5, m=None)
+        setup.nw.solve("design")
+        # the enthalpy rise of the solution is numerical noise around zero
+        setup.c2.h.val_SI = setup.c1.h.val_SI
+
+        _, specifications_matched = setup.instance.calc_results(setup.nw.units)
+        assert specifications_matched
+        assert setup.instance.eta_s.val == 0.8
+        assert isnan(setup.instance.eta.val)
+
+        setup.c1.set_attr(v=1)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        assert setup.instance.eta_s.val == approx(
+            calc_eta_compression(setup.c1, setup.c2)
+        )
 
     def test_pump_maps_design_frequency(self, pump_maps):
         setup: SimpleNamespace = pump_maps

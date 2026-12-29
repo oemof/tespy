@@ -159,7 +159,7 @@ class IncompressibleFluidWrapper(FluidPropertyWrapper):
         # evaluate h at T=T_ref
         self._h_ref = self._h_pT(None, self._T_ref)
 
-        self._T_min = self._T_ref
+        self._T_min = min(self.temperature_data)
         self._T_max = max(self.temperature_data)
 
         self._molar_mass = 1

@@ -14,6 +14,11 @@ from pytest import approx
 from pytest import fixture
 from pytest import mark
 
+from tespy.components import SimpleHeatExchanger
+from tespy.components import Sink
+from tespy.components import Source
+from tespy.connections import Connection
+from tespy.networks import Network
 from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import isentropic
 from tespy.tools.fluid_properties import s_mix_ph
@@ -279,3 +284,38 @@ def test_isentropic_mixture(property_data, wrapper_instance):
 
         assert s_2 == approx(s_1, abs=1e-6)
         assert h_2 - h_1 == approx(v * (p_2 - p_1), rel=1e-2)
+
+
+@mark.parametrize("T_ref", [200, 298.15, 373.15])
+def test_T_ref_does_not_change_temperature_limits(property_data, T_ref):
+    wrapper = IncompressibleFluidWrapper("fluid", T_ref=T_ref, **property_data)
+
+    assert wrapper._T_min == min(property_data["temperature_data"])
+    assert wrapper._T_max == max(property_data["temperature_data"])
+    assert wrapper.h_pT(1e5, T_ref) == approx(0, abs=1e-6)
+    assert wrapper.s_pT(1e5, T_ref) == approx(0, abs=1e-6)
+
+
+def test_solve_below_T_ref(property_data):
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(temperature="degC", pressure="bar", heat="kW")
+    source = Source("source")
+    heater = SimpleHeatExchanger("heater")
+    sink = Sink("sink")
+    c1 = Connection(source, "out1", heater, "in1", label="c1")
+    c2 = Connection(heater, "out1", sink, "in1", label="c2")
+    nw.add_conns(c1, c2)
+
+    c1.set_attr(
+        fluid={"oil": 1},
+        fluid_engines={"oil": IncompressibleFluidWrapper},
+        fluid_wrapper_kwargs={"oil": {"T_ref": 373.15, **property_data}},
+        m=1, p=2, T=10
+    )
+    c2.set_attr(p=1.9)
+    heater.set_attr(Q=20)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    # heat capacity of the data is 1.93 to 1.967 kJ/kgK at 10 to 20 °C
+    assert c2.T.val - c1.T.val == approx(20 / 1.95, rel=0.01)

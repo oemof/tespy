@@ -41,6 +41,10 @@ Bug Fixes
   already a column of the results raises an error. Write-only parameters can
   be varied
   (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+- The lower temperature limit of the :code:`IncompressibleFluidWrapper` is the
+  lowest temperature of the data. Before, it was :code:`T_ref`, so a reference
+  temperature inside the range of the data excluded all temperatures below it
+  (`PR #1185 <https://github.com/oemof/tespy/pull/1185>`__).
 
 Deprecations
 ############

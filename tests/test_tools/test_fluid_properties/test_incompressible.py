@@ -279,3 +279,13 @@ def test_isentropic_mixture(property_data, wrapper_instance):
 
         assert s_2 == approx(s_1, abs=1e-6)
         assert h_2 - h_1 == approx(v * (p_2 - p_1), rel=1e-2)
+
+
+@mark.parametrize("T_ref", [200, 298.15, 373.15])
+def test_T_ref_does_not_change_temperature_limits(property_data, T_ref):
+    wrapper = IncompressibleFluidWrapper("fluid", T_ref=T_ref, **property_data)
+
+    assert wrapper._T_min == min(property_data["temperature_data"])
+    assert wrapper._T_max == max(property_data["temperature_data"])
+    assert wrapper.h_pT(1e5, T_ref) == approx(0, abs=1e-6)
+    assert wrapper.s_pT(1e5, T_ref) == approx(0, abs=1e-6)

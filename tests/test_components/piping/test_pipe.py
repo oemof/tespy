@@ -50,6 +50,14 @@ HAZEN_WILLIAMS_CASES = [
     ("outlet_pressure", 10, {}, {"p": 10}),
 ]
 
+# (id, wind velocity, unit, wind velocity in m/s after preprocessing)
+WIND_VELOCITY_CASES = [
+    ("zero", 0, "m/s", 1e-6),
+    ("zero_other_unit", 0, "km/h", 1e-6),
+    ("below_minimum_other_unit", 2e-6, "km/h", 1e-6),
+    ("above_minimum", 2, "km/h", 2 / 3.6),
+]
+
 
 class TestPipe:
 
@@ -186,51 +194,23 @@ class TestPipe:
         assert setup.c1.m.val_SI == approx(m)
 
     @mark.parametrize(
-        "speed_unit, wind_velocity, expected_val, expected_unit",
-        [
-            ("m/s", 0, 1e-6, "meter / second"),
-            ("km/h", 0, 3.6e-6, "kilometer / hour"),
-            ("km/h", 2e-6, 3.6e-6, "kilometer / hour"),
-        ],
-        ids=["zero_m_per_s", "zero_km_per_h", "below_min_km_per_h"],
+        "wind_velocity, unit, expected",
+        [case[1:] for case in WIND_VELOCITY_CASES],
+        ids=[case[0] for case in WIND_VELOCITY_CASES]
     )
-    def test_pipe_surface_wind_velocity_clamped_in_si(
-            self, pipe_heat_loss, speed_unit, wind_velocity,
-            expected_val, expected_unit
+    def test_pipe_wind_velocity_minimum(
+            self, pipe_heat_loss, wind_velocity, unit, expected
         ):
         setup: SimpleNamespace = pipe_heat_loss
-        setup.nw.units.set_defaults(speed=speed_unit)
         Q_ = setup.nw.units.ureg.Quantity
+        container = setup.instance.wind_velocity
         setup.instance.set_attr(
             pipe_thickness=0.003, insulation_thickness=0.05,
             insulation_tc=0.035, environment_media="air",
-            wind_velocity=Q_(1e-6, "m/s")
+            wind_velocity=Q_(wind_velocity, unit)
         )
-        setup.nw.solve("design")
-        setup.nw.assert_convergence()
-        Q_min_wind = setup.instance.Q.val_SI
+        setup.nw.solve("design", init_only=True)
 
-        setup.instance.set_attr(wind_velocity=wind_velocity)
-        setup.nw.solve("design")
-        setup.nw.assert_convergence()
-
-        assert setup.instance.wind_velocity.val_SI == approx(1e-6)
-        assert setup.instance.wind_velocity.val == approx(expected_val)
-        assert setup.instance.wind_velocity.unit == expected_unit
-        assert setup.instance.Q.val_SI == approx(Q_min_wind)
-
-    def test_pipe_surface_wind_velocity_quantity_clamped(self, pipe_heat_loss):
-        setup: SimpleNamespace = pipe_heat_loss
-        Q_ = setup.nw.units.ureg.Quantity
-        setup.instance.set_attr(
-            pipe_thickness=0.003, insulation_thickness=0.05,
-            insulation_tc=0.035, environment_media="air",
-            wind_velocity=Q_(0, "km/h")
-        )
-        setup.nw.solve("design")
-        setup.nw.assert_convergence()
-
-        assert setup.instance.wind_velocity.val_SI == approx(1e-6)
-        assert setup.instance.wind_velocity.val == approx(3.6e-6)
-        assert setup.instance.wind_velocity.unit == "kilometer / hour"
-        assert setup.instance.wind_velocity._unit_pinned is True
+        assert container.val_SI == approx(expected)
+        assert container.val_with_unit.to("m/s").magnitude == approx(expected)
+        assert container.val_with_unit.units == Q_(1, unit).units

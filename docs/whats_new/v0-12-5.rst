@@ -45,6 +45,10 @@ Bug Fixes
   lowest temperature of the data. Before, it was :code:`T_ref`, so a reference
   temperature inside the range of the data excluded all temperatures below it
   (`PR #1185 <https://github.com/oemof/tespy/pull/1185>`__).
+- Starting values of a previous solution or an init file that cross the
+  temperatures of a heat exchanger are repaired by the pressure, if the state
+  is two-phase or has a vapor quality specification
+  (`13dcf421 <https://github.com/oemof/tespy/commit/13dcf421>`__).
 
 Deprecations
 ############

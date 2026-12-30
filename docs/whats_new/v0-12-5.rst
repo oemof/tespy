@@ -45,6 +45,13 @@ Bug Fixes
   lowest temperature of the data. Before, it was :code:`T_ref`, so a reference
   temperature inside the range of the data excluded all temperatures below it
   (`PR #1185 <https://github.com/oemof/tespy/pull/1185>`__).
+- The minimum :code:`wind_velocity` clamping in
+  :py:class:`~tespy.components.piping.pipe.Pipe` now checks and updates
+  :code:`val_SI` and preserves the parameter's unit. Before, setting
+  :code:`wind_velocity=0` left :code:`val_SI=0`, raising a
+  :code:`ZeroDivisionError` in the surface heat loss calculation, and
+  sub-minimum values in non-SI speed units (e.g. :code:`km/h`) bypassed the
+  clamp during solving.
 
 Deprecations
 ############

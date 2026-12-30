@@ -184,3 +184,53 @@ class TestPipe:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
         assert setup.c1.m.val_SI == approx(m)
+
+    @mark.parametrize(
+        "speed_unit, wind_velocity, expected_val, expected_unit",
+        [
+            ("m/s", 0, 1e-6, "meter / second"),
+            ("km/h", 0, 3.6e-6, "kilometer / hour"),
+            ("km/h", 2e-6, 3.6e-6, "kilometer / hour"),
+        ],
+        ids=["zero_m_per_s", "zero_km_per_h", "below_min_km_per_h"],
+    )
+    def test_pipe_surface_wind_velocity_clamped_in_si(
+            self, pipe_heat_loss, speed_unit, wind_velocity,
+            expected_val, expected_unit
+        ):
+        setup: SimpleNamespace = pipe_heat_loss
+        setup.nw.units.set_defaults(speed=speed_unit)
+        Q_ = setup.nw.units.ureg.Quantity
+        setup.instance.set_attr(
+            pipe_thickness=0.003, insulation_thickness=0.05,
+            insulation_tc=0.035, environment_media="air",
+            wind_velocity=Q_(1e-6, "m/s")
+        )
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+        Q_min_wind = setup.instance.Q.val_SI
+
+        setup.instance.set_attr(wind_velocity=wind_velocity)
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.wind_velocity.val_SI == approx(1e-6)
+        assert setup.instance.wind_velocity.val == approx(expected_val)
+        assert setup.instance.wind_velocity.unit == expected_unit
+        assert setup.instance.Q.val_SI == approx(Q_min_wind)
+
+    def test_pipe_surface_wind_velocity_quantity_clamped(self, pipe_heat_loss):
+        setup: SimpleNamespace = pipe_heat_loss
+        Q_ = setup.nw.units.ureg.Quantity
+        setup.instance.set_attr(
+            pipe_thickness=0.003, insulation_thickness=0.05,
+            insulation_tc=0.035, environment_media="air",
+            wind_velocity=Q_(0, "km/h")
+        )
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.wind_velocity.val_SI == approx(1e-6)
+        assert setup.instance.wind_velocity.val == approx(3.6e-6)
+        assert setup.instance.wind_velocity.unit == "kilometer / hour"
+        assert setup.instance.wind_velocity._unit_pinned is True

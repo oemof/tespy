@@ -1418,9 +1418,26 @@ class Connection(ConnectionBase):
         return None
 
     def _move_starting_temperature(self, T, movable):
-        """Move the starting enthalpy to the given temperature if it is one
-        of the movable reference containers. Returns whether it moved."""
-        if not self.h.is_var or self.h._reference_container not in movable:
+        """Move the starting value that determines the temperature if it is
+        one of the movable reference containers: the pressure of a two phase
+        or saturated start, the enthalpy otherwise. Returns whether it
+        moved."""
+        h_movable = (
+            self.h.is_var and self.h._reference_container in movable
+        )
+        if self.p.is_var and self.p._reference_container in movable:
+            try:
+                Q = self._starting_quality()
+                if Q is not None:
+                    p = p_sat_TQ(T, Q, self.fluid_data, self.mixing_rule)
+                    h = h_mix_pQ(p, Q, self.fluid_data, self.mixing_rule)
+                    self.p.set_reference_val_SI(p)
+                    if self.x.is_set and h_movable:
+                        self.h.set_reference_val_SI(h)
+                    return True
+            except (ValueError, KeyError, IndexError, NotImplementedError):
+                pass
+        if not h_movable:
             return False
         self.h.set_reference_val_SI(
             fp.h_mix_pT(self.p.val_SI, T, self.fluid_data, self.mixing_rule)
@@ -1437,6 +1454,16 @@ class Connection(ConnectionBase):
             return False
         self.p.set_reference_val_SI(p)
         return True
+
+    def _starting_quality(self):
+        """Vapor quality of a start with the temperature determined by the
+        pressure, None for a single phase start."""
+        if self.x.is_set:
+            return self.x.val_SI
+        args = self.p.val_SI, self.h.val_SI, self.fluid_data, self.mixing_rule
+        if phase_mix_ph(*args) == "tp":
+            return Q_mix_ph(*args)
+        return None
 
     def _p_sat_for_T(self, T):
         """Saturation pressure at the given temperature, or None."""

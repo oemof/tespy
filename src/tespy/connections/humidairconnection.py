@@ -253,6 +253,9 @@ class HAConnection(Connection):
             return self.T.val_SI
         return None
 
+    def _starting_quality(self):
+        return None
+
     def _apply_temperature_field(self, field, covered, seeded):
         h_sources = []
         if self not in field or not self.h.is_var:

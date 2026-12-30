@@ -48,7 +48,7 @@ Bug Fixes
 - Starting values of a previous solution or an init file that cross the
   temperatures of a heat exchanger are repaired by the pressure, if the state
   is two-phase or has a vapor quality specification
-  (`13dcf421 <https://github.com/oemof/tespy/commit/13dcf421>`__).
+  (`3872591 <https://github.com/oemof/tespy/commit/3872591>`__).
 
 Deprecations
 ############

@@ -40,7 +40,10 @@ from tespy.components import Splitter
 from tespy.components import Turbine
 from tespy.components import Valve
 from tespy.connections import Connection
+from tespy.connections import HAConnection
 from tespy.connections import PowerConnection
+from tespy.connections import Ref
+from tespy.connections import SolutionConnection
 from tespy.networks import Network
 
 
@@ -268,9 +271,76 @@ def _parallel_water_heater() -> SimpleNamespace:
     return SimpleNamespace(nw=nw, **c)
 
 
+def _air_evaporator() -> SimpleNamespace:
+    """Air evaporating a stream of fixed enthalpy and mass flow, the
+    evaporation pressure follows from the heat transfer."""
+    nw = _network()
+    ev = HeatExchanger("evaporator")
+    c = {
+        "h1": Connection(Source("air"), "out1", ev, "in1", label="h1"),
+        "h2": Connection(ev, "out1", Sink("air out"), "in1", label="h2"),
+        "c1": Connection(Source("cold"), "out1", ev, "in2", label="c1"),
+        "c2": Connection(ev, "out2", Sink("cold out"), "in1", label="c2"),
+    }
+    nw.add_conns(*c.values())
+    c["h1"].set_attr(p=1, T=7, fluid={"air": 1})
+    c["h2"].set_attr(T=Ref(c["h1"], 1, -2))
+    c["c1"].set_attr(h=3e5, m=0.03, fluid={"R290": 1})
+    c["c2"].set_attr(x=1)
+    ev.set_attr(pr1=1, pr2=1, ttd_u=5, design=["ttd_u"], offdesign=["UA_char"])
+    return SimpleNamespace(nw=nw, **c)
+
+
+def _desorber() -> SimpleNamespace:
+    """Lithium bromide solution boiling against hot water, the pressure of
+    the solution follows from the heat transfer in offdesign."""
+    nw = _network()
+    hx = HeatExchanger("desorber")
+    c = {
+        "h1": Connection(Source("hot"), "out1", hx, "in1", label="h1"),
+        "h2": Connection(hx, "out1", Sink("hot out"), "in1", label="h2"),
+        "c1": SolutionConnection(
+            Source("solution"), "out1", hx, "in2", label="c1"
+        ),
+        "c2": SolutionConnection(
+            hx, "out2", Sink("solution out"), "in1", label="c2"
+        ),
+    }
+    nw.add_conns(*c.values())
+    c["h1"].set_attr(p=5, T=110, m=1, fluid={"water": 1})
+    c["c1"].set_attr(
+        p=0.1, x=0, fluid={"LiBr": 0.5, "H2O": 0.5},
+        design=["p"], offdesign=["m"]
+    )
+    c["c2"].set_attr(x=0.1)
+    hx.set_attr(pr1=1, pr2=1, ttd_l=10, design=["ttd_l"], offdesign=["UA_char"])
+    return SimpleNamespace(nw=nw, **c)
+
+
+def _air_cooler() -> SimpleNamespace:
+    """Humid air cooled by water with free mass flow."""
+    nw = _network()
+    hx = HeatExchanger("air cooler")
+    c = {
+        "h1": HAConnection(Source("air"), "out1", hx, "in1", label="h1"),
+        "h2": HAConnection(hx, "out1", Sink("air out"), "in1", label="h2"),
+        "c1": Connection(Source("water"), "out1", hx, "in2", label="c1"),
+        "c2": Connection(hx, "out2", Sink("water out"), "in1", label="c2"),
+    }
+    nw.add_conns(*c.values())
+    c["h1"].set_attr(p=1, T=60, w=0.005, m=1)
+    c["c1"].set_attr(p=2, T=20, fluid={"water": 1})
+    c["c2"].set_attr(T=30)
+    hx.set_attr(pr1=1, pr2=1, ttd_l=10, design=["ttd_l"], offdesign=["UA_char"])
+    return SimpleNamespace(nw=nw, **c)
+
+
 MODELS = {
     "water_heater": _water_heater,
     "parallel_water_heater": _parallel_water_heater,
+    "air_evaporator": _air_evaporator,
+    "desorber": _desorber,
+    "air_cooler": _air_cooler,
     "motor": _motor,
     "condenser": _condenser,
     "superheated_condenser": _superheated_condenser,
@@ -289,6 +359,12 @@ SEEDED_CASES = [
     ("condenser", {"steam": {"p": 1.0}}),
     ("evaporator", {"c1": {"p": 1.5}}),
     ("evaporator", {"c1": {"p": 2}}),
+    # the evaporation pressure is free, the air is colder than the
+    # evaporation temperature of the design
+    ("air_evaporator", {"h1": {"T": 0}}),
+    ("air_evaporator", {"h1": {"T": -10}}),
+    # the humid air outlet of the design is colder than the water inlet
+    ("air_cooler", {"c1": {"T": 45}, "c2": {"T": 50}}),
     # the released water temperature between the stages is the cold inlet
     # of the second stage
     ("two_stage_heating", {"s1": {"p": 0.7}}),
@@ -453,6 +529,30 @@ class TestInfeasibleSeeds:
             "offdesign", design_path=setup.design_state, init_only=True
         )
         assert setup.w2.calc_T() <= setup.steam.calc_T_dew()
+
+    def test_two_phase_start_moves_pressure(self, build_design):
+        setup: SimpleNamespace = build_design("air_evaporator")
+        setup.h1.set_attr(T=0)
+        setup.nw.solve(
+            "offdesign", design_path=setup.design_state, init_only=True
+        )
+        assert setup.c2.calc_T() <= setup.h1.calc_T()
+        assert setup.c2.calc_x() == approx(1)
+        assert 0 < setup.c1.calc_x() < 1
+
+    @mark.filterwarnings("ignore:The absorption cycle modeling")
+    def test_boiling_solution_start_moves_pressure(self, build_design):
+        # without starting values this case does not converge
+        setup: SimpleNamespace = build_design("desorber")
+        setup.h1.set_attr(T=70)
+        setup.nw.solve(
+            "offdesign", design_path=setup.design_state,
+            init_path=setup.design_state
+        )
+        setup.nw.assert_convergence()
+        assert setup.c2.calc_T() < setup.h1.calc_T()
+        assert setup.c1.calc_T() < setup.h2.calc_T()
+        assert setup.c2.calc_x() == approx(0.1)
 
     def test_mass_flow_of_previous_solution_is_kept(self, condenser_design):
         setup: SimpleNamespace = condenser_design

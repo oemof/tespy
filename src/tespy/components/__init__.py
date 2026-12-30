@@ -22,6 +22,7 @@ from .heat_exchangers.parallel import ParallelFlowHeatExchanger  # noqa: F401
 from .heat_exchangers.sectioned import SectionedHeatExchanger  # noqa: F401
 from .heat_exchangers.simple import SimpleHeatExchanger  # noqa: F401
 from .heat_exchangers.solar_collector import SolarCollector  # noqa: F401
+from .heat_exchangers.wet_cooling_tower import WetCoolingTower  # noqa: F401
 from .nodes.droplet_separator import DropletSeparator  # noqa: F401
 from .nodes.drum import Drum  # noqa: F401
 from .nodes.equilibrium_separator import EquilibriumSeparator  # noqa: F401

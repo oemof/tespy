@@ -1,6 +1,14 @@
 v0.12.5 - Under development
 +++++++++++++++++++++++++++
 
+New Features
+############
+- New :py:class:`~tespy.components.heat_exchangers.wet_cooling_tower.WetCoolingTower`
+  component for modeling direct-contact evaporative cooling towers coupling a
+  cooling water :py:class:`~tespy.connections.connection.Connection` stream
+  with a humid air :py:class:`~tespy.connections.humidairconnection.HAConnection`
+  stream (`#1184 <https://github.com/oemof/tespy/issues/1184>`__).
+
 Bug Fixes
 #########
 - :code:`CharLine` and :code:`CharMap` raise a :code:`ValueError` if their
@@ -94,3 +102,4 @@ Contributors
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
 - grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)
 - Jan Rusak (`@JRusak <https://github.com/JRusak>`__)
+- Junhao Chen (`@yisuanwang <https://github.com/yisuanwang>`__)

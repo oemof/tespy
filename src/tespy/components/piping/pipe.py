@@ -308,14 +308,13 @@ class Pipe(SimpleHeatExchanger):
     def _preprocess(self, row_idx):
         self.air = CoolPropWrapper("air")
         if self.wind_velocity.is_set:
-            if self.wind_velocity.val < self.wind_velocity.min_val:
-                msg = (
-                    f"Minimum wind velocity is {self.wind_velocity.min_val} "
-                    "for numerical reasons. The value is changed to the "
-                    "specified minimum."
+            if self.wind_velocity.val_SI < self.wind_velocity.min_val:
+                self.wind_velocity.val_SI = self.wind_velocity.min_val
+                self.wind_velocity.set_val_from_SI(self.wind_velocity._units)
+                logger.debug(
+                    "The wind velocity is set to its minimum value of "
+                    f"{self.wind_velocity.min_val} m/s."
                 )
-                logger.debug(msg)
-                self.wind_velocity.val = self.wind_velocity.min_val
 
         super()._preprocess(row_idx)
 

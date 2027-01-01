@@ -45,6 +45,10 @@ Bug Fixes
   lowest temperature of the data. Before, it was :code:`T_ref`, so a reference
   temperature inside the range of the data excluded all temperatures below it
   (`PR #1185 <https://github.com/oemof/tespy/pull/1185>`__).
+- Starting values of a previous solution or an init file that cross the
+  temperatures of a heat exchanger are repaired by the pressure, if the state
+  is two-phase or has a vapor quality specification
+  (`3872591 <https://github.com/oemof/tespy/commit/3872591>`__).
 - A :code:`wind_velocity` of the
   :py:class:`~tespy.components.piping.pipe.Pipe` below the minimum of
   1e-6 m/s is raised to the minimum in every unit. Before, a value of 0
@@ -95,3 +99,4 @@ Contributors
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
 - grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)
 - Jan Rusak (`@JRusak <https://github.com/JRusak>`__)
+- Thando Frans (`@thandofrans28-ship-it <https://github.com/thandofrans28-ship-it>`__)

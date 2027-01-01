@@ -459,13 +459,12 @@ def test_h_mix_pQ_on_mixtures():
         h_mix_pQ(1e5, 0.5, c.fluid_data, c.mixing_rule)
 
 
-def test_warning_logged_with_correct_category(caplog):
+def test_warning_logged_with_correct_category(caplog, monkeypatch):
     logger_name = "TESPyLogger"
     logger = logging.getLogger(logger_name)
-    logger.setLevel(logging.WARNING)
+    monkeypatch.setattr(warnings, "showwarning", FutureWarningHandler(logger))
 
     with caplog.at_level(logging.WARNING, logger=logger_name):
-        warnings.showwarning = FutureWarningHandler(logger)
         warnings.warn("Custom test message", category=UserWarning)
 
         assert any([

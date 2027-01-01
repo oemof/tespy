@@ -13,6 +13,9 @@ from time import time
 
 import numpy as np
 from numpy.linalg import norm
+from scipy.linalg.lapack import dgecon
+from scipy.linalg.lapack import dgetrf
+from scipy.linalg.lapack import dgetrs
 from scipy.optimize import lsq_linear
 
 from tespy.connections.connection import ConnectionBase
@@ -39,9 +42,21 @@ from tespy.tools.global_vars import SCALED_RESIDUAL_TOLERANCE
 # squares: low enough that any information transported by the guess edges
 # dominates, only holding the absolute level where nothing else reaches
 PRIOR_WEIGHT = 0.1
+# numerical noise of a converged solution with coinciding temperatures, in K
+TEMPERATURE_CONDITION_TOLERANCE = 1e-3
+# distance of a repaired starting temperature to its counterpart, in K
+TEMPERATURE_CONDITION_MARGIN = 1.0
+_PROPERTY_ERRORS = (ValueError, KeyError, IndexError, NotImplementedError)
 # rescue measures of the simultaneous solve on a singular jacobian
 SINGULAR_RESCUE_ITERATIONS = 20
 SINGULAR_RESCUE_DAMPING = 1e-3
+# a jacobian is singular, if the reciprocal condition number of the scaled
+# system is below the machine epsilon: no digit of the solution is reliable
+SINGULAR_RCOND = np.finfo(float).eps
+
+# deviation of the slope at the solution from the slope of the jacobian that is
+# attributed to a jump of the residual
+SLOPE_CHECK_FACTOR = 10
 
 # Only require cupy if Cuda shall be used
 try:
@@ -84,6 +99,7 @@ class Problem:
         self._incidence_matrix_dense = None
         self._composition_derivatives = False
         self._frozen_columns = set()
+        self._seeded_starting_values = []
 
         self.status = 99
         self.iter = 0
@@ -91,6 +107,7 @@ class Problem:
         self._line_search_active = False
         self._best_residual = np.inf
         self._best_state = None
+        self._jumping_equations = []
         self.residual = None
         self.jacobian = None
         self.increment = None
@@ -104,6 +121,7 @@ class Problem:
         self.structure_graph = None
         self._decomposition = None
         self._paused_driver = None
+        self.fallback_used = False
 
         self.num_original_variables = 0
         self.num_original_equations = 0
@@ -1149,6 +1167,175 @@ class Problem:
                 variable = variable_dict["object"].get_attr(variable_dict["property"])
                 variable.detach()
 
+    def repair_infeasible_seeds(self, seeded):
+        """Repair seeded starting values that contradict the specifications.
+
+        The values of a previous solution or an init file can violate the
+        temperature conditions of a component after a specification has
+        changed. At a violated condition the seeded value that determines
+        the temperature of the colder or of the hotter connection moves next
+        to the temperature of its counterpart, all other seeds are kept.
+        User provided starting values do not move. A violated condition
+        without a value to move is logged on debug level.
+
+        Parameters
+        ----------
+        seeded : list
+            Reference containers of the seeded variables.
+
+        Returns
+        -------
+        int
+            Number of repaired conditions.
+        """
+        seeded = set(seeded)
+        user = set()
+        for c in self.network.conns["object"]:
+            for variable in c.get_variables().values():
+                if variable.is_var and variable._val0_user:
+                    user.add(variable._reference_container)
+        movable = seeded - user
+
+        conditions = [
+            (cp, condition)
+            for cp in self.network.comps["object"]
+            for condition in cp._temperature_conditions()
+        ]
+        num_repaired = 0
+        unresolved = {}
+        # a repaired value can be part of the condition of a neighbor
+        for _ in conditions:
+            unresolved = {}
+            moved = False
+            for cp, condition in conditions:
+                cold_side, hot_side = condition
+                colder, T_colder, move_colder, name_colder = cold_side
+                hotter, T_hotter, move_hotter, name_hotter = hot_side
+                references = {
+                    variable._reference_container
+                    for variable in (colder.p, colder.h, hotter.p, hotter.h)
+                    if variable.is_var
+                }
+                # an open value is still to be generated: nothing to check
+                if not references <= seeded:
+                    continue
+                try:
+                    T_cold = T_colder()
+                    T_hot = T_hotter()
+                except _PROPERTY_ERRORS:
+                    continue
+                if not T_hot - T_cold < -TEMPERATURE_CONDITION_TOLERANCE:
+                    continue
+
+                repaired = False
+                for move, T in (
+                        (move_colder, T_hot - TEMPERATURE_CONDITION_MARGIN),
+                        (move_hotter, T_cold + TEMPERATURE_CONDITION_MARGIN)
+                    ):
+                    try:
+                        repaired = move(T, movable)
+                    except _PROPERTY_ERRORS:
+                        continue
+                    if repaired:
+                        break
+                if repaired:
+                    moved = True
+                    num_repaired += 1
+                else:
+                    unresolved[(name_colder, name_hotter)] = (cp, T_cold, T_hot)
+            if not moved:
+                break
+
+        units = self.network.units
+        unit = units.default["temperature"]
+        for (name_colder, name_hotter), (cp, T_cold, T_hot) in unresolved.items():
+            T_cold = units.value_from_SI(T_cold, "K", unit)
+            T_hot = units.value_from_SI(T_hot, "K", unit)
+            msg = (
+                f"{cp.__class__.__name__} {cp.label}: the {name_hotter} "
+                f"({T_hot:.1f} {unit}) is below the {name_colder} "
+                f"({T_cold:.1f} {unit}) and no starting value of a previous "
+                "solution can be moved."
+            )
+            logger.debug(msg)
+        return num_repaired
+
+    def starting_values_inconsistent(self, block, solved):
+        """Check the starting values of a block against the previous blocks.
+
+        The starting values are generated once for the complete network. The
+        blocks solved first move their variables to the solution, the
+        starting values of the following blocks stay. A component of the
+        block that declares temperature conditions, i.e. a heat exchanger,
+        can then find one of them violated or its heat transfer reversed.
+        A contradiction only counts if a value solved by a previous block is
+        involved.
+
+        Parameters
+        ----------
+        block : tespy.solver.decomposition.Block
+            Block to check before its solution starts.
+
+        solved : set
+            Variable containers solved by the previous blocks.
+
+        Returns
+        -------
+        bool
+            Whether a component of the block contradicts the current values.
+        """
+        owners = self._block_owners(block)
+        for cp in self.network.comps["object"]:
+            if cp not in owners:
+                continue
+            conditions = cp._temperature_conditions()
+            if not conditions:
+                continue
+            is_solved = {
+                c: (
+                    c.p._reference_container in solved
+                    or c.h._reference_container in solved
+                )
+                for c in cp.inl + cp.outl
+            }
+            if any(is_solved.values()) and cp._heat_transfer_reversed():
+                return True
+            for cold_side, hot_side in conditions:
+                if not (is_solved[cold_side[0]] or is_solved[hot_side[0]]):
+                    continue
+                try:
+                    difference = hot_side[1]() - cold_side[1]()
+                except _PROPERTY_ERRORS:
+                    continue
+                if difference < -TEMPERATURE_CONDITION_TOLERANCE:
+                    return True
+        return False
+
+    def regenerate_starting_values(self):
+        """Generate the starting values of the unsolved variables again.
+
+        The variables solved by the previous blocks of the block-wise
+        solution have no variable status, the starting value generation
+        treats them as known values like specifications. Starting values of
+        the user, of an init file or of a previous solution stay as well.
+        """
+        # the flow presolve evaluates the equations on arrays of its own
+        names = (
+            "residual", "jacobian", "increment", "residual_scales",
+            "variable_weights", "increment_filter"
+        )
+        state = {name: getattr(self, name, None) for name in names}
+        # the mass fractions of solved blocks keep their variable status
+        solved_fractions = {
+            col: hlp.get_variable_value(self.variables_dict[col])
+            for col in self._frozen_columns
+        }
+        self.network._generate_starting_values(self._seeded_starting_values)
+        for col, value in solved_fractions.items():
+            hlp.set_variable_value(self.variables_dict[col], value)
+        for name, value in state.items():
+            setattr(self, name, value)
+
     def starting_temperature_field(self):
         """Reconcile a temperature per connection for the starting values.
 
@@ -1428,9 +1615,12 @@ class Problem:
 
         Returns the number of updated variables.
         """
+        # a flow without variable status is solved already by a previous
+        # block of the block-wise solution
         columns = [
             key for key, data in self.variables_dict.items()
             if data["variable"] in ("m", "E") and data["obj"] not in seeded
+            and data["obj"].is_var
         ]
         if not any(
                 self.variables_dict[col]["variable"] == "m"
@@ -1740,6 +1930,9 @@ class Problem:
             raise hlp.TESPyNetworkError(msg)
 
     def no_progress_message(self):
+        jump_hint = self._jump_hint()
+        if jump_hint:
+            return f"The calculation did not converge. {jump_hint}"
         return (
             "The calculation did not converge, the last scaled residual is "
             "{:.2e}{}.".format(
@@ -1793,6 +1986,7 @@ class Problem:
         self.robust_relax = robust_relax
         self.oscillation_damping = oscillation_damping
         self._auto_damping = False
+        self.fallback_used = False
 
         if self._paused_driver is not None:
             driver = self._paused_driver
@@ -1918,6 +2112,7 @@ class Problem:
         self.increment = np.full(self.variable_counter, np.inf)
         self._prev_residual = None
         self._auto_damping = False
+        self._jumping_equations = []
         self._line_search_active = self.line_search == "always"
         self._rescue_iterations = 0
         self._reset_best_state()
@@ -1952,6 +2147,101 @@ class Problem:
             weights = weights[variables]
         return bool(
             (np.abs(increment) / weights < SCALED_INCREMENT_TOLERANCE).all()
+        )
+
+    def _slopes_confirmed(self, equations=None):
+        """Whether the variables can close the equations as the scaled
+        residuals claim.
+
+        A scaled residual below the tolerance states that a relative change
+        of the variables by the tolerance closes the equation. A derivative
+        reaching across a jump of the residual inflates the scale and makes
+        any residual look small. The change is therefore applied to the
+        variables: next to a jump the residual does not respond, or by far
+        more than expected. The side with the larger response counts, at a
+        kink the residual can be constant on the other one. The variables
+        are changed in the order of their influence until the response closes
+        the equation. Residuals below the tolerance on the smallest possible
+        scale are not checked.
+        """
+        self._jumping_equations = []
+        rows = (
+            np.arange(self.variable_counter) if equations is None
+            else np.asarray(equations)
+        )
+        rows = rows[np.abs(self.residual[rows]) > SCALED_RESIDUAL_TOLERANCE]
+        if len(rows) == 0:
+            return True
+
+        residual = self.residual.copy()
+        required = np.abs(residual) / SLOPE_CHECK_FACTOR
+        allowed = (
+            self.residual_scales * SCALED_RESIDUAL_TOLERANCE
+            * SLOPE_CHECK_FACTOR
+        )
+        for row in rows:
+            objects = [self._equation_obj_lookup[row]]
+            influence = np.abs(self.jacobian[row]) * self.variable_weights
+            columns = np.argsort(-influence, kind="stable")
+            response = 0.0
+            try:
+                self._solve_equations(objects, residual_only=True)
+                current = self.residual[row]
+                for col in columns[:np.count_nonzero(influence)]:
+                    response += self._residual_response(
+                        objects, row, col, current, required[row] - response
+                    )
+                    if response >= required[row]:
+                        break
+            except hlp.TESPyNetworkError:
+                raise
+            except Exception:
+                # the last increment left the range of the fluid properties
+                response = np.inf
+            if not required[row] <= response <= allowed[row]:
+                self._jumping_equations.append(int(row))
+
+        self.residual = residual
+        return not self._jumping_equations
+
+    def _residual_response(self, objects, row, col, current, required):
+        """Largest change of a residual, when the variable changes by the
+        relative acceptance tolerance in either direction."""
+        data = self.variables_dict[col]
+        value = hlp.get_variable_value(data)
+        step = SCALED_RESIDUAL_TOLERANCE * self.variable_weights[col]
+        response = 0.0
+        for trial in (value + step, value - step):
+            try:
+                hlp.set_variable_value(data, trial)
+                self._solve_equations(objects, residual_only=True)
+                response = max(response, abs(self.residual[row] - current))
+            except hlp.TESPyNetworkError:
+                raise
+            except Exception:
+                # one side is sufficient at the edge of the property range
+                continue
+            finally:
+                hlp.set_variable_value(data, value)
+            if response >= required:
+                break
+        return response
+
+    def _jump_hint(self):
+        """Name the equations whose residual jumps at the current state."""
+        if not self._jumping_equations:
+            return ""
+        labels = ", ".join(
+            f"{obj.label if hasattr(obj, 'label') else obj}: "
+            f"{self.format_eq_name(name)}"
+            for obj, name in self._get_equations_by_number(
+                self._jumping_equations
+            ).values()
+        )
+        return (
+            f"The residual of the following equation(s) jumps close to the "
+            f"current state: {labels}. The specified value may lie inside of "
+            "the gap, change the specification or the starting values."
         )
 
     def _stagnating(self, history):
@@ -2182,6 +2472,24 @@ class Problem:
             self.increment[variables] = increment
         return True
 
+    @staticmethod
+    def _solve_linear_system(matrix, rhs):
+        """Solve the scaled linear system, raise if it is singular.
+
+        An exact zero pivot depends on the order of rows and columns and is
+        not reported on every platform (e.g. WebAssembly). The matrix is
+        therefore also singular, if its condition number reaches the
+        round-off level or the solution is not finite.
+        """
+        lu, pivots, info = dgetrf(matrix)
+        if info == 0:
+            rcond, _ = dgecon(lu, np.abs(matrix).sum(axis=0).max())
+            if rcond > SINGULAR_RCOND:
+                solution, info = dgetrs(lu, pivots, rhs)
+                if info == 0 and np.isfinite(solution).all():
+                    return solution
+        raise np.linalg.LinAlgError("Singular matrix")
+
     def _invert_jacobian(self, equations=None, variables=None):
         """Compute Newton step and store result in self.increment."""
         self.lin_dep = False
@@ -2203,7 +2511,7 @@ class Problem:
                 J_sc, r_eq, col_scales = self._scaled_system(
                     equations, variables
                 )
-                increment = np.linalg.solve(J_sc, r_eq) / col_scales
+                increment = self._solve_linear_system(J_sc, r_eq) / col_scales
                 if equations is None:
                     self.increment = increment
                 else:

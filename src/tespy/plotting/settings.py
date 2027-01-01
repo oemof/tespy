@@ -13,7 +13,7 @@ SPDX-License-Identifier: MIT
 CORNERS = ("upper left", "upper right", "lower left", "lower right")
 #: Locations for the logo and the information block: a corner inside the
 #: plot, :code:`"right"` next to the plot or :code:`"auto"` for the corner
-#: with the least data (next to the plot for matrices and in Plotly).
+#: with the least data (next to the plot for matrices).
 LOGO_LOCATIONS = CORNERS + ("right", "auto")
 
 _FACTORY_DEFAULTS = {

@@ -318,6 +318,79 @@ class TestSensitivityAnalysis:
         )
         assert result["result"].iloc[0] is None
 
+    def test_postproc_dict_is_merged_into_the_rows(self):
+        """The values must stay with their row after sorting the results."""
+        model = self._make_model({"pressure": 15.0})
+        result = model.sensitivity_analysis(
+            param_dict={"pressure": [5.0, 10.0, 15.0]},
+            result_param_list=["result"],
+            postproc_func=lambda m: {
+                "kpi": m.solve_model_design.call_args.kwargs["pressure"] * 2
+            },
+        )
+        assert list(result.columns) == ["pressure", "result", "kpi"]
+        assert list(result["kpi"]) == pytest.approx([10.0, 20.0, 30.0])
+
+    def test_postproc_without_return_value_adds_no_columns(self):
+        model = self._make_model({"pressure": 5.0})
+        result = model.sensitivity_analysis(
+            param_dict={"pressure": [5.0, 10.0]},
+            result_param_list=["result"],
+            postproc_func=lambda _: None,
+        )
+        assert list(result.columns) == ["pressure", "result"]
+
+    @pytest.mark.parametrize(
+        "returned", ["analysis object", pd.Series({"kpi": 1.0})],
+        ids=["object", "series"]
+    )
+    def test_postproc_warns_on_unsupported_return_type(self, returned):
+        model = self._make_model({"pressure": 5.0})
+        with pytest.warns(FutureWarning, match="version 0.13"):
+            result = model.sensitivity_analysis(
+                param_dict={"pressure": [5.0, 10.0]},
+                result_param_list=["result"],
+                postproc_func=lambda _: returned,
+            )
+        assert list(result.columns) == ["pressure", "result"]
+
+    @pytest.mark.parametrize("column", ["pressure", "result"])
+    def test_postproc_raises_on_existing_column(self, column):
+        model = self._make_model({"pressure": 5.0})
+        with pytest.raises(ValueError, match=column):
+            model.sensitivity_analysis(
+                param_dict={"pressure": [5.0, 10.0]},
+                result_param_list=["result"],
+                postproc_func=lambda _: {column: 1.0, "kpi": 2.0},
+            )
+
+    def test_write_only_parameter(self):
+        model = SimpleModel()
+        model.nw.status = 0
+        solved = []
+        model.solve_model_design = lambda **kwargs: solved.append(kwargs)
+        result = model.sensitivity_analysis(
+            param_dict={"ude_target": [3.0, 1.0, 2.0]},
+            result_param_list=["cop"],
+        )
+        # there is no current value to start from, the first point is used
+        assert solved[0] == {"ude_target": 3.0}
+        assert list(result["ude_target"]) == pytest.approx([3.0, 1.0, 2.0])
+        assert list(result["cop"]) == pytest.approx([3.5, 3.5, 3.5])
+
+    def test_write_only_parameter_does_not_affect_the_start(self):
+        model = SimpleModel()
+        model.nw.status = 0
+        model._custom_value = 9.0
+        solved = []
+        model.solve_model_design = lambda **kwargs: solved.append(kwargs)
+        model.sensitivity_analysis(
+            param_dict={
+                "ude_target": [1.0, 2.0, 3.0], "custom": [0.0, 10.0, 20.0]
+            },
+        )
+        assert solved[0] == {"ude_target": 2.0, "custom": 10.0}
+
 
 # ---------------------------------------------------------------------------
 # diagram cache isolation

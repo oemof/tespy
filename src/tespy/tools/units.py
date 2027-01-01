@@ -115,13 +115,11 @@ def is_compatible(quantity, unit):
 
 
 def _is_compatible(ureg, quantity, unit):
-    if quantity == "temperature_difference" and not unit.startswith("delta_"):
-        _units = ureg._units
-        kelvin = list(_units["K"].aliases) + [_units["K"].name]
-        rankine = list(_units["rankine"].aliases) + [_units["rankine"].name]
-        return unit in kelvin or unit in rankine
+    parsed = ureg.Quantity(1, unit)
+    if quantity == "temperature_difference":
+        return parsed.check("[temperature]") and parsed._is_multiplicative
     return (
-        ureg.Quantity(1, unit).dimensionality
+        parsed.dimensionality
         == ureg.Quantity(1, SI_UNITS[quantity]).dimensionality
     )
 
@@ -252,9 +250,8 @@ class Units:
         entropy : str
             Default unit: "J/kg/K"
         pressure : str
-            Default unit: "Pa". For backwards compatibility, setting this also
-            sets :code:`pressure_difference` to the same unit unless
-            :code:`pressure_difference` is explicitly provided as well.
+            Default unit: "Pa". This does not change the unit of
+            :code:`pressure_difference`, set it separately.
         pressure_difference : str
             Default unit: "Pa"
         mass_flow : str

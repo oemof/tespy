@@ -20,6 +20,7 @@ from tespy.plotting.analyses import plot_sweep  # noqa: F401
 from tespy.plotting.analyses import plot_sweep_plotly  # noqa: F401
 from tespy.plotting.analyses import sweep_data  # noqa: F401
 from tespy.plotting.branding import add_logo  # noqa: F401
+from tespy.plotting.branding import plot_tespy_logo  # noqa: F401
 from tespy.plotting.characteristics import characteristic_data  # noqa: F401
 from tespy.plotting.characteristics import plot_characteristic  # noqa: F401
 from tespy.plotting.characteristics import plot_characteristic_plotly  # noqa: F401

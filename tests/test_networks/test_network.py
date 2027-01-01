@@ -15,6 +15,7 @@ import warnings
 from copy import deepcopy
 
 import numpy as np
+import pytest
 from pytest import approx
 from pytest import mark
 from pytest import raises
@@ -87,6 +88,68 @@ class TestNetworks:
         self.nw.solve("design")
         assert self.nw.status == 3
 
+    def test_Network_linear_dependency_without_linalg_error(self, monkeypatch):
+        # some platforms (e.g. WebAssembly) return a non-finite solution
+        # for a singular matrix instead of raising a LinAlgError
+        linalg_solve = np.linalg.solve
+
+        def solve_without_error(a, b):
+            try:
+                return linalg_solve(a, b)
+            except np.linalg.LinAlgError:
+                return np.full(np.shape(b), np.nan)
+
+        monkeypatch.setattr(np.linalg, "solve", solve_without_error)
+
+        pump = Pump("pump")
+        a = Connection(self.source, "out1", pump, "in1")
+        b = Connection(pump, "out1", self.sink, "in1")
+        self.nw.add_conns(a, b)
+        a.set_attr(fluid={"water": 1}, p=1, T=25)
+        b.set_attr(p=2, T=27)
+        pump.set_attr(eta_s=0.9)
+
+        # the block-wise solution reports the structural defect before any
+        # matrix is inverted
+        self.nw.solve("design", block_solve=False)
+        assert self.nw.status == 3
+
+    def test_Network_numerically_singular_jacobian(self):
+        # a jacobian that is singular up to round-off does not necessarily
+        # produce an exact zero pivot, the solution is then meaningless
+        splitter = Splitter("splitter")
+        heater1 = SimpleHeatExchanger("heater 1")
+        heater2 = SimpleHeatExchanger("heater 2")
+        merge = Merge("merge")
+        c1 = Connection(self.source, "out1", splitter, "in1")
+        c2 = Connection(splitter, "out1", heater1, "in1")
+        c3 = Connection(heater1, "out1", merge, "in1")
+        c4 = Connection(splitter, "out2", heater2, "in1")
+        c5 = Connection(heater2, "out1", merge, "in2")
+        c6 = Connection(merge, "out1", self.sink, "in1")
+        self.nw.add_conns(c1, c2, c3, c4, c5, c6)
+        c1.set_attr(fluid={"air": 1}, m=1, p=1, T=20)
+        c2.set_attr(m=0.4)
+        heater1.set_attr(pr=0.98, Q=1e4)
+        heater2.set_attr(Q=2e4)
+        self.nw.solve("design", block_solve=False)
+        self.nw.assert_convergence()
+
+        problem = self.nw.problem
+        num_vars = problem.variable_counter
+        assert num_vars >= 3
+        jacobian = np.random.default_rng(0).uniform(1, 2, (num_vars, num_vars))
+        jacobian[-1] = 0.3 * jacobian[0] + 0.7 * jacobian[1]
+        problem.jacobian = jacobian
+        problem.residual = np.ones(num_vars)
+        problem._invert_jacobian()
+        assert problem.lin_dep
+
+        jacobian[-1, -1] += 1
+        problem._invert_jacobian()
+        assert not problem.lin_dep
+
+    @pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
     def test_Network_no_progress(self):
         """Test no convergence progress."""
         pi = Pipe('pipe', pr=1, Q=-100e3)
@@ -206,6 +269,26 @@ class TestNetworks:
             "have been successful, too, but it is not."
         )
         assert imported_nwk.checked, msg
+
+    def test_Network_from_dict_twice(self):
+        """Test if the same data can be loaded more than once."""
+        pump = Pump("pump")
+        c1 = Connection(self.source, 'out1', pump, 'in1', label="c1")
+        c2 = Connection(pump, 'out1', self.sink, 'in1', label="c2")
+        self.nw.add_conns(c1, c2)
+        c1.set_attr(fluid={"H2O": 1}, m=1, T=25, p=2)
+        c2.set_attr(p=3)
+        pump.set_attr(eta_s=0.7)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        serialization = self.nw.export()
+        original = deepcopy(serialization)
+        Network.from_dict(serialization)
+        assert serialization == original
+        imported_nwk = Network.from_dict(serialization)
+        imported_nwk.solve("design")
+        imported_nwk.assert_convergence()
+        assert approx(pump.P.val) == imported_nwk.get_comp("pump").P.val
 
     def test_Network_variable_port_count_modified_later(self):
         """Port counts must be correctly (de)serialization."""
@@ -876,6 +959,7 @@ def test_two_phase_in_supercritical_starting_pressure_convergence():
     assert approx(c2.p.val) == 160.67964
 
 
+@pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
 def test_two_phase_in_supercritical_pressure_non_convergence():
     nw = Network()
     nw.units.set_defaults(**{
@@ -1905,3 +1989,42 @@ def test_init_path_seeds_power_connection_starting_values():
     fresh.solve("design", init_path=state)
     fresh.assert_convergence()
     assert fresh.get_conn("e1").E.val_SI == approx(nw.get_conn("e1").E.val_SI)
+
+
+def test_results_composition_columns_match_connection_values():
+    nw = Network(iterinfo=False)
+    nw.units.set_defaults(pressure="bar", temperature="degC")
+
+    air = Source("air")
+    fuel = Source("fuel")
+    merge = Merge("merge")
+    sink = Sink("sink")
+
+    c1 = Connection(air, "out1", merge, "in1", label="1")
+    c2 = Connection(fuel, "out1", merge, "in2", label="2")
+    c3 = Connection(merge, "out1", sink, "in1", label="3")
+    nw.add_conns(c1, c2, c3)
+
+    # with 5 to 7 fluids a set and its copy iterate in different orders
+    c1.set_attr(
+        fluid={"N2": 0.7551, "O2": 0.2314, "Ar": 0.0129, "CO2": 0.0006},
+        m=10, T=25, p=1
+    )
+    c2.set_attr(fluid={"CH4": 0.95, "H2": 0.05}, m=1, T=25)
+    nw.solve("design")
+    nw.assert_convergence()
+
+    fluids = ["Ar", "CH4", "CO2", "H2", "N2", "O2"]
+    frame = nw.results["Connection"]
+    columns = list(frame.columns)
+    start = columns.index(fluids[0])
+    assert columns[start:start + len(fluids)] == fluids
+
+    for conn in [c1, c2, c3]:
+        for fluid in fluids:
+            value = frame.loc[conn.label, fluid]
+            msg = f"Column {fluid} of connection {conn.label} is wrong."
+            if fluid in conn.fluid.val:
+                assert value == approx(conn.fluid.val[fluid]), msg
+            else:
+                assert np.isnan(value), msg

@@ -42,8 +42,9 @@ DASHES = {
     "dot": ":",
 }
 
-#: Size of new Plotly figures in pixels.
-PLOTLY_SIZE = (760, 520)
+#: Size of new Plotly figures in pixels: the width of the text column of the
+#: documentation, where a figure is scaled as a whole like an image.
+PLOTLY_SIZE = (640, 440)
 PLOTLY_MARGIN = {"l": 70, "r": 30, "t": 50, "b": 60}
 PX_PER_PT = 4 / 3
 

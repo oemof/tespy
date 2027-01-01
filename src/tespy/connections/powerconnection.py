@@ -123,7 +123,7 @@ class PowerConnection(ConnectionBase):
 
     def _seed_starting_values(self, units):
         if self.E.is_var and (
-                self.good_starting_values or not np.isnan(self.E.val0)
+                self.good_starting_values or self.E._val0_user
         ):
             self.E.set_SI_from_val0(units)
             self.E.set_reference_val_SI(self.E._val_SI)

@@ -21,7 +21,6 @@ from tespy.tools.data_containers import ComponentParameter
 from tespy.tools.data_containers import ConfigParameter
 from tespy.tools.data_containers import MandatoryConstraint
 from tespy.tools.fluid_properties import s_mix_ph
-from tespy.tools.fluid_properties import s_mix_pT
 from tespy.tools.helpers import _get_dependents
 from tespy.tools.helpers import _numeric_deriv
 
@@ -190,6 +189,11 @@ class CombustionEngine(CombustionChamber):
 
             from tespy.tools.global_vars import COMBUSTION_FLUIDS
             COMBUSTION_FLUIDS.fluids.keys()
+
+        The formation enthalpy or the lower heating value of a fuel refers to
+        the pure fuel at 25 °C and 1 bar, i.e. to the liquid if the fuel is
+        liquid at this state. The actual state of the fuel at the inlet is
+        part of the energy balance.
 
     .. note::
 
@@ -539,19 +543,16 @@ class CombustionEngine(CombustionChamber):
                 & + LHV_{fuel} \cdot
                 \left(\sum_j \left(\dot{m}_{in,j} \cdot x_{fuel,j} \right)-
                 \dot{m}_{out,3} \cdot x_{fuel,3} \right)\\
-                & - \dot{Q}_1 - \dot{Q}_2 - P - \dot{Q}_{loss}\\
+                & - \dot{Q}_{NO} + \dot{Q}_1 + \dot{Q}_2 + P + \dot{Q}_{loss}\\
                 \end{split}\\
                 \forall i \in [1,2] j \in [3,4]
 
         Note
         ----
-        The temperature for the reference state is set to 25 °C, thus
-        the water may be liquid. In order to make sure, the state is
-        referring to the lower heating value, the necessary enthalpy
-        difference for evaporation is added.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        :math:`\dot{Q}_1`, :math:`\dot{Q}_2`, :math:`P` and
+        :math:`\dot{Q}_{loss}` are negative, as they leave the component. For
+        the reference state see :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`.
         """
         res = super().energy_balance_func()
 
@@ -998,14 +999,8 @@ class CombustionEngine(CombustionChamber):
         The methodology for entropy analysis of combustion processes is derived
         from :cite:`Tuschy2001`. Similar to the energy balance of a combustion
         reaction, we need to define the same reference state for the entropy
-        balance of the combustion. The temperature for the reference state is
-        set to 25 °C and reference pressure is 1 bar. As the water in the flue
-        gas may be liquid but the thermodynamic temperature of heat of
-        combustion refers to the lower heating value, the water is forced to
-        gas at the reference point by considering evaporation.
-
-        - Reference temperature: 298.15 K.
-        - Reference pressure: 1 bar.
+        balance of the combustion, see :py:meth:`_reference_property
+        <tespy.components.combustion.base.CombustionChamber._reference_property>`.
 
         .. math::
 
@@ -1032,22 +1027,20 @@ class CombustionEngine(CombustionChamber):
             \dot{S}_\text{irr} = &\sum \dot{S}_\text{irr}\\
             \end{split}\\
         """
-        T_ref = 298.15
-        p_ref = 1e5
-        o = self.outl[2]
-        self.S_Qcomb = o.m.val_SI * (
-            o.s.val_SI - s_mix_pT(p_ref, T_ref, o.fluid_data, "forced-gas")
-        )
+        inl, outl = self._get_combustion_connections()
+        o = outl[0]
+        self.S_Qcomb = o.m.val_SI * (o.s.val_SI - self._reference_entropy(o))
 
-        for i in self.inl[2:]:
+        for i in inl:
             self.S_Qcomb -= i.m.val_SI * (
-                i.s.val_SI - s_mix_pT(p_ref, T_ref, i.fluid_data, "forced-gas")
+                i.s.val_SI - self._reference_entropy(i)
             )
 
         # (virtual) thermodynamic temperature of combustion, use default value
         # if not specified
-        if not self.T_v_inner.is_set:
-            self.T_v_inner.val = o.T.val_SI
+        T_v_inner = o.T.val_SI
+        if self.T_v_inner.is_set:
+            T_v_inner = self.T_v_inner.val
 
         for i in range(2):
             inl = self.inl[i]
@@ -1078,13 +1071,13 @@ class CombustionEngine(CombustionChamber):
         )
 
         # internal irreversibilty
-        self.P_irr_i = (1 / self.eta_mech.val_SI - 1) * self.P.val_SI
+        self.P_irr_i = (1 / self.eta_mech.val - 1) * self.P.val_SI
 
         # internal entropy flow and production
-        self.S_Q11 = self.Q1.val_SI / self.T_v_inner.val_SI
-        self.S_Q21 = self.Q2.val_SI / self.T_v_inner.val_SI
-        self.S_Qloss = self.Qloss.val_SI / self.T_v_inner.val_SI
-        self.S_irr_i = self.P_irr_i / self.T_v_inner.val_SI
+        self.S_Q11 = self.Q1.val_SI / T_v_inner
+        self.S_Q21 = self.Q2.val_SI / T_v_inner
+        self.S_Qloss = self.Qloss.val_SI / T_v_inner
+        self.S_irr_i = self.P_irr_i / T_v_inner
 
         # entropy production of heaters due to heat transfer
         self.S_Q1irr = self.S_Q12 - self.S_Q11

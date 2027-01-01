@@ -9,8 +9,13 @@ tests/test_networks/test_block_solve.py
 
 SPDX-License-Identifier: MIT
 """
+from types import SimpleNamespace
+
 from pytest import approx
+from pytest import fixture
+from pytest import mark
 from pytest import raises
+from pytest import warns
 
 from tespy.components import Compressor
 from tespy.components import Merge
@@ -201,7 +206,9 @@ def test_pause_then_escalate():
 
     # turning the pause off hands the still failing block over to the
     # standard escalation stages
-    nw.solve_continue(max_iter=2, pause_on_block_failure=False)
+    nw.solve_continue(
+        max_iter=2, pause_on_block_failure=False, skip_fallbacks=False
+    )
     assert nw.status != 20
     assert not nw.problem.paused
 
@@ -232,6 +239,42 @@ def test_skip_fallbacks_at_failed_block(monkeypatch):
     nw.solve("design", skip_fallbacks=True)
     nw.assert_convergence()
     assert calls == []
+
+
+@fixture
+def compressor_heater() -> SimpleNamespace:
+    nw: Network = _compressor_heater_network()
+    return SimpleNamespace(
+        nw=nw, c1=nw.get_conn("c1"), c2=nw.get_conn("c2"),
+        c3=nw.get_conn("c3")
+    )
+
+
+class TestSkipFallbacksDefault:
+
+    def test_solve_warns_if_fallback_is_used(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        with warns(FutureWarning, match="skip_fallbacks"):
+            setup.nw.solve("design", max_iter=2)
+
+    def test_solve_continue_warns_if_fallback_is_used(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.presolve("design")
+        with warns(FutureWarning, match="skip_fallbacks"):
+            setup.nw.solve_continue(max_iter=2)
+
+    @mark.filterwarnings("error::FutureWarning")
+    def test_silent_without_fallback(self, compressor_heater):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+    @mark.filterwarnings("error::FutureWarning")
+    @mark.parametrize("skip_fallbacks", [True, False])
+    def test_silent_if_specified(self, compressor_heater, skip_fallbacks):
+        setup: SimpleNamespace = compressor_heater
+        setup.nw.solve("design", max_iter=2, skip_fallbacks=skip_fallbacks)
+        assert not setup.nw.converged
 
 
 def test_skip_fallbacks_kept_on_continue():

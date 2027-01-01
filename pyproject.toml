@@ -23,11 +23,16 @@ include = [
 ]
 exclude = [
     "docs/_build",
+    "docs/.jupyter_cache",
+    "docs/jupyter_execute",
+    "docs/api/tespy*.rst",
+    "docs/building_blocks/_*.rst",
+    "tutorial/**/*.svg",
 ]
 
 [project]
 name = "tespy"
-version = "0.12.3.dev0"
+dynamic = ["version"]
 description = "Thermal Engineering Systems in Python (TESPy)"
 readme = "README.rst"
 authors = [
@@ -45,6 +50,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
 ]
 requires-python = ">=3.11"

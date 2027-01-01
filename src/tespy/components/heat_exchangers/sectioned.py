@@ -24,6 +24,7 @@ from tespy.tools.data_containers import ParameterGroup
 from tespy.tools.fluid_properties import h_mix_pQ
 from tespy.tools.fluid_properties import phase_mix_ph
 from tespy.tools.fluid_properties import single_fluid
+from tespy.tools.fluid_properties.mixtures import MIXING_RULES
 from tespy.tools.fluid_properties.wrappers.base import cache_generation
 
 _PHASE_TO_INT = {"l": 0, "tp": 1, "g": 2, "sc": 3}
@@ -734,9 +735,13 @@ class SectionedHeatExchanger(HeatExchanger):
         """Phase boundary steps of one side, cached within a solve and keyed
         on the inlet and outlet state of that side: a derivative perturbation
         of a variable of one side leaves the steps of the other side
-        unchanged."""
+        unchanged. The composition is part of the state, because the phase
+        boundaries of a mixture depend on it."""
         c1, c2 = self.inl[side], self.outl[side]
-        key = (c1.p.val_SI, c1.h.val_SI, c2.p.val_SI, c2.h.val_SI)
+        key = (
+            c1.p.val_SI, c1.h.val_SI, c2.p.val_SI, c2.h.val_SI,
+            tuple(c1.fluid.val.values())
+        )
         cache = getattr(self, "_steps_cache", None)
         if cache is None or cache["generation"] != cache_generation.value:
             cache = self._steps_cache = {
@@ -753,6 +758,11 @@ class SectionedHeatExchanger(HeatExchanger):
     def _get_moving_steps(c1, c2):
         """Get the steps for enthalpy at the boundaries of phases during the
         change of enthalpy from one state to another
+
+        The boundaries are located for pure fluids and for mixtures whose
+        mixing rule (taken from :code:`c1`) provides the phase and the
+        saturation enthalpy, e.g. the working pairs of
+        :mod:`tespy.tools.fluid_properties.solutions`.
 
         Parameters
         ----------
@@ -781,17 +791,19 @@ class SectionedHeatExchanger(HeatExchanger):
             c1, c2 = c2, c1
         p1, h1, p2, h2 = c1.p.val_SI, c1.h.val_SI, c2.p.val_SI, c2.h.val_SI
         fd1, fd2 = c1.fluid_data, c2.fluid_data
+        mixing_rule = getattr(c1, "mixing_rule", None)
 
         h_at_steps = [0, 1]
         zone_phases = [2]
-        fluid = single_fluid(fd1)
-        # this should be generalized to "supports two-phase" because it does
-        # not work with incompressibles
-        is_pure_fluid = fluid is not None
+        # this does not exclude pure incompressibles yet
+        has_phase_boundaries = single_fluid(fd1) is not None or (
+            MIXING_RULES.phase_ph(mixing_rule) is not None
+            and MIXING_RULES.h_pQ(mixing_rule) is not None
+        )
 
-        if is_pure_fluid:
-            phase_h_low = phase_mix_ph(p1, h1, fd1)
-            phase_h_high = phase_mix_ph(p2, h2, fd2)
+        if has_phase_boundaries:
+            phase_h_low = phase_mix_ph(p1, h1, fd1, mixing_rule)
+            phase_h_high = phase_mix_ph(p2, h2, fd2, mixing_rule)
 
             delta_h = h2 - h1
             # we can round delta p here because we only need it in case it is
@@ -800,56 +812,56 @@ class SectionedHeatExchanger(HeatExchanger):
             delta_p = round(p2 - p1, 3)
             if phase_h_high == "g" and phase_h_low == "tp":
                 if delta_p == 0:
-                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1, mixing_rule)
                     x_gas = (h_sat_gas - h1) / delta_h
                     h_at_steps = [0, x_gas, 1]
                     zone_phases = [1, 2]
                 else:
-                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1, mixing_rule)
                     if _isclose(h_sat_gas, h1):
                         h_at_steps = [0, 1]
                         zone_phases = [2]
-                    elif _isclose(h_mix_pQ(p2, 1, fd2), h2):
+                    elif _isclose(h_mix_pQ(p2, 1, fd2, mixing_rule), h2):
                         h_at_steps = [0, 1]
                         zone_phases = [1]
                     else:
                         x_gas = _step_at_saturation(
                             0, 1, (h_sat_gas - h1) / delta_h,
-                            p1, h1, delta_p, delta_h, 1, fd1
+                            p1, h1, delta_p, delta_h, 1, fd1, mixing_rule
                         )
                         h_at_steps = [0, x_gas, 1]
                         zone_phases = [1, 2]
 
             elif phase_h_high == "g" and phase_h_low == "l":
                 if delta_p == 0:
-                    h_sat_gas = h_mix_pQ(p1, 1, fd1)
+                    h_sat_gas = h_mix_pQ(p1, 1, fd1, mixing_rule)
                     x_gas = (h_sat_gas - h1) / delta_h
-                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1, mixing_rule)
                     x_liq = (h_sat_liquid - h1) / delta_h
                     h_at_steps = [0, x_liq, x_gas, 1]
                     zone_phases = [0, 1, 2]
                 else:
                     # c2 is the higher enthalpy, we have to check if it is
                     # at saturated gas
-                    h_sat_gas = h_mix_pQ(p2, 1, fd2)
+                    h_sat_gas = h_mix_pQ(p2, 1, fd2, mixing_rule)
                     x_gas_is_one = _isclose(h_sat_gas, h2)
                     if x_gas_is_one:
                         x_gas = 1
                     else:
                         x_gas = _step_at_saturation(
                             0, 1, (h_sat_gas - h1) / delta_h,
-                            p1, h1, delta_p, delta_h, 1, fd1
+                            p1, h1, delta_p, delta_h, 1, fd1, mixing_rule
                         )
                     # c1 is the lower enthalpy, we have to check if it is
                     # at saturated liquid
-                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1, mixing_rule)
                     x_liq_is_zero = _isclose(h_sat_liquid, h1)
                     if x_liq_is_zero:
                         x_liq = 0
                     else:
                         x_liq = _step_at_saturation(
                             0, x_gas, (h_sat_liquid - h1) / delta_h,
-                            p1, h1, delta_p, delta_h, 0, fd1
+                            p1, h1, delta_p, delta_h, 0, fd1, mixing_rule
                         )
                     # prevent zero-width zones: an end state on the
                     # saturation line (x_liq = 0 or x_gas = 1) has no liquid
@@ -871,22 +883,22 @@ class SectionedHeatExchanger(HeatExchanger):
 
             elif phase_h_high == "tp" and phase_h_low == "l":
                 if delta_p == 0:
-                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1, mixing_rule)
                     x_liq = (h_sat_liquid - h1) / delta_h
                     h_at_steps = [0, x_liq, 1]
                     zone_phases = [0, 1]
                 else:
-                    h_sat_liquid = h_mix_pQ(p1, 0, fd1)
+                    h_sat_liquid = h_mix_pQ(p1, 0, fd1, mixing_rule)
                     if _isclose(h_sat_liquid, h1):
                         h_at_steps = [0, 1]
                         zone_phases = [1]
-                    elif _isclose(h_mix_pQ(p2, 0, fd2), h2):
+                    elif _isclose(h_mix_pQ(p2, 0, fd2, mixing_rule), h2):
                         h_at_steps = [0, 1]
                         zone_phases = [0]
                     else:
                         x_liq = _step_at_saturation(
                             0, 1, (h_sat_liquid - h1) / delta_h,
-                            p1, h1, delta_p, delta_h, 0, fd1
+                            p1, h1, delta_p, delta_h, 0, fd1, mixing_rule
                         )
                         h_at_steps = [0, x_liq, 1]
                         zone_phases = [0, 1]
@@ -1307,7 +1319,8 @@ def _step_at_saturation(lo, hi, x0, *args):
     return brentq(identify_step_at_saturation, lo, hi, args=args)
 
 
-def identify_step_at_saturation(x, p_in, h_in, delta_p, delta_h, Q, fluid_data):
+def identify_step_at_saturation(
+        x, p_in, h_in, delta_p, delta_h, Q, fluid_data, mixing_rule=None):
     r"""Method to identify the step corresponding to a saturation line assuming
     the change of pressure delta p is linear to the change of enthalpy delta h.
 
@@ -1334,6 +1347,8 @@ def identify_step_at_saturation(x, p_in, h_in, delta_p, delta_h, Q, fluid_data):
         vapor mass fraction (0 for bubble line, 1 for dew line)
     fluid_data : dict
         fluid_data dictionary
+    mixing_rule : str, optional
+        mixing rule of the fluid data
 
     Returns
     -------
@@ -1341,5 +1356,5 @@ def identify_step_at_saturation(x, p_in, h_in, delta_p, delta_h, Q, fluid_data):
         residual of equation
     """
     p_sat = p_in + delta_p * x
-    h_sat = h_mix_pQ(p_sat, Q, fluid_data)
+    h_sat = h_mix_pQ(p_sat, Q, fluid_data, mixing_rule)
     return delta_h * (p_sat - p_in) - (h_sat - h_in) * delta_p

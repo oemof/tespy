@@ -10,10 +10,12 @@ tespy/tools/fluid_properties/mixtures.py
 
 SPDX-License-Identifier: MIT
 """
+import math
 
 from CoolProp.CoolProp import HAPropsSI
 
 from tespy.tools.global_vars import FLUID_ALIASES
+from tespy.tools.global_vars import GAS_CONSTANT_UNI
 from tespy.tools.logger import logger
 
 from .helpers import _is_larger_than_precision
@@ -613,6 +615,78 @@ def s_mix_pT_ideal_cond(p=None, T=None, fluid_data=None, **kwargs):
         return s_mix_pT_ideal(p, T, fluid_data, **kwargs)
 
 
+def s_mix_pT_forced_gas(p, T, fluid_data, **kwargs):
+    r"""
+    Calculate specific entropy treating all H2O as gas phase.
+
+    Like :func:`s_mix_pT_ideal`, but the water stays gaseous at its partial
+    pressure whenever the temperature is at or below the saturation point at
+    the water partial pressure.
+
+    Parameters
+    ----------
+    p : float
+        Pressure in Pa.
+    T : float
+        Temperature in K.
+    fluid_data : dict
+        Fluid property data:
+        :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
+    **kwargs
+        Ignored; present for interface compatibility.
+
+    Returns
+    -------
+    float
+        Specific entropy in J/(kg K).
+
+    Notes
+    -----
+    For all components other than H2O the partial-pressure entropy is used:
+
+    .. math::
+
+        s_i = s_i(p_i, T), \quad p_i = p \cdot y_i
+
+    For H2O, when :math:`T \le T_\text{sat}(p_\text{H2O})`, the saturated
+    vapour is brought to the partial pressure as an ideal gas:
+
+    .. math::
+
+        s_\text{H2O} = s_\text{H2O}(Q{=}1,\,T)
+        - \frac{R}{M_\text{H2O}} \cdot
+        \ln\frac{p_\text{H2O}}{p_\text{sat}(T)}
+
+    The mixture entropy is:
+
+    .. math::
+
+        s_\text{mix}(p, T) = \sum_i x_i \cdot s_i
+    """
+    molar_fractions = get_molar_fractions(fluid_data)
+    water_aliases = _get_fluid_alias("H2O", fluid_data)
+
+    s = 0
+    for fluid, data in fluid_data.items():
+
+        if _is_larger_than_precision(data["mass_fraction"]):
+            pp = p * molar_fractions[fluid]
+            wrapper = data["wrapper"]
+            if (
+                    fluid in water_aliases and pp >= wrapper._p_min
+                    and T <= wrapper.T_sat(pp)
+                ):
+                s += data["mass_fraction"] * (
+                    wrapper.s_QT(1, T)
+                    - GAS_CONSTANT_UNI / wrapper._molar_mass
+                    * math.log(pp / wrapper.p_sat(T))
+                )
+            else:
+                s += wrapper.s_pT(pp, T) * data["mass_fraction"]
+
+    return s
+
+
 def s_mix_pT_incompressible(p=None, T=None, fluid_data=None, **kwargs):
     r"""
     Calculate specific entropy of an incompressible mixture.
@@ -899,19 +973,79 @@ def viscosity_mix_pT_ideal(p=None, T=None, fluid_data=None, **kwargs):
         y: \text{volume fraction}\\
         M: \text{molar mass}
 
+    Water is liquid at the pressure of the mixture if the temperature is below
+    the respective saturation temperature, but it is part of the gas mixture.
+    In this case the viscosity of saturated water vapor at the temperature of
+    the mixture is used.
+
     Reference: :cite:`Herning1936`.
     """
     molar_fractions = get_molar_fractions(fluid_data)
+    water_aliases = _get_fluid_alias("H2O", fluid_data)
 
     a = 0
     b = 0
     for fluid, data in fluid_data.items():
         if _is_larger_than_precision(data["mass_fraction"]):
-            bi = molar_fractions[fluid] * data["wrapper"]._molar_mass ** 0.5
+            wrapper = data["wrapper"]
+            bi = molar_fractions[fluid] * wrapper._molar_mass ** 0.5
             b += bi
-            a += bi * data["wrapper"].viscosity_pT(p, T)
+            if fluid in water_aliases and wrapper._is_below_T_critical(T):
+                p_sat = wrapper.p_sat(T)
+                if p >= p_sat:
+                    a += bi * wrapper.viscosity_pQ(p_sat, 1)
+                    continue
+            a += bi * wrapper.viscosity_pT(p, T)
 
     return a / b
+
+
+def viscosity_mix_pT_ideal_cond(p=None, T=None, fluid_data=None, **kwargs):
+    r"""
+    Calculate dynamic viscosity of an ideal gas mixture with water condensation.
+
+    Extends :func:`viscosity_mix_pT_ideal` by checking whether the water
+    vapour partial pressure exceeds the saturation pressure at *T*. If
+    condensation occurs, the viscosity of the saturated gas phase is returned.
+
+    Parameters
+    ----------
+    p : float
+        Pressure in Pa.
+    T : float
+        Temperature in K.
+    fluid_data : dict
+        Fluid property data:
+        :code:`{fluid: {"mass_fraction": float, "wrapper": FluidPropertyWrapper}}`.
+    **kwargs
+        Ignored; present for interface compatibility.
+
+    Returns
+    -------
+    float
+        Dynamic viscosity in Pa s.
+
+    Notes
+    -----
+    If no H2O is present, or the water partial pressure is below saturation,
+    the result equals :func:`viscosity_mix_pT_ideal`.
+
+    When :math:`p_\text{sat}(T) < p \cdot y_\text{H2O}`, the gas phase
+    composition is determined by :func:`cond_check` and
+    :func:`viscosity_mix_pT_ideal` is evaluated with that composition. The
+    liquid water does not contribute to the viscosity.
+    """
+    water_alias = _get_fluid_alias("H2O", fluid_data)
+    if water_alias:
+        water_alias = next(iter(water_alias))
+        mass_fractions_gas, _, mass_liquid, _, _, _ = cond_check(p, T, fluid_data, water_alias)
+        if _is_larger_than_precision(mass_liquid):
+            fluid_data = {
+                fluid: {**data, "mass_fraction": mass_fractions_gas[fluid]}
+                for fluid, data in fluid_data.items()
+            }
+
+    return viscosity_mix_pT_ideal(p, T, fluid_data, **kwargs)
 
 
 def viscosity_mix_pT_incompressible(p=None, T=None, fluid_data=None, **kwargs):
@@ -1246,7 +1380,7 @@ MIXING_RULES.register(
     h_pT=h_mix_pT_ideal_cond,
     s_pT=s_mix_pT_ideal_cond,
     v_pT=v_mix_pT_ideal_cond,
-    viscosity_pT=viscosity_mix_pT_ideal,
+    viscosity_pT=viscosity_mix_pT_ideal_cond,
 )
 MIXING_RULES.register(
     "incompressible",
@@ -1258,7 +1392,9 @@ MIXING_RULES.register(
 MIXING_RULES.register(
     "forced-gas",
     h_pT=h_mix_pT_forced_gas,
+    s_pT=s_mix_pT_forced_gas,
     T_ph_inversion=False,
+    T_ps_inversion=False,
 )
 MIXING_RULES.register(
     "humidair",

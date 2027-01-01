@@ -1,17 +1,21 @@
 # -*- coding: utf-8 -*-
+"""Write docs/api/data.rst with the default characteristics of tespy.data.
 
+The figures it references are drawn in the TESPy styles by the figure job
+:code:`data_characteristics`:
+
+.. code-block:: bash
+
+    PYTHONPATH=src python docs/scripts/generate_tespy_data_module.py
+    PYTHONPATH=src python docs/scripts/update_figures.py data_characteristics
+"""
 import json
 import os
-
-from matplotlib import pyplot as plt
 
 import tespy
 
 DOCS_DIR = os.path.join(os.path.dirname(__file__), "..")
-IMAGES_DIR = os.path.join(DOCS_DIR, "api", "_images", "characteristics")
 API_DIR = os.path.join(DOCS_DIR, "api")
-
-os.makedirs(IMAGES_DIR, exist_ok=True)
 
 
 def get_char_data(filename):
@@ -21,31 +25,6 @@ def get_char_data(filename):
         data = json.load(f)
 
     return data
-
-
-def plot_line(component, parameter, name, data, suffix=""):
-
-    char = tespy.tools.characteristics.CharLine(x=data['x'], y=data['y'])
-
-    title = f'Characteristic line "{name}" for parameter "{parameter}".'
-    xlabel = '$X$'
-    ylabel = r'$f\left(X\right)$'
-
-    filename = f'{component}_{parameter}_{name}{suffix}.svg'.replace(' ', '_')
-    char.plot(os.path.join(IMAGES_DIR, filename), title, xlabel, ylabel)
-
-
-def plot_map(component, parameter, name, data, suffix=""):
-
-    char = tespy.tools.characteristics.CharMap(
-        x=data['x'], y=data['y'], z=data['z'])
-
-    title = f'Characteristic line "{name}" for parameter "{parameter}".'
-    xlabel = '$Y$'
-    ylabel = r'$f\left(X,Y\right)$'
-
-    filename = f'{component}_{parameter}_{name}{suffix}.svg'.replace(' ', '_')
-    char.plot(os.path.join(IMAGES_DIR, filename), title, xlabel, ylabel)
 
 
 def generate_api_doc(component, parameter, name, char_type, ref):
@@ -63,24 +42,6 @@ def generate_api_doc(component, parameter, name, char_type, ref):
         )
 
     return figure(base, 'only-light') + figure(f'{base}_darkmode', 'only-dark')
-
-
-def generate_plots(suffix=""):
-    for component, params in get_char_data('char_lines').items():
-        for param, lines in params.items():
-            for line, data in lines.items():
-                plot_line(component, param, line, data, suffix)
-
-    for component, params in get_char_data('char_maps').items():
-        for param, chars in params.items():
-            for char, data in chars.items():
-                plot_map(component, param, char, data, suffix)
-
-
-generate_plots()
-
-with plt.style.context("dark_background"):
-    generate_plots(suffix="_darkmode")
 
 
 rst = (

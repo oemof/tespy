@@ -971,6 +971,22 @@ class Component:
             return [(self.inl[0], self.outl[0], 0.0, 1.0)]
         return []
 
+    def _temperature_conditions(self):
+        r"""
+        Temperature conditions every physical solution satisfies.
+
+        Starting values taken from a previous solution or an init file are
+        checked against these conditions, because a changed specification
+        can make them impossible. Every condition is a tuple
+        :code:`(colder, hotter)`. Each side is a tuple
+        :code:`(connection, temperature, move, description)` of the
+        connection, the callable evaluating its temperature, the callable of
+        the connection moving a starting value to a given temperature and
+        the name of the temperature in a message. The default has no
+        conditions.
+        """
+        return []
+
     def _initial_affine_edges(self):
         r"""
         Approximate affine relations between inlet and outlet properties.
@@ -1012,6 +1028,18 @@ class Component:
             component has no information on the composition.
         """
         return None
+
+    def _heat_transfer_reversed(self):
+        r"""
+        Check whether the enthalpy changes contradict the heat transfer.
+
+        Returns
+        -------
+        bool
+            Whether heat would be transferred against the direction the
+            component declares, the default has no direction.
+        """
+        return False
 
     def _flow_presolve_ignored_rows(self):
         r"""

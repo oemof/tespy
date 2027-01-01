@@ -695,7 +695,7 @@ def _numeric_deriv(variable, func, **kwargs):
     """
     d = variable.d
     original = variable.val_SI
-    tol = max(original * d, d)
+    tol = max(abs(original) * d, d)
     # restore the original value bit-exact: the arithmetic roundtrip
     # x + tol - 2 tol + tol leaves one-ulp residues, which make the
     # jacobian depend on the evaluation order of the dependents

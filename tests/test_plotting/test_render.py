@@ -6,7 +6,6 @@ matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.colors import to_hex  # noqa: E402
 from matplotlib.offsetbox import AnchoredOffsetbox  # noqa: E402
-from matplotlib.offsetbox import OffsetImage  # noqa: E402
 
 from tespy.plotting import settings  # noqa: E402
 from tespy.plotting.description import Annotation  # noqa: E402
@@ -18,6 +17,10 @@ from tespy.plotting.render import draw_plotly  # noqa: E402
 from tespy.plotting.style import get_style  # noqa: E402
 
 STYLES = ["tespy", "tespy-dark", "tespy-paper"]
+
+
+def _logos(artist):
+    return artist.findobj(lambda a: a.get_gid() == "logo")
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +86,7 @@ def test_matplotlib_smoke(kind, style):
     assert to_hex(ax.get_facecolor()) == get_style(style).surface
     assert ax.get_xlabel() == description.x_axis.title
     assert ax.get_yscale() == description.y_axis.scale
-    assert len(ax.findobj(OffsetImage)) == 1
+    assert len(_logos(ax)) == 1
 
 
 @pytest.mark.parametrize("style", STYLES)
@@ -108,10 +111,10 @@ def test_roles_decide_the_colors():
 
 
 def test_logo_follows_switch_and_defaults():
-    assert len(draw_matplotlib(_lines(), logo=False).findobj(OffsetImage)) == 0
+    assert len(_logos(draw_matplotlib(_lines(), logo=False))) == 0
     assert len(draw_plotly(_lines(), logo=False).layout.images) == 0
     settings.set_defaults(logo=False)
-    assert len(draw_matplotlib(_lines()).findobj(OffsetImage)) == 0
+    assert len(_logos(draw_matplotlib(_lines()))) == 0
     assert len(draw_plotly(_lines()).layout.images) == 0
 
 
@@ -175,7 +178,7 @@ def test_matplotlib_logo_has_its_width_at_any_resolution():
         fig, ax = plt.subplots(dpi=dpi)
         draw_matplotlib(_lines(), ax=ax)
         fig.canvas.draw()
-        image = ax.findobj(OffsetImage)[0]
+        image = _logos(ax)[0]
         width_pt = image.get_window_extent().width * 72 / dpi
         assert width_pt == pytest.approx(60, rel=0.03)
 

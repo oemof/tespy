@@ -170,7 +170,7 @@ def darcy_friction_factor(re, ks, d):
     .. math::
 
         \lambda = \begin{cases}
-        0.03164 \cdot re^{-0.25} & re \leq 10^4\\
+        0.3164 \cdot re^{-0.25} & re \leq 10^4\\
         \left(1.8 \cdot \log \left(re\right) -1.5 \right)^{-2} &
         10^4 < re < 10^6\\
         solve \left(0 = 2 \cdot \log\left(re \cdot \sqrt{\lambda} \right) -0.8
@@ -182,7 +182,7 @@ def darcy_friction_factor(re, ks, d):
     .. math::
 
         \lambda = solve \left( 0 = 2 \cdot \log \left( \frac{2.51}{re \cdot
-        \sqrt{\lambda}} + \frac{k_{s}}{d \cdot 3.71} \right) -
+        \sqrt{\lambda}} + \frac{k_{s}}{d \cdot 3.71} \right) +
         \frac{1}{\sqrt{\lambda}} \right)
 
     Reference: :cite:`Nirschl2018`.

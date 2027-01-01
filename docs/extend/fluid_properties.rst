@@ -74,6 +74,36 @@ If you are looking for heat transfer fluids, the list of incompressible
 might be interesting for you. In contrast to the pure fluids, the properties
 cover liquid state only.
 
+CoolProp's binary incompressible mixtures (such as aqueous propylene glycol,
+:code:`MPG` and :code:`APG`) follow the pattern:
+
+.. code-block:: text
+
+    INCOMP::<FLUID>[<x>]|<fraction_type>
+
+- :code:`<x>` is the fraction of the secondary component (for example,
+  propylene glycol) listed in CoolProp's incompressible fluids documentation
+- :code:`<fraction_type>` must match that fluid's native basis (:code:`mass` or
+  :code:`volume`), for example :code:`INCOMP::MPG[0.5]|mass` or
+  :code:`INCOMP::APG[0.38]|volume`.
+
+TESPy calls CoolProp's low-level :code:`AbstractState` interface and the fluid
+name specification is not compatible with the high-level :code:`PropsSI`
+functions. If you want to use the fluid string in :code:`PropsSI`, this is how
+you could do it:
+
+.. code-block:: python
+
+    >>> from CoolProp.CoolProp import PropsSI
+    >>> from tespy.tools.fluid_properties import CoolPropWrapper
+    >>> tespy_fluid = "INCOMP::APG[0.38]|volume"
+    >>> backend, fluid = tespy_fluid.split("::")
+    >>> propssi_fluid = tespy_fluid.split("|")[0]
+    >>> h_tespy = CoolPropWrapper(fluid, backend).h_pT(1e5, 263.15)
+    >>> h_propssi = PropsSI("H", "P", 1e5, "T", 263.15, propssi_fluid)
+    >>> round(h_tespy - h_propssi, 6)
+    0.0
+
 If you have measurement data or data from manufacturer data sheets and want to
 use these in your TESPy model, TESPy can create fitting functions for these
 with the :code:`IncompressibleFluidWrapper`. See
@@ -110,9 +140,20 @@ The fluid name follows the pattern:
 where :code:`<BACKEND>` is :code:`REFPROP` or :code:`HEOS`, the fraction
 values :code:`x1`, :code:`x2`, ... sum to 1, and :code:`<fraction_type>` is
 either :code:`mass` (mass fractions) or :code:`molar` (mole fractions).
-The CoolProp fluid names and their aliases work with both back ends. With the
-:code:`REFPROP` back end the REFPROP fluid file names (e.g. :code:`ISOBUTAN`)
-are accepted as well, for example:
+
+.. note::
+
+    The :code:`|<fraction_type>` suffix is required because TESPy passes the
+    fractions to CoolProp's low-level :code:`AbstractState` interface
+    (:code:`set_mass_fractions` or :code:`set_mole_fractions`). CoolProp's
+    high-level :code:`PropsSI` function rejects the :code:`|<fraction_type>`
+    suffix and interprets untyped :code:`HEOS` mixture fractions on a molar basis,
+    so convert mass fractions to mole fractions before stripping the suffix for
+    :code:`PropsSI`.
+
+The CoolProp fluid names and their aliases work with both back
+ends. With the :code:`REFPROP` back end the REFPROP fluid file names (e.g.
+:code:`ISOBUTAN`) are accepted as well, for example:
 
 .. code-block:: text
 

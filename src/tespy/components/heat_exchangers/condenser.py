@@ -312,6 +312,22 @@ class Condenser(HeatExchanger):
             self.outl[0].h
         ]
 
+    def _temperature_conditions(self):
+        side = self._temperature_side
+        i = self.inl[0]
+        condensation = (
+            i, i.calc_T_dew, i._move_starting_dew_temperature,
+            f"condensation temperature at connection {i.label}"
+        )
+        # the heat transfer equations refer to the condensation temperature
+        # instead of the inlet temperature: a start with the cold side
+        # outlet above it stalls, also with a superheated inlet
+        return [
+            (side(self.inl[1]), condensation),
+            (side(self.outl[1]), condensation),
+            (side(self.inl[1]), side(self.outl[0])),
+        ]
+
     def calculate_lmtd(self):
         T_i1 = self.inl[0].calc_T_dew()
         T_i2 = self.inl[1].calc_T()

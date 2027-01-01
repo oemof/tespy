@@ -1,0 +1,96 @@
+v0.12.5 - Under development
++++++++++++++++++++++++++++
+
+Bug Fixes
+#########
+- :code:`CharLine` and :code:`CharMap` raise a :code:`ValueError` if their
+  x-values are not strictly ascending, or if the y-values of a row of a
+  :code:`CharMap` are not in ascending order. Before, descending data were
+  interpolated silently wrong and the domain check reported values inside the
+  range as out of bounds
+  (`#1174 <https://github.com/oemof/tespy/pull/1174>`__).
+- The unit symbols :code:`K` and :code:`°R` are accepted for temperature
+  differences. Before, they raised a :code:`ValueError`, while
+  :code:`kelvin` and :code:`rankine` were accepted
+  (`PR #1178 <https://github.com/oemof/tespy/pull/1178>`__).
+- The :code:`OptimizationProblem` raises a :code:`ValueError` for constraints
+  that are not a dictionary with :code:`"min"` and/or :code:`"max"`. Before,
+  the form shown in the docstring of
+  :py:meth:`~tespy.models.template.ModelTemplate.optimize` was accepted, but
+  the optimization ran without the constraint
+  (`PR #1183 <https://github.com/oemof/tespy/pull/1183>`__).
+- :code:`Network.from_dict` modified the data passed to it. Loading the same
+  export a second time failed with a :code:`TypeError`
+  (`PR #1175 <https://github.com/oemof/tespy/issues/1175>`__).
+- A plain number :code:`delta` of a
+  :py:class:`~tespy.connections.connection.Ref` is exported and saved with its
+  unit. Before, it was read in the default unit at the time of loading, so
+  other default units changed the specification. A subsystem created from a
+  network also lost the unit of a :code:`pint.Quantity`
+  (`PR #1177 <https://github.com/oemof/tespy/pull/1177>`__).
+- The mixing rules :code:`ideal` and :code:`ideal-cond` use the viscosity of
+  water vapor for the water in a gas mixture below the boiling point at the
+  pressure of the mixture. Before, the viscosity of liquid water was used, and
+  the pressure drop calculated from :code:`ks` was too high, e.g. for flue gas
+  below 100 °C. With condensation, :code:`ideal-cond` calculates the viscosity
+  of the saturated gas phase
+  (`PR #1180 <https://github.com/oemof/tespy/pull/1180>`__).
+- The dictionary returned by the :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  added to the results as documented. Before, it was dropped. A key that is
+  already a column of the results raises an error. Write-only parameters can
+  be varied
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+- The lower temperature limit of the :code:`IncompressibleFluidWrapper` is the
+  lowest temperature of the data. Before, it was :code:`T_ref`, so a reference
+  temperature inside the range of the data excluded all temperatures below it
+  (`PR #1185 <https://github.com/oemof/tespy/pull/1185>`__).
+- Starting values of a previous solution or an init file that cross the
+  temperatures of a heat exchanger are repaired by the pressure, if the state
+  is two-phase or has a vapor quality specification
+  (`3872591 <https://github.com/oemof/tespy/commit/3872591>`__).
+
+Deprecations
+############
+- Returning anything other than a dictionary or :code:`None` from the
+  :code:`postproc_func` of
+  :py:meth:`~tespy.models.template.ModelTemplate.sensitivity_analysis` is
+  deprecated and will raise an error in version 0.13. Until then the value is
+  ignored with a :code:`FutureWarning`
+  (`PR #1182 <https://github.com/oemof/tespy/pull/1182>`__).
+- The Hazen-Williams equation of
+  :py:class:`~tespy.components.heat_exchangers.simple.SimpleHeatExchanger` and
+  :py:class:`~tespy.components.piping.pipe.Pipe` accounts for the flow
+  direction again. Since version 0.7.5 the sign of the pressure difference was
+  ignored, so the pressure could rise in flow direction, and a pipe with
+  negative mass flow had no solution
+  (`PR #1181 <https://github.com/oemof/tespy/pull/1181>`__).
+- A :py:class:`~tespy.components.turbomachinery.pump.Pump` or
+  :py:class:`~tespy.components.turbomachinery.compressor.Compressor` without
+  enthalpy rise, e.g. a pump at the end of its :code:`flow_char` with zero
+  pressure rise, does not crash in postprocessing anymore. The efficiency is
+  undefined in this case and reported as :code:`nan`.
+
+Documentation
+#############
+- The equations for the Darcy friction factor in the docstring of
+  :code:`darcy_friction_factor` are corrected: the coefficient of the Blasius
+  equation and the sign in the Colebrook-White equation. The implementation
+  was already correct
+  (`PR #1173 <https://github.com/oemof/tespy/issues/1173>`__).
+- The documentation for CoolProp internal mixtures now explains that TESPy
+  uses CoolProp's low-level :code:`AbstractState` interface and therefore
+  requires the :code:`|mass`, :code:`|molar`, or :code:`|volume` suffix,
+  differing from CoolProp's high-level :code:`PropsSI` API. The connections
+  documentation now describes the fraction of a binary incompressible mixture
+  as the secondary component fraction listed by CoolProp
+  (`#789 <https://github.com/oemof/tespy/issues/789>`__).
+
+Contributors
+############
+- Francesco Witte (`@fwitte <https://github.com/fwitte>`__)
+- Hemavardhan Juvvi (`@hemavardhanjuvvi <https://github.com/hemavardhanjuvvi>`__)
+- Asadullah Maliyawala (`@AsadullahMaliyawala <https://github.com/AsadullahMaliyawala>`__)
+- mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
+- grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)
+- Jan Rusak (`@JRusak <https://github.com/JRusak>`__)

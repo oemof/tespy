@@ -79,10 +79,19 @@ def connection_registry(type):
 connection_registry.items = {}
 
 
-def _deserialize_ref_delta(data, units=None):
-    if data.get("delta_unit") is not None and units is not None:
-        return units.ureg.Quantity(data["delta"], data["delta_unit"])
-    return data["delta"]
+def _deserialize_ref(data, all_connections, quantity, units=None):
+    delta = data["delta"]
+    delta_unit = data.get("delta_unit")
+    pinned = data.get("delta_unit_pinned", True)
+    if delta_unit is not None and pinned and units is not None:
+        delta = units.ureg.Quantity(delta, delta_unit)
+    elif delta_unit is None and units is not None:
+        # exports of older versions do not hold the unit, the number was
+        # written in the default unit that is stored with the network
+        delta_unit = units.canonical(units.default[quantity])
+    ref = Ref(all_connections[data["conn"]], data["factor"], delta)
+    ref._delta_unit = delta_unit
+    return ref
 
 
 class ConnectionBase:
@@ -424,6 +433,17 @@ class ConnectionBase:
     def _seed_starting_values(self, units):
         return []
 
+    def _consume_starting_values(self):
+        """Starting values of the user belong to one solve, converged or
+        not: afterwards the values are ordinary starting values and the
+        temperature and quality guesses are gone."""
+        for variable in self.get_variables().values():
+            variable._val0_user = False
+        for name in ("T", "x"):
+            prop = self.property_data.get(name)
+            if prop is not None:
+                prop.val0 = np.nan
+
     def _temperature_hint(self):
         return None
 
@@ -630,10 +650,13 @@ class ConnectionBase:
     def _set_starting_values(self, data, units):
         for prop in self.get_variables():
             var = self.get_attr(prop)
+            if var._val0_user:
+                continue
             var.val0 = units.ureg.Quantity(
                 float(data[prop]),
                 data[f"{prop}_unit"]
             )
+            var._val0_user = False
 
     def _deserialize(self, data, all_connections, units=None):
         arglist = [
@@ -661,10 +684,8 @@ class ConnectionBase:
             ref_data = data.get(f"{key}_ref")
             if not ref_data:
                 continue
-            ref = Ref(
-                all_connections[ref_data["conn"]],
-                ref_data["factor"],
-                _deserialize_ref_delta(ref_data, units)
+            ref = _deserialize_ref(
+                ref_data, all_connections, reference.quantity, units
             )
             # do not use accept here: it would force is_set to True on the
             # reference and False on the base property, discarding the
@@ -679,7 +700,7 @@ class ConnectionBase:
         specs = {}
         for key, reference in self._references().items():
             if reference.is_set:
-                specs[f"{key}_ref"] = reference._serialize()
+                specs[f"{key}_ref"] = reference._serialize(units)
         for key, container in self.property_data.items():
             data = {}
             if container.is_set:
@@ -704,6 +725,8 @@ class ConnectionBase:
                     )
                 else:
                     data["val0_unit"] = container._val0_unit
+                if container._val0_user:
+                    data["val0_user"] = True
             elif isinstance(container, FluidComposition) and container.val0:
                 data["val0"] = {
                     f: float(x) for f, x in container.val0.items()
@@ -732,10 +755,8 @@ class ConnectionBase:
             else:
                 container = self.get_attr(key)
             if isinstance(container, ReferenceEquation):
-                ref = Ref(
-                    all_connections[param_data["conn"]],
-                    param_data["factor"],
-                    _deserialize_ref_delta(param_data, units)
+                ref = _deserialize_ref(
+                    param_data, all_connections, container.quantity, units
                 )
                 container.set_attr(
                     ref=ref, is_set=True, unit=param_data["unit"]
@@ -749,10 +770,12 @@ class ConnectionBase:
             else:
                 val0 = param_data.pop("val0", None)
                 val0_unit = param_data.pop("val0_unit", None)
+                val0_user = param_data.pop("val0_user", False)
                 if param_data:
                     container.set_attr(**param_data)
                 if val0 is not None:
                     container.val0 = units.ureg.Quantity(val0, val0_unit)
+                    container._val0_user = val0_user
 
 
 @connection_registry
@@ -1260,7 +1283,7 @@ class Connection(ConnectionBase):
         seeded = []
         for key, variable in self.get_variables().items():
             if variable.is_var:
-                if self.good_starting_values or not np.isnan(variable.val0):
+                if self.good_starting_values or variable._val0_user:
                     variable.set_SI_from_val0(units)
                     variable.set_reference_val_SI(variable._val_SI)
                     seeded.append(variable._reference_container)
@@ -1392,6 +1415,54 @@ class Connection(ConnectionBase):
                     return T_dew_p(p, self.fluid_data, self.mixing_rule)
         except (ValueError, KeyError, IndexError, NotImplementedError):
             return None
+        return None
+
+    def _move_starting_temperature(self, T, movable):
+        """Move the starting value that determines the temperature if it is
+        one of the movable reference containers: the pressure of a two phase
+        or saturated start, the enthalpy otherwise. Returns whether it
+        moved."""
+        h_movable = (
+            self.h.is_var and self.h._reference_container in movable
+        )
+        if self.p.is_var and self.p._reference_container in movable:
+            try:
+                Q = self._starting_quality()
+                if Q is not None:
+                    p = p_sat_TQ(T, Q, self.fluid_data, self.mixing_rule)
+                    h = h_mix_pQ(p, Q, self.fluid_data, self.mixing_rule)
+                    self.p.set_reference_val_SI(p)
+                    if self.x.is_set and h_movable:
+                        self.h.set_reference_val_SI(h)
+                    return True
+            except (ValueError, KeyError, IndexError, NotImplementedError):
+                pass
+        if not h_movable:
+            return False
+        self.h.set_reference_val_SI(
+            fp.h_mix_pT(self.p.val_SI, T, self.fluid_data, self.mixing_rule)
+        )
+        return True
+
+    def _move_starting_dew_temperature(self, T, movable):
+        """Move the starting pressure to the given dew temperature if it is
+        one of the movable reference containers. Returns whether it moved."""
+        if not self.p.is_var or self.p._reference_container not in movable:
+            return False
+        p = self._p_sat_for_T(T)
+        if p is None:
+            return False
+        self.p.set_reference_val_SI(p)
+        return True
+
+    def _starting_quality(self):
+        """Vapor quality of a start with the temperature determined by the
+        pressure, None for a single phase start."""
+        if self.x.is_set:
+            return self.x.val_SI
+        args = self.p.val_SI, self.h.val_SI, self.fluid_data, self.mixing_rule
+        if phase_mix_ph(*args) == "tp":
+            return Q_mix_ph(*args)
         return None
 
     def _p_sat_for_T(self, T):
@@ -1643,9 +1714,7 @@ class Connection(ConnectionBase):
                     h_sources.append(reference)
             # with a known pressure the two phase specifications generate
             # an enthalpy at the dome on their own
-            seeded = (
-                self.good_starting_values or not np.isnan(self.h.val0)
-            )
+            seeded = self.good_starting_values or self.h._val0_user
             if self._refine_two_phase_guess(seeded=seeded):
                 covered.add(reference)
                 if reference not in h_sources:
@@ -1686,7 +1755,13 @@ class Connection(ConnectionBase):
                 # the property call below fails and the guess is dropped
                 if (
                         self.p.is_var
-                        and (self.x.is_set or np.isnan(self.p.val0))
+                        and (
+                            self.x.is_set
+                            or not (
+                                self.good_starting_values
+                                or self.p._val0_user
+                            )
+                        )
                         and self.p.val_SI > self.fluid.wrapper[fluid]._p_crit
                     ):
                     self.p.set_reference_val_SI(self.fluid.wrapper[fluid]._p_crit * 0.9)
@@ -1845,7 +1920,7 @@ class Connection(ConnectionBase):
         """precalculate starting values for specified temperature
         references
         """
-        if self.T.reference.is_set:
+        if self.T.reference.is_set and self.h.is_var:
             ref = self.T.reference.ref
             T_target = ref.obj.calc_T() * ref.factor + ref.delta_SI
             h = h_mix_pT(self.p.val_SI, T_target, self.fluid_data, self.mixing_rule)
@@ -2534,13 +2609,6 @@ class Connection(ConnectionBase):
         self.p.set_val0_from_SI(units)
         self.h.set_val0_from_SI(units)
         self.fluid.val0 = self.fluid.val.copy()
-        # temperature and quality guesses are one-shot: consumed by this
-        # solve, the next warm start continues from the solution; a failed
-        # solve does not reach this point and keeps them for the retry
-        for name in ("T", "x"):
-            prop = self.property_data.get(name)
-            if prop is not None:
-                prop.val0 = np.nan
 
         if skip_postprocess:
             return True

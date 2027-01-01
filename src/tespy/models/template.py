@@ -748,7 +748,23 @@ class ModelTemplate():
             an exergy analysis, custom KPI calculation, or result export.
             The returned dict (if any) is merged into the result row as
             additional columns alongside :code:`result_param_list`. If the
-            function returns :code:`None` no extra columns are added.
+            function returns :code:`None` no extra columns are added. Any
+            other return value is ignored with a :code:`FutureWarning` and
+            will raise an error in version 0.13. The keys of the
+            dict must not be names of :code:`param_dict` or
+            :code:`result_param_list`, otherwise a :code:`ValueError` is
+            raised.
+
+            Example - adding a custom KPI as column::
+
+                def heat_in_MW(model):
+                    return {"Q in MW": model.get_parameter("Q") / 1e6}
+
+                hp.sensitivity_analysis(
+                    param_dict={"T_geo": [8, 9, 10, 11]},
+                    result_param_list=["Q"],
+                    postproc_func=heat_in_MW,
+                )
 
             Example - running an exergy analysis after each offdesign solve::
 
@@ -781,9 +797,18 @@ class ModelTemplate():
         keys = list(param_dict.keys())
         input_values = np.array(list(param_dict.values())).T
 
-        # check current state of model and get nearest to current state
-        current_values = np.array([self.get_parameter(k) for k in keys])
-        start_idx = int(np.argmin(cdist([current_values], input_values)[0]))
+        # check current state of model and get nearest to current state, the
+        # current value of write-only parameters is not known
+        readable = []
+        for i, k in enumerate(keys):
+            mapped = self.parameter_lookup.get(k)
+            if not isinstance(mapped, dict) or "get" in mapped:
+                readable.append(i)
+        start_idx = 0
+        if readable:
+            current_values = [self.get_parameter(keys[i]) for i in readable]
+            distances = cdist([current_values], input_values[:, readable])[0]
+            start_idx = int(np.argmin(distances))
 
         # sort following simulations and force starting with the nearest to
         # current state
@@ -814,13 +839,32 @@ class ModelTemplate():
                 })
                 continue
 
-            if postproc_func is not None:
-                postproc_func(self)
-
-            result_rows.append({
+            result_row = {
                 **input_dict,
                 **self.get_results(result_param_list),
-            })
+            }
+            if postproc_func is not None:
+                postproc_results = postproc_func(self)
+                if postproc_results is None:
+                    postproc_results = {}
+                elif not isinstance(postproc_results, dict):
+                    warnings.warn(
+                        "The postproc_func must return a dictionary or None, "
+                        f"not {type(postproc_results).__name__}. The value "
+                        "is ignored, this will raise an error in version "
+                        "0.13.",
+                        FutureWarning, stacklevel=2
+                    )
+                    postproc_results = {}
+                duplicates = [k for k in postproc_results if k in result_row]
+                if duplicates:
+                    raise ValueError(
+                        "The postproc_func returned names that are already "
+                        "used by a parameter or result column: "
+                        f"{', '.join(map(str, duplicates))}. Rename them."
+                    )
+                result_row.update(postproc_results)
+            result_rows.append(result_row)
 
         results = pd.DataFrame(result_rows)
         results["_idx"] = order
@@ -926,9 +970,11 @@ class ModelTemplate():
         variables : dict
             Decision variables mapping parameter name to :code:`{"min": ..., "max": ...}`.
         constraints : dict, optional
-            Inequality constraints mapping parameter name to a bound, e.g.
-            :code:`{"p_extraction_1": "p_extraction_2"}` enforces
-            :code:`p_extraction_1 > p_extraction_2`.
+            Inequality constraints mapping parameter name to
+            :code:`{"min": ..., "max": ...}` with one or both bounds. A bound
+            is a number or the name of another parameter, e.g.
+            :code:`{"p_extraction_1": {"min": "p_extraction_2"}}` enforces
+            :code:`p_extraction_1 >= p_extraction_2`.
         objective : list, optional
             Names of model parameters to use as objectives.
         minimize_flags : list, optional

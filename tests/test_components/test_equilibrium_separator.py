@@ -7,6 +7,7 @@ available from its original location
 tests/test_components/test_equilibrium_separator.py
 SPDX-License-Identifier: MIT
 """
+import pytest
 from pytest import approx
 from pytest import fixture
 
@@ -122,6 +123,7 @@ def test_outlet_mass_flow_determines_inlet_state(separator_network_setup):
     assert c1.calc_T_sat() == approx(c1.T.val_SI)
 
 
+@pytest.mark.filterwarnings("ignore:A block did not converge:FutureWarning")
 def test_supercritical_inlet_does_not_converge(separator_network_setup):
     nw = separator_network_setup
     c1 = nw.get_conn("1")

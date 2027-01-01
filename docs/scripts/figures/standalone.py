@@ -1,9 +1,13 @@
 """Figures without a tutorial script, one function per figure."""
+import json
+from pathlib import Path
+
 import CoolProp.CoolProp as CP
 import numpy as np
 from matplotlib import pyplot as plt
 from matplotlib.patches import FancyArrowPatch
 
+from tespy import __datapath__
 from tespy.components import Compressor
 from tespy.components import CycleCloser
 from tespy.components import HeatExchanger
@@ -24,6 +28,7 @@ from tespy.plotting import incidence_matrix_data
 from tespy.plotting import plot_characteristic
 from tespy.plotting import plot_property_diagram
 from tespy.plotting import plot_QT_diagram
+from tespy.tools.characteristics import CharLine
 from tespy.tools.characteristics import CharMap
 from tespy.tools.characteristics import load_default_char
 
@@ -88,6 +93,25 @@ def characteristics(style):
     compressor_map = load_default_char("TurboCompressor", "char_map_pr", "DEFAULT", CharMap)
     ax = plot_characteristic(compressor_map, logo=False, title="")
     return {"thumbnails/extend/characteristics": thumbnail(ax.figure)}
+
+
+@job("data_characteristics")
+def data_characteristics(style):
+    """Default characteristic lines and maps of the tespy.data module, as
+    referenced by docs/api/data.rst (docs/scripts/generate_tespy_data_module.py)."""
+    figures = {}
+    for kind, cls in (("line", CharLine), ("map", CharMap)):
+        with open(Path(__datapath__) / f"char_{kind}s.json", encoding="utf-8") as f:
+            data = json.load(f)
+        for component, parameters in data.items():
+            for parameter, characteristics in parameters.items():
+                for name, values in characteristics.items():
+                    arrays = {key: values[key] for key in ("x", "y", "z") if key in values}
+                    title = f'Characteristic {kind} "{name}" for parameter "{parameter}"'
+                    ax = plot_characteristic(cls(**arrays), title=title, logo=False)
+                    target = f"{component}_{parameter}_{name}".replace(" ", "_")
+                    figures[Path("api", "_images", "characteristics", target)] = ax.figure
+    return figures
 
 
 def _steam_condenser(heat_exchanger):

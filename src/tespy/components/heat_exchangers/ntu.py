@@ -873,8 +873,19 @@ class NTUHeatExchanger(HeatExchanger):
     def UA_char_dependents(self):
         return self.UA_dependents()
 
+    def _is_idle(self, T_i1, T_i2, C_hot, C_cold):
+        """No temperature difference between the inlets and no temperature
+        change on both sides: :code:`UA`, :code:`NTU` and :code:`eps` are
+        undefined and any specified value fulfills its equation."""
+        return (
+            math.isinf(C_hot) and math.isinf(C_cold)
+            and round(T_i1 - T_i2, 6) == 0
+        )
+
     def _calc_eps(self):
         T_i1, T_i2, C_hot, C_cold = self._calc_capacity_rates()
+        if self.eps.is_set and self._is_idle(T_i1, T_i2, C_hot, C_cold):
+            return self.eps.val_SI
         if math.isinf(C_hot) and math.isinf(C_cold):
             return np.nan
         C_min = min(C_hot, C_cold)
@@ -888,7 +899,9 @@ class NTUHeatExchanger(HeatExchanger):
         return 0.0 if math.isinf(C_max) else min(C_hot, C_cold) / C_max
 
     def _calc_NTU(self):
-        _, _, C_hot, C_cold = self._calc_capacity_rates()
+        T_i1, T_i2, C_hot, C_cold = self._calc_capacity_rates()
+        if self.NTU.is_set and self._is_idle(T_i1, T_i2, C_hot, C_cold):
+            return self.NTU.val_SI
         C_min = min(C_hot, C_cold)
         if math.isinf(C_min):
             return np.nan
@@ -896,6 +909,8 @@ class NTUHeatExchanger(HeatExchanger):
 
     def _calc_UA(self):
         T_i1, T_i2, C_hot, C_cold = self._calc_capacity_rates()
+        if self._is_idle(T_i1, T_i2, C_hot, C_cold):
+            return self.UA.val_SI if self.UA.is_set else np.nan
         if math.isinf(C_hot) and math.isinf(C_cold):
             return -self.Q.val_SI / (T_i1 - T_i2)
         C_min = min(C_hot, C_cold)

@@ -34,6 +34,8 @@ from tespy.tools.helpers import _numeric_deriv
 
 _LMTD_SMOOTHING_EPS = 0.001
 _LMTD_SMOOTHING_XI = 5.0
+# enthalpy differences in J/kg below this value are numerical noise
+_DH_MAX_ZERO = 1e-3
 
 
 def smoothed_lmtd(td_a, td_b):
@@ -600,10 +602,10 @@ class HeatExchanger(Component):
         ttd_l = self.ttd_l.val_SI
         if ttd_u < 0 or ttd_l < 0:
             return np.nan
-        elif round(ttd_l, 6) == round(ttd_u, 6):
-            return ttd_l
         elif round(ttd_l, 6) == 0 or round(ttd_u, 6) == 0:
             return np.nan
+        elif round(ttd_l, 6) == round(ttd_u, 6):
+            return ttd_l
         return (ttd_l - ttd_u) / math.log(ttd_l / ttd_u)
 
     def _calc_UA(self):
@@ -614,11 +616,21 @@ class HeatExchanger(Component):
             return np.nan
         return abs(self.Q.val_SI) / self.UA.val_SI
 
+    def _calc_eff(self, parameter, dh, dh_max):
+        if abs(dh_max) < _DH_MAX_ZERO:
+            # without transferable heat the effectiveness is undefined, any
+            # specified value fulfills its equation
+            if parameter.is_set:
+                return parameter.val_SI
+            return np.nan
+        return dh / dh_max
+
     def _calc_eff_hot(self):
         try:
-            return (
-                (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-                / self.calc_dh_max_hot()
+            return self._calc_eff(
+                self.eff_hot,
+                self.outl[0].h.val_SI - self.inl[0].h.val_SI,
+                self.calc_dh_max_hot()
             )
         except ValueError:
             logger.debug(
@@ -630,9 +642,10 @@ class HeatExchanger(Component):
 
     def _calc_eff_cold(self):
         try:
-            return (
-                (self.outl[1].h.val_SI - self.inl[1].h.val_SI)
-                / self.calc_dh_max_cold()
+            return self._calc_eff(
+                self.eff_cold,
+                self.outl[1].h.val_SI - self.inl[1].h.val_SI,
+                self.calc_dh_max_cold()
             )
         except ValueError:
             logger.debug(

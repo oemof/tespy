@@ -25,8 +25,10 @@ from tespy.components import Desuperheater
 from tespy.components import HeatExchanger
 from tespy.components import HeatSink
 from tespy.components import MovingBoundaryHeatExchanger
+from tespy.components import NTUHeatExchanger
 from tespy.components import ParabolicTrough
 from tespy.components import ParallelFlowHeatExchanger
+from tespy.components import Pipe
 from tespy.components import SectionedHeatExchanger
 from tespy.components import SimpleHeatExchanger
 from tespy.components import Sink
@@ -1441,3 +1443,79 @@ class TestParameterAliases:
         with warnings.catch_warnings():
             warnings.simplefilter("error", FutureWarning)
             hx.set_attr(offdesign=["UA_cecchinato"], td_pinch=5)
+
+
+class TestUndefinedResults:
+    """Without temperature difference the heat transfer coefficient and the
+    effectiveness are undefined. They must be reported as nan and not raise a
+    ZeroDivisionError or return numerical noise."""
+
+    @staticmethod
+    def _solve(instance, T_hot, T_cold, fluid="water"):
+        nw = Network(iterinfo=False)
+        nw.units.set_defaults(temperature="degC", pressure="bar")
+        c1 = Connection(Source("hot in"), "out1", instance, "in1")
+        c2 = Connection(instance, "out1", Sink("hot out"), "in1")
+        c3 = Connection(Source("cold in"), "out1", instance, "in2")
+        c4 = Connection(instance, "out2", Sink("cold out"), "in1")
+        nw.add_conns(c1, c2, c3, c4)
+        c1.set_attr(fluid={fluid: 1}, m=1, T=T_hot, p=3)
+        c3.set_attr(fluid={fluid: 1}, m=1, T=T_cold, p=3)
+        instance.set_attr(pr1=1, pr2=1)
+        nw.solve("design")
+        nw.assert_convergence()
+
+    @mark.parametrize("fluid", ["water", "air", "R134a"])
+    @mark.parametrize("component", [
+        HeatExchanger, ParallelFlowHeatExchanger, NTUHeatExchanger,
+        MovingBoundaryHeatExchanger, SectionedHeatExchanger
+    ])
+    def test_equal_inlet_temperatures(self, component, fluid):
+        instance = component("heat exchanger")
+        instance.set_attr(Q=0)
+        if component is NTUHeatExchanger:
+            instance.set_attr(flow_arrangement="counterflow")
+        self._solve(instance, 20, 20, fluid)
+
+        for key in ["eff_hot", "eff_cold", "eff_max", "eps", "NTU"]:
+            if key in instance.parameters:
+                assert math.isnan(instance.get_attr(key).val)
+        # the sum over the sections without heat transfer is zero
+        if not isinstance(instance, SectionedHeatExchanger):
+            assert math.isnan(instance.UA.val)
+
+    @mark.parametrize("parameter", ["UA", "NTU", "eps", "eff_hot"])
+    def test_ntu_equal_inlet_temperatures_keeps_specification(self, parameter):
+        instance = NTUHeatExchanger("heat exchanger")
+        instance.set_attr(flow_arrangement="counterflow", **{parameter: 0.5})
+        self._solve(instance, 20, 20)
+
+        assert instance.Q.val == approx(0, abs=1e-3)
+        assert instance.get_attr(parameter).val_SI == 0.5
+
+    def test_ideal_balanced_heat_exchanger(self):
+        instance = HeatExchanger("heat exchanger")
+        instance.set_attr(ttd_u=0)
+        self._solve(instance, 80, 20)
+
+        assert instance.ttd_l.val == approx(0, abs=1e-6)
+        assert instance.eff_max.val == approx(1)
+        assert math.isnan(instance.UA.val)
+
+    @mark.parametrize("fluid", ["water", "R134a"])
+    @mark.parametrize("T_in", [20, 120])
+    @mark.parametrize("component", [SimpleHeatExchanger, Pipe])
+    def test_outlet_at_ambient_temperature(self, component, T_in, fluid):
+        nw = Network(iterinfo=False)
+        nw.units.set_defaults(temperature="degC", pressure="bar")
+        instance = component("heat exchanger")
+        c1 = Connection(Source("source"), "out1", instance, "in1")
+        c2 = Connection(instance, "out1", Sink("sink"), "in1")
+        nw.add_conns(c1, c2)
+        c1.set_attr(fluid={fluid: 1}, m=1, T=T_in, p=3)
+        c2.set_attr(T=20)
+        instance.set_attr(pr=1, Tamb=20)
+        nw.solve("design")
+        nw.assert_convergence()
+
+        assert math.isnan(instance.UA.val)

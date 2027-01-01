@@ -49,6 +49,11 @@ Bug Fixes
   temperatures of a heat exchanger are repaired by the pressure, if the state
   is two-phase or has a vapor quality specification
   (`3872591 <https://github.com/oemof/tespy/commit/3872591>`__).
+- Heat exchangers and pipes without temperature difference, e.g. with equal
+  inlet temperatures or with the outlet at ambient temperature, do not crash in
+  postprocessing anymore. :code:`UA`, :code:`NTU` and the effectiveness are
+  undefined in this case and reported as :code:`nan`
+  (`PR #1188 <https://github.com/oemof/tespy/pull/1188>`__).
 
 Deprecations
 ############

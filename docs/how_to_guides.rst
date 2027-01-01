@@ -22,6 +22,16 @@ different applications see the :ref:`model library <model_library_label>`.
         .. image:: /_static/images/thumbnails/how_to_guides/heat_pump_stepwise_darkmode.svg
             :class: only-dark
 
+    .. grid-item-card::  Pinch a heat recovery steam generator: one pinch for many heat exchangers and double pinch
+        :link: tutorial_hrsg_label
+        :link-type: ref
+
+        .. image:: /_static/images/tutorials/hrsg_steam_supply/flowsheet.svg
+            :class: only-light
+
+        .. image:: /_static/images/tutorials/hrsg_steam_supply/flowsheet_darkmode.svg
+            :class: only-dark
+
     .. grid-item-card::  Generate stable starting values
         :link: tutorial_starting_values_label
         :link-type: ref
@@ -114,6 +124,7 @@ different applications see the :ref:`model library <model_library_label>`.
     :hidden:
 
     how_to_guides/heat_pump_steps
+    how_to_guides/hrsg_process_steam
     how_to_guides/starting_values
     how_to_guides/debugging
     how_to_guides/advanced_debugging

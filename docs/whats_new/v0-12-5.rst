@@ -85,6 +85,12 @@ Documentation
   documentation now describes the fraction of a binary incompressible mixture
   as the secondary component fraction listed by CoolProp
   (`#789 <https://github.com/oemof/tespy/issues/789>`__).
+- The tutorial on the heat recovery steam generator is now a how-to guide
+  that builds a combined heat and power plant step by step, starting with the
+  gas turbine. It shows how to specify one pinch for many heat exchangers
+  with a :code:`UserDefinedEquation` and how to set up a double pinch
+  (:ref:`tutorial_hrsg_label`)
+  (`PR #XXXX <https://github.com/oemof/tespy/pull/XXXX>`__).
 
 Contributors
 ############

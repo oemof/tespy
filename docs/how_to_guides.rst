@@ -22,7 +22,7 @@ different applications see the :ref:`model library <model_library_label>`.
         .. image:: /_static/images/thumbnails/how_to_guides/heat_pump_stepwise_darkmode.svg
             :class: only-dark
 
-    .. grid-item-card::  Build a combined heat and power plant step by step
+    .. grid-item-card::  Pinch a heat recovery steam generator: one pinch for many heat exchangers and double pinch
         :link: tutorial_hrsg_label
         :link-type: ref
 

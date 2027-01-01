@@ -49,6 +49,11 @@ Bug Fixes
   temperatures of a heat exchanger are repaired by the pressure, if the state
   is two-phase or has a vapor quality specification
   (`3872591 <https://github.com/oemof/tespy/commit/3872591>`__).
+- A :code:`wind_velocity` of the
+  :py:class:`~tespy.components.piping.pipe.Pipe` below the minimum of
+  1e-6 m/s is raised to the minimum in every unit. Before, a value of 0
+  crashed the heat loss calculation, and the check ignored the unit
+  (`PR #1187 <https://github.com/oemof/tespy/pull/1187>`__).
 
 Deprecations
 ############
@@ -94,3 +99,4 @@ Contributors
 - mekkyz (`@mekkyz <https://github.com/mekkyz>`__)
 - grumpyboomer (`@grumpyboomer <https://github.com/grumpyboomer>`__)
 - Jan Rusak (`@JRusak <https://github.com/JRusak>`__)
+- Thando Frans (`@thandofrans28-ship-it <https://github.com/thandofrans28-ship-it>`__)

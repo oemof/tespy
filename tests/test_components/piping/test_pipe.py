@@ -50,6 +50,14 @@ HAZEN_WILLIAMS_CASES = [
     ("outlet_pressure", 10, {}, {"p": 10}),
 ]
 
+# (id, wind velocity, unit, wind velocity in m/s after preprocessing)
+WIND_VELOCITY_CASES = [
+    ("zero", 0, "m/s", 1e-6),
+    ("zero_other_unit", 0, "km/h", 1e-6),
+    ("below_minimum_other_unit", 2e-6, "km/h", 1e-6),
+    ("above_minimum", 2, "km/h", 2 / 3.6),
+]
+
 
 class TestPipe:
 
@@ -184,3 +192,25 @@ class TestPipe:
         setup.nw.solve("design")
         setup.nw.assert_convergence()
         assert setup.c1.m.val_SI == approx(m)
+
+    @mark.parametrize(
+        "wind_velocity, unit, expected",
+        [case[1:] for case in WIND_VELOCITY_CASES],
+        ids=[case[0] for case in WIND_VELOCITY_CASES]
+    )
+    def test_pipe_wind_velocity_minimum(
+            self, pipe_heat_loss, wind_velocity, unit, expected
+        ):
+        setup: SimpleNamespace = pipe_heat_loss
+        Q_ = setup.nw.units.ureg.Quantity
+        container = setup.instance.wind_velocity
+        setup.instance.set_attr(
+            pipe_thickness=0.003, insulation_thickness=0.05,
+            insulation_tc=0.035, environment_media="air",
+            wind_velocity=Q_(wind_velocity, unit)
+        )
+        setup.nw.solve("design", init_only=True)
+
+        assert container.val_SI == approx(expected)
+        assert container.val_with_unit.to("m/s").magnitude == approx(expected)
+        assert container.val_with_unit.units == Q_(1, unit).units

@@ -30,7 +30,6 @@ from tespy.tools.fluid_properties import h_mix_pT
 from tespy.tools.fluid_properties import s_mix_ph
 from tespy.tools.fluid_properties import single_fluid
 from tespy.tools.helpers import _get_dependents
-from tespy.tools.helpers import _numeric_deriv
 
 _LMTD_SMOOTHING_EPS = 0.001
 _LMTD_SMOOTHING_XI = 5.0
@@ -600,10 +599,10 @@ class HeatExchanger(Component):
         ttd_l = self.ttd_l.val_SI
         if ttd_u < 0 or ttd_l < 0:
             return np.nan
-        elif round(ttd_l, 6) == round(ttd_u, 6):
-            return ttd_l
         elif round(ttd_l, 6) == 0 or round(ttd_u, 6) == 0:
             return np.nan
+        elif round(ttd_l, 6) == round(ttd_u, 6):
+            return ttd_l
         return (ttd_l - ttd_u) / math.log(ttd_l / ttd_u)
 
     def _calc_UA(self):
@@ -614,11 +613,24 @@ class HeatExchanger(Component):
             return np.nan
         return abs(self.Q.val_SI) / self.UA.val_SI
 
+    def _inlet_temperatures_equal(self):
+        # same resolution as the terminal temperature differences of the
+        # logarithmic mean temperature difference
+        return round(self.inl[0].T.val_SI - self.inl[1].T.val_SI, 6) == 0
+
+    def _calc_eff(self, parameter, dh, calc_dh_max):
+        if self._inlet_temperatures_equal():
+            # without transferable heat the effectiveness is undefined, any
+            # specified value fulfills its equation
+            return parameter.val_SI if parameter.is_set else np.nan
+        return dh / calc_dh_max()
+
     def _calc_eff_hot(self):
         try:
-            return (
-                (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-                / self.calc_dh_max_hot()
+            return self._calc_eff(
+                self.eff_hot,
+                self.outl[0].h.val_SI - self.inl[0].h.val_SI,
+                self.calc_dh_max_hot
             )
         except ValueError:
             logger.debug(
@@ -630,9 +642,10 @@ class HeatExchanger(Component):
 
     def _calc_eff_cold(self):
         try:
-            return (
-                (self.outl[1].h.val_SI - self.inl[1].h.val_SI)
-                / self.calc_dh_max_cold()
+            return self._calc_eff(
+                self.eff_cold,
+                self.outl[1].h.val_SI - self.inl[1].h.val_SI,
+                self.calc_dh_max_cold
             )
         except ValueError:
             logger.debug(
@@ -643,7 +656,10 @@ class HeatExchanger(Component):
             return np.nan
 
     def _calc_eff_max(self):
-        return max(self.eff_hot.val_SI, self.eff_cold.val_SI)
+        if self._inlet_temperatures_equal():
+            return self.eff_max.val_SI if self.eff_max.is_set else np.nan
+        # other than max, np.max returns nan if any of the values is nan
+        return float(np.max([self.eff_hot.val_SI, self.eff_cold.val_SI]))
 
     def calculate_lmtd(self):
         r"""Calculate the logarithmic mean temperature difference during
@@ -1408,7 +1424,9 @@ class HeatExchanger(Component):
             Cold-side temperatures at each step boundary.
         postprocess : bool
             When :code:`True`, returns an array of :code:`nan` if any
-            temperature difference is non-positive (used for result reporting).
+            temperature difference is negative, and :code:`nan` for the
+            sections next to a temperature difference of zero (used for
+            result reporting).
             When :code:`False` (default), each section is evaluated with
             :py:func:`smoothed_lmtd
             <tespy.components.heat_exchangers.base.smoothed_lmtd>`.
@@ -1420,19 +1438,16 @@ class HeatExchanger(Component):
         """
         td_at_steps = T_steps_hot - T_steps_cold
         if postprocess:
-            truly_negative = td_at_steps[td_at_steps <= 0]
-            if len(truly_negative) and (truly_negative < -1e-6).any():
+            if (td_at_steps < -1e-6).any():
                 return np.ones(len(td_at_steps) - 1) * np.nan
-            td_at_steps[td_at_steps <= 0] = abs(td_at_steps[td_at_steps <= 0])
-            td_at_steps[td_at_steps <= 0] = 1e-6
+            # round is required because tiny differences may cause
+            # inconsistencies due to rounding errors
+            td_at_steps = np.round(np.abs(td_at_steps), 6)
             return np.array([
-                (td_at_steps[i + 1] - td_at_steps[i])
-                / math.log(td_at_steps[i + 1] / td_at_steps[i])
-                # round is required because tiny differences may cause
-                # inconsistencies due to rounding errors
-                if round(td_at_steps[i + 1], 6) != round(td_at_steps[i], 6)
-                else td_at_steps[i + 1]
-                for i in range(len(td_at_steps) - 1)
+                np.nan if td_a == 0 or td_b == 0
+                else td_b if td_a == td_b
+                else (td_b - td_a) / math.log(td_b / td_a)
+                for td_a, td_b in zip(td_at_steps[:-1], td_at_steps[1:])
             ])
         return np.array([
             smoothed_lmtd(td_at_steps[i], td_at_steps[i + 1])

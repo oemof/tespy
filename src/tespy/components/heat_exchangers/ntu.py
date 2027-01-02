@@ -603,7 +603,7 @@ class NTUHeatExchanger(HeatExchanger):
                 "heat transfer coefficient linking heat transfer and "
                 "effectiveness through the NTU relation"
             ),
-            calc=self._calc_UA, calc_deps=["Q"]
+            calc=self._calc_UA, calc_deps=["Q", "ttd_u", "ttd_l"]
         )
         params["UA_char"] = OptionalEquation(
             elements=["UA_char1", "UA_char2"],
@@ -873,8 +873,19 @@ class NTUHeatExchanger(HeatExchanger):
     def UA_char_dependents(self):
         return self.UA_dependents()
 
+    def _is_idle(self, C_hot, C_cold):
+        # no temperature difference between the inlets and no temperature
+        # change on both sides: UA, NTU and eps are undefined and any
+        # specified value fulfills its equation
+        return (
+            math.isinf(C_hot) and math.isinf(C_cold)
+            and self._inlet_temperatures_equal()
+        )
+
     def _calc_eps(self):
         T_i1, T_i2, C_hot, C_cold = self._calc_capacity_rates()
+        if self.eps.is_set and self._is_idle(C_hot, C_cold):
+            return self.eps.val_SI
         if math.isinf(C_hot) and math.isinf(C_cold):
             return np.nan
         C_min = min(C_hot, C_cold)
@@ -889,6 +900,8 @@ class NTUHeatExchanger(HeatExchanger):
 
     def _calc_NTU(self):
         _, _, C_hot, C_cold = self._calc_capacity_rates()
+        if self.NTU.is_set and self._is_idle(C_hot, C_cold):
+            return self.NTU.val_SI
         C_min = min(C_hot, C_cold)
         if math.isinf(C_min):
             return np.nan
@@ -896,6 +909,12 @@ class NTUHeatExchanger(HeatExchanger):
 
     def _calc_UA(self):
         T_i1, T_i2, C_hot, C_cold = self._calc_capacity_rates()
+        if self._is_idle(C_hot, C_cold):
+            return self.UA.val_SI if self.UA.is_set else np.nan
+        if round(self.ttd_u.val_SI, 6) <= 0 or round(self.ttd_l.val_SI, 6) <= 0:
+            # an outlet at the inlet temperature of the other side requires
+            # an infinite heat transfer coefficient in every flow arrangement
+            return np.nan
         if math.isinf(C_hot) and math.isinf(C_cold):
             return -self.Q.val_SI / (T_i1 - T_i2)
         C_min = min(C_hot, C_cold)

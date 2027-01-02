@@ -256,6 +256,8 @@ class SimpleHeatExchanger(Component):
             return np.nan
         ttd_1 = self.inl[0].T.val_SI - self.Tamb.val_SI
         ttd_2 = self.outl[0].T.val_SI - self.Tamb.val_SI
+        if round(ttd_1, 6) == 0 or round(ttd_2, 6) == 0:
+            return np.nan
         if ttd_1 / ttd_2 < 0:
             return np.nan
         if round(ttd_1, 6) == round(ttd_2, 6):

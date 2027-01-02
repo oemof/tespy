@@ -54,6 +54,11 @@ Bug Fixes
   1e-6 m/s is raised to the minimum in every unit. Before, a value of 0
   crashed the heat loss calculation, and the check ignored the unit
   (`PR #1187 <https://github.com/oemof/tespy/pull/1187>`__).
+- Heat exchangers and pipes without temperature difference, e.g. with equal
+  inlet temperatures or with the outlet at ambient temperature, do not crash in
+  postprocessing anymore. :code:`UA`, :code:`NTU` and the effectiveness are
+  undefined in this case and reported as :code:`nan`
+  (`PR #1188 <https://github.com/oemof/tespy/pull/1188>`__).
 
 Deprecations
 ############

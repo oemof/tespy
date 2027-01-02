@@ -1477,12 +1477,11 @@ class TestUndefinedResults:
             instance.set_attr(flow_arrangement="counterflow")
         self._solve(instance, 20, 20, fluid)
 
-        for key in ["eff_hot", "eff_cold", "eff_max", "eps", "NTU"]:
+        for key in [
+                "UA", "lmtd", "eff_hot", "eff_cold", "eff_max", "eps", "NTU"
+            ]:
             if key in instance.parameters:
-                assert math.isnan(instance.get_attr(key).val)
-        # the sum over the sections without heat transfer is zero
-        if not isinstance(instance, SectionedHeatExchanger):
-            assert math.isnan(instance.UA.val)
+                assert np.isnan(instance.get_attr(key).val)
 
     @mark.parametrize("parameter", ["UA", "NTU", "eps", "eff_hot"])
     def test_ntu_equal_inlet_temperatures_keeps_specification(self, parameter):
@@ -1493,14 +1492,53 @@ class TestUndefinedResults:
         assert instance.Q.val == approx(0, abs=1e-3)
         assert instance.get_attr(parameter).val_SI == 0.5
 
-    def test_ideal_balanced_heat_exchanger(self):
-        instance = HeatExchanger("heat exchanger")
+    @mark.parametrize("parameter", ["eff_hot", "eff_cold", "eff_max"])
+    @mark.parametrize("component", [HeatExchanger, NTUHeatExchanger])
+    def test_equal_inlet_temperatures_keeps_effectiveness(
+            self, component, parameter
+        ):
+        instance = component("heat exchanger")
+        instance.set_attr(**{parameter: 0.5})
+        if component is NTUHeatExchanger:
+            instance.set_attr(flow_arrangement="counterflow")
+        self._solve(instance, 20, 20)
+
+        assert instance.Q.val == approx(0, abs=1e-3)
+        for key in ["eff_hot", "eff_cold", "eff_max"]:
+            if key == parameter:
+                assert instance.get_attr(key).val_SI == 0.5
+            else:
+                assert np.isnan(instance.get_attr(key).val)
+
+    @mark.parametrize("component", [HeatExchanger, NTUHeatExchanger])
+    def test_results_undefined_below_same_temperature_difference(
+            self, component
+        ):
+        instance = component("heat exchanger")
+        instance.set_attr(Q=0)
+        if component is NTUHeatExchanger:
+            instance.set_attr(flow_arrangement="counterflow")
+        self._solve(instance, 20 + 4e-7, 20)
+
+        for key in ["UA", "eff_hot", "eff_cold", "eff_max"]:
+            assert np.isnan(instance.get_attr(key).val)
+
+    @mark.parametrize("component", [
+        HeatExchanger, NTUHeatExchanger, MovingBoundaryHeatExchanger,
+        SectionedHeatExchanger
+    ])
+    def test_ideal_balanced_heat_exchanger(self, component):
+        instance = component("heat exchanger")
         instance.set_attr(ttd_u=0)
+        if component is NTUHeatExchanger:
+            instance.set_attr(flow_arrangement="counterflow")
         self._solve(instance, 80, 20)
 
         assert instance.ttd_l.val == approx(0, abs=1e-6)
         assert instance.eff_max.val == approx(1)
-        assert math.isnan(instance.UA.val)
+        for key in ["UA", "lmtd", "NTU"]:
+            if key in instance.parameters:
+                assert np.isnan(instance.get_attr(key).val)
 
     @mark.parametrize("fluid", ["water", "R134a"])
     @mark.parametrize("T_in", [20, 120])
@@ -1518,4 +1556,4 @@ class TestUndefinedResults:
         nw.solve("design")
         nw.assert_convergence()
 
-        assert math.isnan(instance.UA.val)
+        assert np.isnan(instance.UA.val)

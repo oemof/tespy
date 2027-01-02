@@ -10,6 +10,7 @@ tests/test_components/test_reactors.py
 SPDX-License-Identifier: MIT
 """
 from pytest import approx
+from pytest import mark
 
 from tespy.components import FuelCell
 from tespy.components import PowerSink
@@ -299,6 +300,16 @@ class TestFuelCell:
         self.nw.assert_convergence()
         msg = f"Value of heat must be {Q}, is {self.instance.Q.val}."
         assert approx(Q) == self.instance.Q.val, msg
+
+    @mark.parametrize("eta", [0.45, 0.6])
+    def test_FuelCell_energy_balance(self, eta):
+        """The energy of the hydrogen leaves as power and as heat."""
+        # the gases and the water are at the reference state
+        self.nw.get_conn("h2o").set_attr(T=25)
+        self.instance.set_attr(pr=1, eta=eta, P=-200e3)
+        self.nw.solve("design")
+        self.nw.assert_convergence()
+        assert self.instance.Q.val_SI == approx(-200e3 * (1 / eta - 1))
 
     def test_FuelCell_long_fluid_names(self):
         """Oxygen and hydrogen may have any of their names."""

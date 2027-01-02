@@ -165,10 +165,10 @@ class FuelCell(Component):
     >>> water_out.set_attr(T=50)
     >>> nw.solve('design')
     >>> round(cw_in.m.val, 1)
-    10.2
+    3.9
     >>> Q = fc.Q.val / 1e3
     >>> round(Q, 0)
-    -642.0
+    -242.0
     >>> round(fc.eta.val, 2)
     0.45
     """
@@ -479,13 +479,13 @@ class FuelCell(Component):
             .. math::
 
                 \begin{split}
-                0=&P + \dot{m}_\text{out,2}\cdot\left(h_\text{out,2}-
+                0=&P - \dot{m}_\text{out,2}\cdot\left(h_\text{out,2}-
                 h_\text{out,2,ref}\right)\\
-                &+\dot{m}_\text{in,1}\cdot\left( h_\text{out,1} -
+                &-\dot{m}_\text{in,1}\cdot\left( h_\text{out,1} -
                 h_\text{in,1} \right)\\
-                & -\dot{m}_\text{in,2} \cdot \left( h_\text{in,2} -
+                & +\dot{m}_\text{in,2} \cdot \left( h_\text{in,2} -
                 h_\text{in,2,ref} \right)\\
-                & -\dot{m}_\text{in,3} \cdot \left( h_\text{in,3} -
+                & +\dot{m}_\text{in,3} \cdot \left( h_\text{in,3} -
                 h_\text{in,3,ref} - e_0\right)\\
                 \end{split}
 
@@ -509,34 +509,34 @@ class FuelCell(Component):
         # derivatives cooling water inlet
         i = self.inl[0]
         if i.m.is_var:
-            self.jacobian[k, i.m.J_col] = self.outl[0].h.val_SI - i.h.val_SI
+            self.jacobian[k, i.m.J_col] = i.h.val_SI - self.outl[0].h.val_SI
         if i.h.is_var:
-            self.jacobian[k, i.h.J_col] = -i.m.val_SI
+            self.jacobian[k, i.h.J_col] = i.m.val_SI
         # derivative cooling water outlet
         o = self.outl[0]
         if o.h.is_var:
-            self.jacobian[k, o.h.J_col] = self.inl[0].m.val_SI
+            self.jacobian[k, o.h.J_col] = -self.inl[0].m.val_SI
 
         # derivatives water outlet
         o = self.outl[1]
         if o.m.is_var:
-            self.jacobian[k, o.m.J_col] = o.h.val_SI - self.h_refh2o
+            self.jacobian[k, o.m.J_col] = -(o.h.val_SI - self.h_refh2o)
         if o.h.is_var:
-            self.jacobian[k, o.h.J_col] = o.m.val_SI
+            self.jacobian[k, o.h.J_col] = -o.m.val_SI
 
         # derivatives oxygen inlet
         i = self.inl[1]
         if i.m.is_var:
-            self.jacobian[k, i.m.J_col] = -(i.h.val_SI - self.h_refo2)
+            self.jacobian[k, i.m.J_col] = i.h.val_SI - self.h_refo2
         if i.h.is_var:
-            self.jacobian[k, i.h.J_col] = -i.m.val_SI
+            self.jacobian[k, i.h.J_col] = i.m.val_SI
 
         # derivatives hydrogen inlet
         i = self.inl[2]
         if i.m.is_var:
-            self.jacobian[k, i.m.J_col] = -(i.h.val_SI - self.h_refh2 - self.e0)
+            self.jacobian[k, i.m.J_col] = i.h.val_SI - self.h_refh2 - self.e0
         if i.h.is_var:
-            self.jacobian[k, i.h.J_col] = -i.m.val_SI
+            self.jacobian[k, i.h.J_col] = i.m.val_SI
 
         # derivatives for variable P
         if self.P.is_var:
@@ -636,17 +636,17 @@ class FuelCell(Component):
         Returns
         -------
         P : float
-            Value of power output.
+            Value of power output, negative as it leaves the fuel cell.
 
             .. math::
 
                 \begin{split}
-                P = & +\dot{m}_{in,2} \cdot \left( h_{in,2} - h_{in,2,ref}
+                P = & -\dot{m}_{in,2} \cdot \left( h_{in,2} - h_{in,2,ref}
                 \right)\\
-                & + \dot{m}_{in,3} \cdot \left( h_{in,3} - h_{in,3,ref} - e_0
+                & - \dot{m}_{in,3} \cdot \left( h_{in,3} - h_{in,3,ref} - e_0
                 \right)\\
-                & - \dot{m}_{in,1} \cdot \left( h_{out,1} - h_{in,1} \right)\\
-                & - \dot{m}_{out,2} \cdot \left( h_{out,2} - h_{out,2,ref}
+                & + \dot{m}_{in,1} \cdot \left( h_{out,1} - h_{in,1} \right)\\
+                & + \dot{m}_{out,2} \cdot \left( h_{out,2} - h_{out,2,ref}
                 \right)\\
                 \end{split}
 
@@ -656,17 +656,16 @@ class FuelCell(Component):
         the produced water must be liquid as proposed in the calculation of
         the minimum specific energy for oxidation:
         :py:meth:`tespy.components.reactors.fuel_cell.FuelCell.calc_e0`.
-        The part of the equation regarding the cooling water is implemented
-        with negative sign as the energy for cooling is extracted from the
-        reactor.
+        The energy for cooling is extracted from the reactor and reduces the
+        magnitude of the power output.
         - Reference temperature: 298.15 K.
         - Reference pressure: 1 bar.
         """
         val = (
-            self.inl[2].m.val_SI * (self.inl[2].h.val_SI - self.h_refh2 - self.e0)
-            + self.inl[1].m.val_SI * (self.inl[1].h.val_SI - self.h_refo2)
-            - self.inl[0].m.val_SI * (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
-            - self.outl[1].m.val_SI * (self.outl[1].h.val_SI - self.h_refh2o)
+            -self.inl[2].m.val_SI * (self.inl[2].h.val_SI - self.h_refh2 - self.e0)
+            - self.inl[1].m.val_SI * (self.inl[1].h.val_SI - self.h_refo2)
+            + self.inl[0].m.val_SI * (self.outl[0].h.val_SI - self.inl[0].h.val_SI)
+            + self.outl[1].m.val_SI * (self.outl[1].h.val_SI - self.h_refh2o)
         )
         return val
 

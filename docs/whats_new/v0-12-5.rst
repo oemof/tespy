@@ -59,6 +59,11 @@ Bug Fixes
   postprocessing anymore. :code:`UA`, :code:`NTU` and the effectiveness are
   undefined in this case and reported as :code:`nan`
   (`PR #1188 <https://github.com/oemof/tespy/pull/1188>`__).
+- The energy balance of the
+  :py:class:`~tespy.components.reactors.fuel_cell.FuelCell` subtracts the power
+  output from the energy of the hydrogen. Before, it was added, so the heat was
+  too high by twice the power output
+  (`PR #1189 <https://github.com/oemof/tespy/pull/1189>`__).
 
 Deprecations
 ############

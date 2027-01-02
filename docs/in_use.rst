@@ -6,13 +6,14 @@
 TESPy in Use
 ############
 
-The following links show lists of published research, projects built with TESPy
-and some of the validation work of the framework
+The following links show projects built with TESPy and the list of published
+research. How the results of TESPy are checked is described on the page
+:ref:`validation and benchmarks <benchmarks_label>`.
 
-.. grid:: 1 2 3 3
+.. grid:: 1 2 2 2
     :gutter: 1
 
-    .. grid-item-card::  Publications and projects
+    .. grid-item-card::  Projects and applications
         :link: tespy_in_use_label
         :link-type: ref
 
@@ -22,21 +23,10 @@ and some of the validation work of the framework
         .. image:: /_static/images/thumbnails/in_use/example_darkmode.svg
             :class: only-dark
 
-        Papers, dashboards and applications built with tespy
+        Dashboards, applications and papers with open source models built
+        with TESPy
 
-    .. grid-item-card::  Validation and Benchmarks
-        :link: benchmarks_label
-        :link-type: ref
-
-        .. image:: /_static/images/thumbnails/in_use/benchmark.svg
-            :class: only-light
-
-        .. image:: /_static/images/thumbnails/in_use/benchmark_darkmode.svg
-            :class: only-dark
-
-        How the results are checked against literature and industry software
-
-    .. grid-item-card::  Publications using TESPy
+    .. grid-item-card::  Publication list
         :link: publications_label
         :link-type: ref
 
@@ -46,10 +36,11 @@ and some of the validation work of the framework
         .. image:: /_static/images/thumbnails/in_use/literature_darkmode.svg
             :class: only-dark
 
+        Publications that use or cite TESPy
+
 ..  toctree::
     :maxdepth: 1
     :hidden:
 
     in_use/example_publications
-    in_use/validation
     in_use/literature

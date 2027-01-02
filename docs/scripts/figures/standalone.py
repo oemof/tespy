@@ -1,6 +1,8 @@
 """Figures without a tutorial script, one function per figure."""
 import json
+import os
 from pathlib import Path
+from xml.etree import ElementTree
 
 import CoolProp.CoolProp as CP
 import numpy as np
@@ -298,3 +300,67 @@ def solver(nw, style):
         arrowstyle="-|>", mutation_scale=12, linewidth=2, color=style.muted
     ))
     return {"thumbnails/building_blocks/solver": thumbnail(fig, axis_lines=False)}
+
+
+#: Flowsheets of the literature benchmark shown in its thumbnail, by row.
+BENCHMARK_FLOWSHEETS = (
+    (
+        "zeotropic_heat_pump/flowsheet_heat_pump",
+        "kalina/flowsheet_unterhaching",
+        "cgam/flowsheet_cgam",
+        "sco2_recompression/flowsheet_recompression",
+    ),
+    (
+        "brayton_heat_pump/flowsheet_intercooled_reheated",
+        "orc_kirchstockach/flowsheet_kirchstockach",
+        "ptes/flowsheet_ptes",
+        "trigeneration/flowsheet_absorption_chiller",
+    ),
+)
+
+
+@job("literature_benchmark")
+def literature_benchmark(style):
+    """Mosaic of flowsheets of the TESPy literature benchmark without their
+    labels. Needs a checkout of https://github.com/fwitte/tespy-literature-benchmark
+    in the environment variable :code:`TESPY_LITERATURE_BENCHMARK` and is
+    skipped without it."""
+    checkout = os.environ.get("TESPY_LITERATURE_BENCHMARK")
+    if checkout is None:
+        return {}
+    svg = "http://www.w3.org/2000/svg"
+    ElementTree.register_namespace("", svg)
+    suffix = "_darkmode" if style.dark else ""
+    width, gap = 600, 12
+    mosaic = ElementTree.Element(f"{{{svg}}}svg")
+    y = 0
+    for row in BENCHMARK_FLOWSHEETS:
+        flowsheets = []
+        for name in row:
+            root = ElementTree.parse(Path(checkout) / f"{name}{suffix}.svg").getroot()
+            for parent in list(root.iter()):
+                for child in list(parent):
+                    if "aria-label" in child.attrib or not child.tag.startswith(f"{{{svg}}}"):
+                        parent.remove(child)
+                for key in [key for key in parent.attrib if key.startswith("{")]:
+                    del parent.attrib[key]
+            flowsheets.append(root)
+        aspects = [
+            float(root.get("viewBox").split()[2]) / float(root.get("viewBox").split()[3])
+            for root in flowsheets
+        ]
+        height = (width - gap * (len(row) - 1)) / sum(aspects)
+        x = 0
+        for root, aspect in zip(flowsheets, aspects):
+            root.attrib.update(
+                x=f"{x:.2f}", y=f"{y:.2f}",
+                width=f"{height * aspect:.2f}", height=f"{height:.2f}"
+            )
+            mosaic.append(root)
+            x += height * aspect + gap
+        y += height + gap
+    mosaic.attrib.update(
+        width=f"{width}", height=f"{y - gap:.2f}", viewBox=f"0 0 {width} {y - gap:.2f}"
+    )
+    ElementTree.ElementTree(mosaic).write("mosaic.svg", encoding="utf-8", xml_declaration=True)
+    return {"thumbnails/validation/literature_benchmark": Path("mosaic.svg").resolve()}

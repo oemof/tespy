@@ -77,6 +77,28 @@ If you are looking for how to do something specific see the
 
         300 MW combined cycle with district heating
 
+More models
+===========
+
+Apart from the above models which document code and explain it, many more
+complete models have been built based on publications by other authors. These
+show the large variety of applications that can be implemented with the help of
+TESPy and a are available in a separate repository.
+
+.. card:: TESPy literature benchmark
+    :link: https://fwitte.github.io/tespy-literature-benchmark/
+
+    .. image:: /_static/images/thumbnails/validation/literature_benchmark.svg
+        :class: only-light
+        :alt: Flowsheets of models of the literature benchmark
+
+    .. image:: /_static/images/thumbnails/validation/literature_benchmark_darkmode.svg
+        :class: only-dark
+        :alt: Flowsheets of models of the literature benchmark
+
+    Heat pumps, ORC and Kalina cycles, gas turbines, steam power plants, sCO2
+    and oxy-fuel cycles and energy storage
+
 ..  toctree::
     :maxdepth: 1
     :hidden:

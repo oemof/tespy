@@ -17,6 +17,7 @@
 
     building_blocks
     model_library
+    validation
 
 ..  toctree::
     :maxdepth: 2

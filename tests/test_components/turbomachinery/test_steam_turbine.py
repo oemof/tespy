@@ -119,6 +119,35 @@ class TestSteamTurbine:
         assert t1.eta_s.val_SI == approx(0.8986, abs=1e-4)
         assert c2.x.val_SI == approx(0.98859, abs=1e-5)
 
+    @mark.parametrize("outlet_pressure", [250, 1])
+    def test_steamturbine_reports_unsupported_saturation_pressure(
+            self, build_network, caplog, outlet_pressure):
+        setup = build_network(SteamTurbine("turbine"))
+        setup.c1.set_attr(fluid={"H2O": 1}, m=1, p=300, T=600)
+        setup.c2.set_attr(p=outlet_pressure)
+        setup.instance.set_attr(eta_s_dry=0.9, alpha=1)
+
+        setup.nw.solve("design", skip_fallbacks=False)
+
+        assert not setup.nw.converged
+        assert "SteamTurbine 'turbine' cannot apply the Baumann wet-expansion" in caplog.text
+        assert "Set eta_s directly" in caplog.text
+
+        setup.instance.set_attr(eta_s_dry=None, alpha=None, eta_s=0.9)
+        setup.nw.solve("design", init_previous=False)
+        setup.nw.assert_convergence()
+
+    def test_steamturbine_supercritical_inlet_dry_expansion(self, build_network):
+        setup = build_network(SteamTurbine("turbine"))
+        setup.c1.set_attr(fluid={"H2O": 1}, m=1, p=300, T=600)
+        setup.c2.set_attr(p=50)
+        setup.instance.set_attr(eta_s_dry=0.9, alpha=1)
+
+        setup.nw.solve("design")
+        setup.nw.assert_convergence()
+
+        assert setup.instance.eta_s.val_SI == approx(0.9)
+
     def test_postprocessing_eta_s(self, steamturbine_design):
         setup: SimpleNamespace = steamturbine_design
         assert setup.instance.eta_s.val_SI == approx(
